@@ -143,6 +143,7 @@ struct MainWindowView: View {
             Rectangle()
                 .fill(AppTheme.borderHairline)
                 .frame(width: 1)
+                .ignoresSafeArea(.all, edges: .top)
             detailArea
         }
         .background(AppTheme.bgCanvas)
