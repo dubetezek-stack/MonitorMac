@@ -1,0 +1,161 @@
+import SwiftUI
+import AppKit
+
+struct MenuBarLabelView: View {
+    @EnvironmentObject private var store: SystemMonitorStore
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "waveform.path.ecg")
+                .font(.system(size: 11, weight: .semibold))
+            if let snap = store.snapshot {
+                let cpuTxt = "\(Int(snap.cpuTotalPercent.rounded()))%"
+                let tempTxt = snap.cpuTempC.map { " \(Int($0.rounded()))°" } ?? ""
+                Text("CPU \(cpuTxt)\(tempTxt)")
+                    .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+            } else {
+                Text("MonitorMac")
+                    .font(.system(size: 11.5, weight: .medium))
+            }
+        }
+    }
+}
+
+struct MenuBarPopoverView: View {
+    @EnvironmentObject private var store: SystemMonitorStore
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("MonitorMac")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(AppTheme.textPrimary)
+                Spacer()
+                if let snap = store.snapshot {
+                    Text(snap.chipName)
+                        .font(.system(size: 11))
+                        .foregroundStyle(AppTheme.textMuted)
+                }
+            }
+
+            if let snap = store.snapshot {
+                VStack(spacing: 8) {
+                    popoverBar(
+                        label: "CPU (\(snap.cpuCores.count) núcleos)",
+                        value: Formatters.formatPercent(snap.cpuTotalPercent),
+                        extra: Formatters.formatTemp(snap.cpuTempC, decimals: 0),
+                        progress: snap.cpuTotalPercent / 100.0,
+                        accent: AppTheme.cpuPerf
+                    )
+                    popoverBar(
+                        label: "GPU (\(snap.gpuCoreCount) núcleos)",
+                        value: Formatters.formatPercent(snap.gpuDevicePercent),
+                        extra: Formatters.formatTemp(snap.gpuTempC, decimals: 0),
+                        progress: snap.gpuDevicePercent / 100.0,
+                        accent: AppTheme.gpuDevice
+                    )
+                    popoverBar(
+                        label: "Memória",
+                        value: Formatters.formatGB(snap.memoryUsedBytes),
+                        extra: Formatters.formatPercent(snap.memoryUsedPercent),
+                        progress: snap.memoryUsedPercent / 100.0,
+                        accent: AppTheme.memoryPurple
+                    )
+                }
+
+                HStack(spacing: 10) {
+                    miniPill(title: "SSD", value: Formatters.formatTemp(snap.ssdTempC, decimals: 0), color: AppTheme.temperatureColor(snap.ssdTempC))
+                    miniPill(title: "Bateria", value: Formatters.formatTemp(snap.batteryTempC, decimals: 0), color: AppTheme.temperatureColor(snap.batteryTempC))
+                    if let f = snap.fans.first {
+                        miniPill(title: "Fan 1", value: "\(Int(f.rpm.rounded()))", color: AppTheme.gpuRenderer)
+                    }
+                }
+
+                HStack {
+                    Label(Formatters.formatSpeedMBs(snap.diskReadBytesPerSec + snap.diskWriteBytesPerSec), systemImage: "internaldrive")
+                    Spacer()
+                    Label(Formatters.formatMbps(snap.netDownBytesPerSec + snap.netUpBytesPerSec), systemImage: "wifi")
+                }
+                .font(.system(size: 11).monospacedDigit())
+                .foregroundStyle(AppTheme.textSecondary)
+            } else {
+                ProgressView("Carregando...")
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+            }
+
+            Rectangle().fill(AppTheme.borderHairline).frame(height: 1)
+
+            HStack(spacing: 8) {
+                Button("Abrir Painel") {
+                    NSApp.activate(ignoringOtherApps: true)
+                    openWindow(id: "main")
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+
+                Button("Widget") {
+                    NSApp.activate(ignoringOtherApps: true)
+                    openWindow(id: "floating-widget")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+
+                Spacer()
+
+                Button("Sair") {
+                    NSApplication.shared.terminate(nil)
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 11.5))
+                .foregroundStyle(AppTheme.textMuted)
+            }
+        }
+        .padding(14)
+        .frame(width: 286)
+        .background(AppTheme.bgCanvas)
+        .preferredColorScheme(.dark)
+    }
+
+    private func popoverBar(label: String, value: String, extra: String, progress: Double, accent: Color) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(label)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(AppTheme.textSecondary)
+                Spacer()
+                Text(extra)
+                    .font(.system(size: 11).monospacedDigit())
+                    .foregroundStyle(AppTheme.textMuted)
+                Text(value)
+                    .font(.system(size: 12, weight: .bold).monospacedDigit())
+                    .foregroundStyle(accent)
+            }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 3).fill(AppTheme.bgChart)
+                    RoundedRectangle(cornerRadius: 3).fill(accent)
+                        .frame(width: max(0, geo.size.width * min(max(progress, 0), 1)))
+                }
+            }
+            .frame(height: 6)
+        }
+    }
+
+    private func miniPill(title: String, value: String, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.system(size: 9.5))
+                .foregroundStyle(AppTheme.textMuted)
+            Text(value)
+                .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
+                .foregroundStyle(color)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(AppTheme.bgCard)
+        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+    }
+}

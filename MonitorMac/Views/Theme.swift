@@ -1,0 +1,182 @@
+import SwiftUI
+
+extension Color {
+    init(hex: UInt32, alpha: Double = 1.0) {
+        let r = Double((hex >> 16) & 0xFF) / 255.0
+        let g = Double((hex >> 8) & 0xFF) / 255.0
+        let b = Double(hex & 0xFF) / 255.0
+        self.init(.sRGB, red: r, green: g, blue: b, opacity: alpha)
+    }
+}
+
+enum AppTheme {
+    // Surfaces matching the approved mockups
+    static let bgCanvas = Color(hex: 0x121418)
+    static let bgSidebar = Color(hex: 0x1C1E24)
+    static let bgCard = Color(hex: 0x191C23)
+    static let bgChart = Color(hex: 0x161920)
+    static let borderHairline = Color(hex: 0x2A2E37)
+    static let gridLine = Color(hex: 0x262B35)
+
+    // Typography
+    static let textPrimary = Color(hex: 0xF3F4F6)
+    static let textSecondary = Color(hex: 0x9CA3AF)
+    static let textMuted = Color(hex: 0x6B7280)
+
+    // Metric Accents
+    static let cpuSuper = Color(hex: 0xF5A623)      // Warm Amber for Super cores
+    static let cpuPerf = Color(hex: 0x3B9EFF)       // Crisp Sky Blue for Performance cores
+    static let gpuDevice = Color(hex: 0x30D158)     // Emerald Green
+    static let gpuRenderer = Color(hex: 0x32D2E8)   // Cyan / Teal
+    static let gpuTiler = Color(hex: 0xA855F7)      // Violet / Purple
+    static let gpuMemory = Color(hex: 0x4F8BFF)     // Cobalt Blue
+    static let memoryPurple = Color(hex: 0xA855F7)  // Purple
+    static let memoryWired = Color(hex: 0x3B82F6)   // Blue
+    static let memoryCompressed = Color(hex: 0xF59E0B) // Amber
+    static let memoryCached = Color(hex: 0x14B8A6)  // Teal
+    static let memoryFree = Color(hex: 0x374151)    // Dark Gray
+    static let thermalOrange = Color(hex: 0xFF7A2F) // Thermal Orange
+    static let thermalHot = Color(hex: 0xEF4444)    // Hot Red
+    static let thermalCool = Color(hex: 0x30D158)   // Cool Green
+    static let diskAmber = Color(hex: 0xF59E0B)     // Amber
+    static let netTeal = Color(hex: 0x2DD4BF)       // Teal
+
+    static func temperatureColor(_ celsius: Double?) -> Color {
+        guard let c = celsius else { return textMuted }
+        if c >= 82 { return thermalHot }
+        if c >= 64 { return thermalOrange }
+        if c >= 55 { return cpuSuper }
+        return thermalCool
+    }
+
+    static func pressureColor(_ level: Int) -> Color {
+        switch level {
+        case 2: return cpuSuper
+        case 4: return thermalHot
+        default: return gpuDevice
+        }
+    }
+}
+
+enum Formatters {
+    private static let ptBR = Locale(identifier: "pt_BR")
+
+    private static let oneDecimal: NumberFormatter = {
+        let f = NumberFormatter()
+        f.locale = ptBR
+        f.minimumFractionDigits = 1
+        f.maximumFractionDigits = 1
+        return f
+    }()
+
+    private static let integerFormatter: NumberFormatter = {
+        let f = NumberFormatter()
+        f.locale = ptBR
+        f.numberStyle = .decimal
+        f.maximumFractionDigits = 0
+        return f
+    }()
+
+    static func formatPercent(_ value: Double, decimals: Int = 0) -> String {
+        if decimals == 0 {
+            return "\(Int(value.rounded()))%"
+        }
+        let s = oneDecimal.string(from: NSNumber(value: value)) ?? String(format: "%.1f", value)
+        return "\(s)%"
+    }
+
+    static func formatTemp(_ celsius: Double?, decimals: Int = 1) -> String {
+        guard let c = celsius, c.isFinite else { return "—" }
+        if decimals == 0 {
+            return "\(Int(c.rounded()))°C"
+        }
+        let s = oneDecimal.string(from: NSNumber(value: c)) ?? String(format: "%.1f", c)
+        return "\(s) °C"
+    }
+
+    static func formatGB(_ bytes: UInt64, decimals: Int = 1) -> String {
+        let gb = Double(bytes) / 1_073_741_824.0
+        if decimals == 0 {
+            return "\(Int(gb.rounded())) GB"
+        }
+        let s = oneDecimal.string(from: NSNumber(value: gb)) ?? String(format: "%.1f", gb)
+        return "\(s) GB"
+    }
+
+    static func formatBytes(_ bytes: UInt64) -> String {
+        if bytes == 0 { return "0 B" }
+        let tb = Double(bytes) / 1_099_511_627_776.0
+        if tb >= 1.0 {
+            let s = oneDecimal.string(from: NSNumber(value: tb)) ?? String(format: "%.1f", tb)
+            return "\(s) TB"
+        }
+        let gb = Double(bytes) / 1_073_741_824.0
+        if gb >= 1.0 {
+            let s = oneDecimal.string(from: NSNumber(value: gb)) ?? String(format: "%.1f", gb)
+            return "\(s) GB"
+        }
+        let mb = Double(bytes) / 1_048_576.0
+        if mb >= 1.0 {
+            let s = oneDecimal.string(from: NSNumber(value: mb)) ?? String(format: "%.1f", mb)
+            return "\(s) MB"
+        }
+        let kb = Double(bytes) / 1024.0
+        return "\(Int(kb.rounded())) KB"
+    }
+
+    static func formatSpeedMBs(_ bytesPerSec: Double) -> String {
+        let mb = bytesPerSec / 1_048_576.0
+        if mb >= 1000.0 {
+            let gb = mb / 1024.0
+            let s = oneDecimal.string(from: NSNumber(value: gb)) ?? String(format: "%.1f", gb)
+            return "\(s) GB/s"
+        }
+        if mb >= 10.0 {
+            return "\(Int(mb.rounded())) MB/s"
+        }
+        if mb >= 0.1 {
+            let s = oneDecimal.string(from: NSNumber(value: mb)) ?? String(format: "%.1f", mb)
+            return "\(s) MB/s"
+        }
+        let kb = bytesPerSec / 1024.0
+        return "\(Int(kb.rounded())) KB/s"
+    }
+
+    static func formatMbps(_ bytesPerSec: Double) -> String {
+        let mbps = bytesPerSec * 8.0 / 1_000_000.0
+        if mbps >= 1000.0 {
+            let gbps = mbps / 1000.0
+            let s = oneDecimal.string(from: NSNumber(value: gbps)) ?? String(format: "%.1f", gbps)
+            return "\(s) Gbps"
+        }
+        if mbps >= 10.0 {
+            return "\(Int(mbps.rounded())) Mbps"
+        }
+        if mbps >= 0.1 {
+            let s = oneDecimal.string(from: NSNumber(value: mbps)) ?? String(format: "%.1f", mbps)
+            return "\(s) Mbps"
+        }
+        let kbps = bytesPerSec * 8.0 / 1000.0
+        return "\(Int(kbps.rounded())) Kbps"
+    }
+
+    static func formatInt(_ value: Int) -> String {
+        integerFormatter.string(from: NSNumber(value: value)) ?? "\(value)"
+    }
+
+    static func formatRPM(_ rpm: Double) -> String {
+        "\(formatInt(Int(rpm.rounded()))) RPM"
+    }
+
+    static func formatUptime(_ seconds: TimeInterval) -> String {
+        let total = max(Int(seconds), 0)
+        let days = total / 86400
+        let hours = (total % 86400) / 3600
+        let mins = (total % 3600) / 60
+        let secs = total % 60
+        if days > 0 {
+            return String(format: "%dd %02d:%02d:%02d", days, hours, mins, secs)
+        }
+        return String(format: "%02d:%02d:%02d", hours, mins, secs)
+    }
+}
