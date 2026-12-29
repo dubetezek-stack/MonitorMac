@@ -82,20 +82,6 @@ final class WidgetInteractionView: NSView {
     }
 }
 
-struct WidgetInteractionOverlay: NSViewRepresentable {
-    let manager: WidgetPanelManager
-
-    func makeNSView(context: Context) -> WidgetInteractionView {
-        let view = WidgetInteractionView()
-        view.manager = manager
-        return view
-    }
-
-    func updateNSView(_ nsView: WidgetInteractionView, context: Context) {
-        nsView.manager = manager
-    }
-}
-
 struct FloatingWidgetView: View {
     @EnvironmentObject private var store: SystemMonitorStore
     @ObservedObject var manager: WidgetPanelManager
@@ -111,10 +97,7 @@ struct FloatingWidgetView: View {
                 )
                 .allowsHitTesting(false)
 
-            // Native AppKit layer handling left-click drag & right-click menu anywhere on the card
-            WidgetInteractionOverlay(manager: manager)
-
-            // Metrics content (non-hit-testing so dragging/right-click works on every pixel)
+            // Metrics content (WidgetInteractionView sits above the hostingView covering 100% of bounds)
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 6) {
                     Image(systemName: "waveform.path.ecg")

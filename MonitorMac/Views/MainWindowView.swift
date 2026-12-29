@@ -1,4 +1,118 @@
 import SwiftUI
+import AppKit
+
+private struct MainWindowConfigurator: NSViewRepresentable {
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async { [weak view] in
+            guard let window = view?.window else { return }
+            context.coordinator.attach(to: window)
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        DispatchQueue.main.async { [weak nsView] in
+            guard let window = nsView?.window else { return }
+            context.coordinator.attach(to: window)
+        }
+    }
+
+    final class Coordinator {
+        private weak var attachedWindow: NSWindow?
+        private var eventMonitor: Any?
+        private var lastDownEvent: NSEvent?
+        private var lastDownLocation: NSPoint = .zero
+
+        deinit {
+            if let eventMonitor {
+                NSEvent.removeMonitor(eventMonitor)
+            }
+        }
+
+        func attach(to window: NSWindow) {
+            window.isMovable = true
+            window.isMovableByWindowBackground = true
+
+            guard attachedWindow !== window else { return }
+            attachedWindow = window
+
+            if let eventMonitor {
+                NSEvent.removeMonitor(eventMonitor)
+            }
+
+            eventMonitor = NSEvent.addLocalMonitorForEvents(
+                matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]
+            ) { [weak self, weak window] event in
+                guard let self, let window, event.window === window else {
+                    return event
+                }
+
+                switch event.type {
+                case .leftMouseDown:
+                    self.lastDownEvent = nil
+                    guard event.clickCount == 1 else { return event }
+
+                    let loc = event.locationInWindow
+                    let size = window.frame.size
+                    let edge: CGFloat = 8
+                    guard loc.x >= edge, loc.x <= size.width - edge,
+                          loc.y >= edge, loc.y <= size.height - edge else {
+                        return event
+                    }
+
+                    if let hitView = window.contentView?.hitTest(loc) {
+                        if Self.isInteractiveAppKitView(hitView) {
+                            return event
+                        }
+                    }
+
+                    self.lastDownEvent = event
+                    self.lastDownLocation = loc
+                    return event
+
+                case .leftMouseDragged:
+                    guard let downEvent = self.lastDownEvent else { return event }
+                    if window.firstResponder is NSTextView {
+                        self.lastDownEvent = nil
+                        return event
+                    }
+                    let loc = event.locationInWindow
+                    let dx = loc.x - self.lastDownLocation.x
+                    let dy = loc.y - self.lastDownLocation.y
+                    if (dx * dx + dy * dy) >= 16.0 { // >= 4pt drag threshold
+                        self.lastDownEvent = nil
+                        window.performDrag(with: downEvent)
+                        return nil
+                    }
+                    return event
+
+                case .leftMouseUp:
+                    self.lastDownEvent = nil
+                    return event
+
+                default:
+                    return event
+                }
+            }
+        }
+
+        private static func isInteractiveAppKitView(_ view: NSView) -> Bool {
+            var current: NSView? = view
+            while let v = current {
+                if v is NSTextView || v is NSTextField || v is NSScroller || v is NSControl {
+                    return true
+                }
+                current = v.superview
+            }
+            return false
+        }
+    }
+}
 
 enum MainSection: String, CaseIterable {
     case desempenho = "Desempenho"
@@ -32,6 +146,7 @@ struct MainWindowView: View {
             detailArea
         }
         .background(AppTheme.bgCanvas)
+        .background(MainWindowConfigurator())
         .environmentObject(hoverHelp)
         .preferredColorScheme(.dark)
     }

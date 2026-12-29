@@ -65,6 +65,30 @@ final class WidgetPanelManager: ObservableObject {
         let hostingView = NSHostingView(rootView: contentView)
         hostingView.wantsLayer = true
         hostingView.layer?.backgroundColor = NSColor.clear.cgColor
+        hostingView.translatesAutoresizingMaskIntoConstraints = false
+
+        let containerView = NSView()
+        containerView.wantsLayer = true
+        containerView.layer?.backgroundColor = NSColor.clear.cgColor
+
+        let interactionView = WidgetInteractionView()
+        interactionView.manager = self
+        interactionView.translatesAutoresizingMaskIntoConstraints = false
+
+        containerView.addSubview(hostingView)
+        containerView.addSubview(interactionView)
+
+        NSLayoutConstraint.activate([
+            hostingView.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
+            hostingView.trailingAnchor.constraint(equalTo: containerView.trailingAnchor),
+            hostingView.topAnchor.constraint(equalTo: containerView.topAnchor),
+            hostingView.bottomAnchor.constraint(equalTo: containerView.bottomAnchor),
+
+            interactionView.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
+            interactionView.trailingAnchor.constraint(equalTo: containerView.trailingAnchor),
+            interactionView.topAnchor.constraint(equalTo: containerView.topAnchor),
+            interactionView.bottomAnchor.constraint(equalTo: containerView.bottomAnchor)
+        ])
 
         let initialSize = NSSize(width: 264, height: 186)
         let newPanel = BorderlessWidgetPanel(
@@ -81,7 +105,7 @@ final class WidgetPanelManager: ObservableObject {
         newPanel.hidesOnDeactivate = false
         newPanel.isReleasedWhenClosed = false
         newPanel.acceptsMouseMovedEvents = true
-        newPanel.contentView = hostingView
+        newPanel.contentView = containerView
 
         hostingView.layoutSubtreeIfNeeded()
         let fit = hostingView.fittingSize
