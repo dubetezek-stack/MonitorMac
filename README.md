@@ -12,15 +12,16 @@ Monitor de desempenho nativo para **macOS** (Swift + SwiftUI) inspirado no **Ger
 - **Disco (SSD) e Rede:** leitura/gravação (MB/s), IOPS, espaço livre, download/upload (Mbps), interface ativa, IPv4 e total da sessão.
 - **Processos:** busca por nome ou PID, ordenação por coluna e opção de finalizar processo (`SIGTERM`).
 - **Barra de Menu (Menu Bar):** leitura ao vivo de `CPU %` e temperatura no topo da tela, com popover rápido.
-- **Widget na Mesa / Flutuante (Estilo Apple):** mini-widget translúcido (`NSVisualEffectView`), cantos arredondados contínuos, arrastável por qualquer ponto da janela, salva a posição automaticamente e permite alternar entre **Fixar na Mesa (estilo Apple)** e **Sempre no Topo (HUD)**.
+- **Widget na Mesa / Flutuante (Estilo Apple):** painel nativo `NSPanel` sem borda transparente do Liquid Glass, arrastável por qualquer ponto, salva a posição automaticamente, **continua rodando mesmo se você fechar ou encerrar o app (`⌘Q`)** — para removê-lo, basta clicar com o botão direito → **Fechar Widget**.
+- **Explicações ao passar o mouse (Hover Help):** barra contextual no rodapé que explica cada gráfico, núcleo, sensor e **como a RAM é calculada no macOS** (`Em Uso = Apps + Wired + Comprimida`).
 - **Widget Nativo do macOS (WidgetKit):** tamanhos **Pequeno**, **Médio** e **Grande** (o grande inclui barras de todos os núcleos da CPU, temperaturas e ventoinhas).
 
 ## Instalação
 
 ### Opção 1: Instalador `.dmg` ou `.pkg`
 Baixe a versão mais recente na aba **Releases** do GitHub:
-- **`MonitorMac-1.0.0.dmg`**: abra e arraste `MonitorMac.app` para `Applications`.
-- **`MonitorMac-1.0.0.pkg`**: assistente padrão do macOS (instala em `/Applications/MonitorMac.app` e registra automaticamente o widget nativo).
+- **`MonitorMac-1.1.0.dmg`**: abra e arraste `MonitorMac.app` para `Applications`.
+- **`MonitorMac-1.1.0.pkg`**: assistente padrão do macOS (instala em `/Applications/MonitorMac.app` e registra automaticamente o widget nativo).
 
 > Como o app é assinado localmente (ad-hoc), na primeira abertura no macOS pode ser necessário clicar com o botão direito → **Abrir** (ou permitir em *Ajustes do Sistema → Privacidade e Segurança*).
 
@@ -38,7 +39,7 @@ open MonitorMac.xcodeproj
 
 # Gerar app Release + instaladores DMG e PKG em dist/
 chmod +x scripts/build_installer.sh
-./scripts/build_installer.sh 1.0.0
+./scripts/build_installer.sh 1.1.0
 ```
 
 ## Estrutura do Projeto

@@ -23,7 +23,8 @@ struct MenuBarLabelView: View {
 
 struct MenuBarPopoverView: View {
     @EnvironmentObject private var store: SystemMonitorStore
-    @Environment(\.openWindow) private var openWindow
+    @ObservedObject private var widgetManager = WidgetPanelManager.shared
+    @State private var launchAtLogin = LaunchAtLoginHelper.isEnabled
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -87,33 +88,45 @@ struct MenuBarPopoverView: View {
 
             Rectangle().fill(AppTheme.borderHairline).frame(height: 1)
 
+            Toggle(isOn: Binding(
+                get: { launchAtLogin },
+                set: { newValue in
+                    launchAtLogin = newValue
+                    LaunchAtLoginHelper.setEnabled(newValue)
+                }
+            )) {
+                Text("Iniciar com o macOS")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(AppTheme.textSecondary)
+            }
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+
             HStack(spacing: 8) {
                 Button("Abrir Painel") {
-                    NSApp.activate(ignoringOtherApps: true)
-                    openWindow(id: "main")
+                    AppDelegate.shared?.reopenMainWindow()
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
 
-                Button("Widget") {
-                    NSApp.activate(ignoringOtherApps: true)
-                    openWindow(id: "floating-widget")
+                Button(widgetManager.isVisible ? "Widget Ativo" : "Abrir Widget") {
+                    widgetManager.show()
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
 
                 Spacer()
 
-                Button("Sair") {
-                    NSApplication.shared.terminate(nil)
+                Button("Encerrar Tudo") {
+                    AppDelegate.shared?.quitEverything()
                 }
                 .buttonStyle(.plain)
-                .font(.system(size: 11.5))
+                .font(.system(size: 11))
                 .foregroundStyle(AppTheme.textMuted)
             }
         }
         .padding(14)
-        .frame(width: 286)
+        .frame(width: 294)
         .background(AppTheme.bgCanvas)
         .preferredColorScheme(.dark)
     }

@@ -18,7 +18,8 @@ enum PerformanceTab: String, CaseIterable, Identifiable {
 
 struct MainWindowView: View {
     @EnvironmentObject private var store: SystemMonitorStore
-    @Environment(\.openWindow) private var openWindow
+    @ObservedObject private var widgetManager = WidgetPanelManager.shared
+    @StateObject private var hoverHelp = HoverHelpStore()
     @State private var section: MainSection = .desempenho
     @State private var selectedTab: PerformanceTab = .cpu
 
@@ -31,6 +32,7 @@ struct MainWindowView: View {
             detailArea
         }
         .background(AppTheme.bgCanvas)
+        .environmentObject(hoverHelp)
         .preferredColorScheme(.dark)
     }
 
@@ -51,6 +53,14 @@ struct MainWindowView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     }
                     .buttonStyle(.plain)
+                    .hoverHelp(
+                        id: "nav-\(item.rawValue)",
+                        title: item.rawValue,
+                        detail: item == .desempenho
+                            ? "Mostra os gráficos em tempo real de CPU, GPU, Memória, Temperatura, Disco e Rede."
+                            : "Lista todos os processos abertos no macOS com uso de CPU, RAM e threads.",
+                        accent: AppTheme.cpuPerf
+                    )
                 }
             }
             .padding(3)
@@ -71,7 +81,8 @@ struct MainWindowView: View {
                             subtitle: cpuSubtitle,
                             values: store.cpuTotalHistory,
                             maxValue: 100,
-                            accent: AppTheme.cpuPerf
+                            accent: AppTheme.cpuPerf,
+                            helpDetail: "Processamento central em tempo real, dividido por núcleo individual e temperatura do die."
                         )
                         sidebarCard(
                             tab: .gpu,
@@ -79,7 +90,8 @@ struct MainWindowView: View {
                             subtitle: gpuSubtitle,
                             values: store.gpuDeviceHistory,
                             maxValue: 100,
-                            accent: AppTheme.gpuDevice
+                            accent: AppTheme.gpuDevice,
+                            helpDetail: "Uso dos motores gráficos (Device, Renderer e Tiler), memória unificada e temperatura da GPU."
                         )
                         sidebarCard(
                             tab: .memory,
@@ -87,7 +99,8 @@ struct MainWindowView: View {
                             subtitle: memorySubtitle,
                             values: store.memoryHistory,
                             maxValue: 100,
-                            accent: AppTheme.memoryPurple
+                            accent: AppTheme.memoryPurple,
+                            helpDetail: "Memória RAM unificada compartilhada entre CPU e GPU: Apps + Sistema (Wired) + Comprimida."
                         )
                         sidebarCard(
                             tab: .thermal,
@@ -96,7 +109,8 @@ struct MainWindowView: View {
                             values: store.cpuTempHistory,
                             maxValue: 105,
                             minValue: 25,
-                            accent: AppTheme.thermalOrange
+                            accent: AppTheme.thermalOrange,
+                            helpDetail: "Sensores térmicos internos (CPU, GPU, SoC, SSD, Bateria e Chassi) e rotação das ventoinhas via AppleSMC."
                         )
                         sidebarCard(
                             tab: .disk,
@@ -104,7 +118,8 @@ struct MainWindowView: View {
                             subtitle: diskSubtitle,
                             values: diskCombinedHistory,
                             maxValue: max(diskCombinedHistory.max() ?? 100, 100),
-                            accent: AppTheme.diskAmber
+                            accent: AppTheme.diskAmber,
+                            helpDetail: "Taxa de leitura/gravação, IOPS, espaço livre e temperatura do SSD NVMe."
                         )
                         sidebarCard(
                             tab: .network,
@@ -112,7 +127,8 @@ struct MainWindowView: View {
                             subtitle: netSubtitle,
                             values: netCombinedHistory,
                             maxValue: max(netCombinedHistory.max() ?? 50, 20),
-                            accent: AppTheme.netTeal
+                            accent: AppTheme.netTeal,
+                            helpDetail: "Tráfego de download e upload em Mbps na interface ativa (Wi-Fi / Ethernet)."
                         )
                     }
                 }
@@ -146,14 +162,18 @@ struct MainWindowView: View {
                     .frame(height: 1)
 
                 Button {
-                    openWindow(id: "floating-widget")
+                    widgetManager.show()
                 } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: "macwindow.on.rectangle")
-                            .font(.system(size: 12, weight: .semibold))
-                        Text("Widget Flutuante")
+                        Circle()
+                            .fill(widgetManager.isVisible ? AppTheme.gpuDevice : AppTheme.textMuted)
+                            .frame(width: 7, height: 7)
+                        Text(widgetManager.isVisible ? "Widget na Mesa (Ativo)" : "Abrir Widget na Mesa")
                             .font(.system(size: 12, weight: .medium))
                         Spacer()
+                        Image(systemName: "macwindow.on.rectangle")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(AppTheme.textMuted)
                     }
                     .foregroundStyle(AppTheme.textPrimary)
                     .padding(.horizontal, 10)
@@ -162,10 +182,16 @@ struct MainWindowView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .stroke(AppTheme.borderHairline, lineWidth: 1)
+                            .stroke(widgetManager.isVisible ? AppTheme.gpuDevice.opacity(0.35) : AppTheme.borderHairline, lineWidth: 1)
                     )
                 }
                 .buttonStyle(.plain)
+                .hoverHelp(
+                    id: "sidebar-widget-btn",
+                    title: "Widget Persistente na Mesa",
+                    detail: "O widget continua rodando mesmo se você fechar ou encerrar o app (⌘Q). Para removê-lo, clique nele com o botão direito → \"Fechar Widget\".",
+                    accent: AppTheme.gpuDevice
+                )
 
                 HStack(spacing: 6) {
                     Text("Atualização:")
@@ -189,12 +215,18 @@ struct MainWindowView: View {
                         .buttonStyle(.plain)
                     }
                 }
+                .hoverHelp(
+                    id: "sidebar-refresh-rate",
+                    title: "Taxa de Atualização",
+                    detail: "Define de quanto em quanto tempo os sensores de CPU, GPU, Memória, Temperatura e Rede são lidos. 1s equilibra fluidez e baixo consumo.",
+                    accent: AppTheme.textSecondary
+                )
             }
         }
         .padding(.horizontal, 12)
         .padding(.top, 38)
         .padding(.bottom, 12)
-        .frame(width: 242)
+        .frame(width: 244)
         .background(AppTheme.bgSidebar)
     }
 
@@ -205,7 +237,8 @@ struct MainWindowView: View {
         values: [Double],
         maxValue: Double,
         minValue: Double = 0,
-        accent: Color
+        accent: Color,
+        helpDetail: String
     ) -> some View {
         let isSelected = selectedTab == tab
         return Button {
@@ -247,6 +280,7 @@ struct MainWindowView: View {
             )
         }
         .buttonStyle(.plain)
+        .hoverHelp(id: "sidebar-\(tab.rawValue)", title: title, detail: helpDetail, accent: accent)
     }
 
     private func quickMiniRow(label: String, value: String, accent: Color) -> some View {
@@ -265,29 +299,32 @@ struct MainWindowView: View {
         .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
     }
 
-    @ViewBuilder
     private var detailArea: some View {
-        Group {
-            if section == .processos {
-                ProcessesView()
-            } else {
-                switch selectedTab {
-                case .cpu:
-                    CPUDetailView()
-                case .gpu:
-                    GPUDetailView()
-                case .memory:
-                    MemoryDetailView()
-                case .thermal:
-                    ThermalDetailView()
-                case .disk:
-                    DiskDetailView()
-                case .network:
-                    NetworkDetailView()
+        VStack(spacing: 0) {
+            Group {
+                if section == .processos {
+                    ProcessesView()
+                } else {
+                    switch selectedTab {
+                    case .cpu:
+                        CPUDetailView()
+                    case .gpu:
+                        GPUDetailView()
+                    case .memory:
+                        MemoryDetailView()
+                    case .thermal:
+                        ThermalDetailView()
+                    case .disk:
+                        DiskDetailView()
+                    case .network:
+                        NetworkDetailView()
+                    }
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            HoverHelpBarView()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(AppTheme.bgCanvas)
     }
 

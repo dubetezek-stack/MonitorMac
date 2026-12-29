@@ -17,6 +17,7 @@ struct DiskDetailView: View {
 
                 if let snap {
                     TempBadge(label: "SSD", celsius: snap.ssdTempC)
+                        .hoverHelp(id: "disk-temp-badge", title: "Temperatura do SSD", detail: "Temperatura dos chips NAND internos lida via AppleSMC.", accent: AppTheme.temperatureColor(snap.ssdTempC))
                     Text("Apple NVMe · \(Formatters.formatBytes(snap.diskTotalBytes))")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(AppTheme.textSecondary)
@@ -47,6 +48,7 @@ struct DiskDetailView: View {
                         )
                         .frame(maxHeight: .infinity)
                     }
+                    .hoverHelp(id: "disk-read-chart", title: "Leitura do SSD", detail: "Velocidade de leitura em MB/s somada em todos os drivers IOBlockStorageDriver.", accent: AppTheme.diskAmber)
 
                     VStack(alignment: .leading, spacing: 7) {
                         HStack {
@@ -66,6 +68,7 @@ struct DiskDetailView: View {
                         )
                         .frame(maxHeight: .infinity)
                     }
+                    .hoverHelp(id: "disk-write-chart", title: "Gravação do SSD", detail: "Velocidade de escrita em MB/s (inclui gravações de apps, downloads e Swap de memória).", accent: AppTheme.gpuRenderer)
                 }
                 .frame(maxHeight: .infinity)
 
@@ -98,14 +101,21 @@ struct DiskDetailView: View {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .stroke(AppTheme.borderHairline, lineWidth: 1)
                 )
+                .hoverHelp(id: "disk-capacity", title: "Capacidade do Volume", detail: "Espaço ocupado vs disponível no SSD principal (considera espaço purgável que o macOS pode liberar).", accent: AppTheme.diskAmber)
 
                 MetricsStrip {
                     MetricStatItem(label: "Leitura", value: Formatters.formatSpeedMBs(snap.diskReadBytesPerSec), valueColor: AppTheme.diskAmber)
+                        .hoverHelp(id: "disk-stat-r", title: "Leitura Atual", detail: "Taxa instantânea de dados lidos do armazenamento.", accent: AppTheme.diskAmber)
                     MetricStatItem(label: "Gravação", value: Formatters.formatSpeedMBs(snap.diskWriteBytesPerSec), valueColor: AppTheme.gpuRenderer)
+                        .hoverHelp(id: "disk-stat-w", title: "Gravação Atual", detail: "Taxa instantânea de dados gravados no armazenamento.", accent: AppTheme.gpuRenderer)
                     MetricStatItem(label: "IOPS Leitura", value: Formatters.formatInt(Int((disk?.readIOPS ?? 0).rounded())))
+                        .hoverHelp(id: "disk-stat-riops", title: "IOPS de Leitura", detail: "Quantidade de operações individuais de leitura executadas por segundo.", accent: AppTheme.diskAmber)
                     MetricStatItem(label: "IOPS Gravação", value: Formatters.formatInt(Int((disk?.writeIOPS ?? 0).rounded())))
+                        .hoverHelp(id: "disk-stat-wiops", title: "IOPS de Gravação", detail: "Quantidade de operações individuais de escrita executadas por segundo.", accent: AppTheme.gpuRenderer)
                     MetricStatItem(label: "Livre", value: Formatters.formatBytes(snap.diskFreeBytes))
+                        .hoverHelp(id: "disk-stat-free", title: "Espaço Livre", detail: "Armazenamento disponível para novos arquivos e Swap.", accent: AppTheme.textSecondary)
                     MetricStatItem(label: "Temp. SSD", value: Formatters.formatTemp(snap.ssdTempC), valueColor: AppTheme.temperatureColor(snap.ssdTempC))
+                        .hoverHelp(id: "disk-stat-t", title: "Temperatura SSD", detail: "Temperatura média da memória NAND interna.", accent: AppTheme.temperatureColor(snap.ssdTempC))
                 }
             }
         }

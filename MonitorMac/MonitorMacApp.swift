@@ -1,57 +1,147 @@
 import SwiftUI
 import AppKit
+import ServiceManagement
 
+enum LaunchAtLoginHelper {
+    static var isEnabled: Bool {
+        if #available(macOS 13.0, *) {
+            return SMAppService.mainApp.status == .enabled
+        }
+        return false
+    }
+
+    static func setEnabled(_ enabled: Bool) {
+        if #available(macOS 13.0, *) {
+            do {
+                if enabled {
+                    try SMAppService.mainApp.register()
+                } else {
+                    try SMAppService.mainApp.unregister()
+                }
+            } catch {
+                // Ad-hoc unsigned dev builds may fail registration until installed in /Applications
+            }
+        }
+    }
+}
+
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    static weak var shared: AppDelegate?
+
+    let store = SystemMonitorStore()
+    var allowFullTermination = false
+    var wasQuitToWidgetOnly = false
+    var openMainWindowAction: (() -> Void)?
+
+    override init() {
+        super.init()
+        AppDelegate.shared = self
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.appearance = NSAppearance(named: .darkAqua)
+        store.start()
+
+        let widgetManager = WidgetPanelManager.shared
+        widgetManager.configure(store: store)
+        widgetManager.onOpenMainApp = { [weak self] in
+            self?.reopenMainWindow()
+        }
+        widgetManager.onWidgetClosedByUser = { [weak self] in
+            guard let self else { return }
+            if self.wasQuitToWidgetOnly {
+                self.allowFullTermination = true
+                NSApp.terminate(nil)
+            }
+        }
+
+        if widgetManager.isEnabledInDefaults {
+            widgetManager.show(saveEnabled: false)
+        }
+    }
+
+    func reopenMainWindow() {
+        wasQuitToWidgetOnly = false
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+        if let mainWin = NSApp.windows.first(where: { !($0 is BorderlessWidgetPanel) && $0.canBecomeMain }) {
+            mainWin.makeKeyAndOrderFront(nil)
+        } else {
+            openMainWindowAction?()
+        }
+    }
+
+    func quitEverything() {
+        allowFullTermination = true
+        NSApp.terminate(nil)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        // Keep running in the Menu Bar so live telemetry & widget updates continue
+        // Keep running so the Menu Bar monitor and Desktop Widget stay alive
         return false
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if !allowFullTermination && WidgetPanelManager.shared.isVisible {
+            // Hide main window and disappear from Dock/Cmd+Tab while keeping the widget running
+            for window in NSApp.windows where !(window is BorderlessWidgetPanel) {
+                window.orderOut(nil)
+            }
+            wasQuitToWidgetOnly = true
+            NSApp.setActivationPolicy(.accessory)
+            return .terminateCancel
+        }
+        return .terminateNow
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        reopenMainWindow()
+        return true
     }
 }
 
 @main
 struct MonitorMacApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @StateObject private var store: SystemMonitorStore
 
     init() {
         if CommandLine.arguments.contains("--dump-telemetry") {
             SystemMonitorStore.dumpTelemetryAndExit()
         }
-        let s = SystemMonitorStore()
-        s.start()
-        _store = StateObject(wrappedValue: s)
     }
 
     var body: some Scene {
         WindowGroup("MonitorMac", id: "main") {
-            MainWindowView()
-                .environmentObject(store)
-                .frame(minWidth: 960, minHeight: 620)
-                .onAppear {
-                    store.start()
-                }
+            MainWindowHost(appDelegate: appDelegate)
+                .environmentObject(appDelegate.store)
+                .frame(minWidth: 960, minHeight: 640)
         }
         .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: 1180, height: 740)
-
-        Window("Widget MonitorMac", id: "floating-widget") {
-            FloatingWidgetView()
-                .environmentObject(store)
-        }
-        .windowStyle(.hiddenTitleBar)
-        .windowResizability(.contentSize)
+        .defaultSize(width: 1180, height: 760)
 
         MenuBarExtra {
             MenuBarPopoverView()
-                .environmentObject(store)
+                .environmentObject(appDelegate.store)
         } label: {
             MenuBarLabelView()
-                .environmentObject(store)
+                .environmentObject(appDelegate.store)
         }
         .menuBarExtraStyle(.window)
+    }
+}
+
+private struct MainWindowHost: View {
+    let appDelegate: AppDelegate
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        MainWindowView()
+            .onAppear {
+                appDelegate.openMainWindowAction = {
+                    openWindow(id: "main")
+                }
+                appDelegate.store.start()
+            }
     }
 }

@@ -16,6 +16,12 @@ struct GPUDetailView: View {
 
                 if let snap {
                     TempBadge(label: "GPU", celsius: snap.gpuTempC)
+                        .hoverHelp(
+                            id: "gpu-temp-badge",
+                            title: "Temperatura da GPU",
+                            detail: "Média dos sensores térmicos Tg* dos blocos gráficos lidos via AppleSMC.",
+                            accent: AppTheme.temperatureColor(snap.gpuTempC)
+                        )
                     Text("\(snap.gpuName) · \(snap.gpuCoreCount) Núcleos · \(snap.gpuMetalLabel)")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(AppTheme.textSecondary)
@@ -37,12 +43,24 @@ struct GPUDetailView: View {
                             topRightLabel: "100%",
                             accent: AppTheme.gpuDevice
                         )
+                        .hoverHelp(
+                            id: "gpu-chart-device",
+                            title: "Uso Total (Device)",
+                            detail: "Percentual geral em que a GPU inteira está ocupada executando qualquer trabalho (3D, vídeo, interface ou compute/IA).",
+                            accent: AppTheme.gpuDevice
+                        )
                         gpuChartCard(
                             title: "Renderer (3D / Compute)",
                             valueText: Formatters.formatPercent(snap.gpuRendererPercent),
                             values: store.gpuRendererHistory,
                             maxValue: 100,
                             topRightLabel: "100%",
+                            accent: AppTheme.gpuRenderer
+                        )
+                        .hoverHelp(
+                            id: "gpu-chart-renderer",
+                            title: "Renderer (3D / Compute)",
+                            detail: "Carga dos shaders responsáveis por renderizar pixels, iluminação, Blender, jogos e cálculos paralelos em Metal/IA.",
                             accent: AppTheme.gpuRenderer
                         )
                     }
@@ -56,12 +74,24 @@ struct GPUDetailView: View {
                             topRightLabel: "100%",
                             accent: AppTheme.gpuTiler
                         )
+                        .hoverHelp(
+                            id: "gpu-chart-tiler",
+                            title: "Tiler (Geometria)",
+                            detail: "Estágio que organiza vértices e triângulos em blocos (tiles) antes de enviá-los ao Renderer (arquitetura TBDR da Apple).",
+                            accent: AppTheme.gpuTiler
+                        )
                         gpuChartCard(
                             title: "Memória GPU (Unificada)",
                             valueText: "\(Formatters.formatGB(snap.gpuMemoryUsedBytes)) / \(Formatters.formatGB(snap.memoryTotalBytes, decimals: 0))",
                             values: store.gpuMemoryHistory,
                             maxValue: totalGB,
                             topRightLabel: Formatters.formatGB(snap.memoryTotalBytes, decimals: 0),
+                            accent: AppTheme.gpuMemory
+                        )
+                        .hoverHelp(
+                            id: "gpu-chart-mem",
+                            title: "Memória Gráfica Unificada",
+                            detail: "Porção da memória unificada atualmente usada pela GPU para texturas, buffers e cenas (\"In use system memory\" no IOAccelerator).",
                             accent: AppTheme.gpuMemory
                         )
                     }
@@ -83,13 +113,21 @@ struct GPUDetailView: View {
                 // Bottom metrics strip
                 MetricsStrip {
                     MetricStatItem(label: "Uso Total", value: Formatters.formatPercent(snap.gpuDevicePercent), valueColor: AppTheme.gpuDevice)
+                        .hoverHelp(id: "gpu-stat-dev", title: "Device Utilization", detail: "Ocupação global do chip gráfico reportada pelo driver IOAccelerator.", accent: AppTheme.gpuDevice)
                     MetricStatItem(label: "Renderer", value: Formatters.formatPercent(snap.gpuRendererPercent), valueColor: AppTheme.gpuRenderer)
+                        .hoverHelp(id: "gpu-stat-ren", title: "Renderer", detail: "Percentual de uso das unidades de shader e computação paralela.", accent: AppTheme.gpuRenderer)
                     MetricStatItem(label: "Tiler", value: Formatters.formatPercent(snap.gpuTilerPercent), valueColor: AppTheme.gpuTiler)
+                        .hoverHelp(id: "gpu-stat-til", title: "Tiler", detail: "Percentual de uso do estágio de geometria e divisão em tiles.", accent: AppTheme.gpuTiler)
                     MetricStatItem(label: "Temp. GPU", value: Formatters.formatTemp(snap.gpuTempC), valueColor: AppTheme.temperatureColor(snap.gpuTempC))
+                        .hoverHelp(id: "gpu-stat-tmp", title: "Temperatura GPU", detail: "Média térmica dos sensores Tg* da GPU no AppleSMC.", accent: AppTheme.temperatureColor(snap.gpuTempC))
                     MetricStatItem(label: "Memória em Uso", value: String(format: "%.1f GB", usedGB).replacingOccurrences(of: ".", with: ","))
+                        .hoverHelp(id: "gpu-stat-mused", title: "Memória GPU em Uso", detail: "Memória ativamente sendo lida/escrita pela GPU neste momento.", accent: AppTheme.gpuMemory)
                     MetricStatItem(label: "Memória Alocada", value: Formatters.formatGB(snap.gpuMemoryAllocBytes))
+                        .hoverHelp(id: "gpu-stat-malloc", title: "Memória Alocada", detail: "Total reservado pelo driver gráfico para apps abertos (pode ser maior que a memória em uso ativo).", accent: AppTheme.gpuMemory)
                     MetricStatItem(label: "Núcleos GPU", value: "\(snap.gpuCoreCount)")
+                        .hoverHelp(id: "gpu-stat-cores", title: "Núcleos da GPU", detail: "Quantidade total de núcleos gráficos físicos detectados no chip (gpu-core-count).", accent: AppTheme.gpuDevice)
                     MetricStatItem(label: "API Gráfica", value: snap.gpuMetalLabel)
+                        .hoverHelp(id: "gpu-stat-metal", title: "API Gráfica", detail: "Versão do framework gráfico Metal nativo da Apple suportada por este Mac.", accent: AppTheme.gpuRenderer)
                 }
             } else {
                 Spacer()

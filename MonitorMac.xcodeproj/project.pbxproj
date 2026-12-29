@@ -11,6 +11,7 @@
 		B00000000000000000000003 /* GPUMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000003 /* GPUMonitor.swift */; };
 		B00000000000000000000004 /* MemoryMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000004 /* MemoryMonitor.swift */; };
 		B00000000000000000000010 /* MonitorMacApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000010 /* MonitorMacApp.swift */; };
+		B00000000000000000000013 /* WidgetPanelManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000013 /* WidgetPanelManager.swift */; };
 		B00000000000000000000011 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000011 /* Assets.xcassets */; };
 		B00000000000000000000020 /* ThermalMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000020 /* ThermalMonitor.swift */; };
 		B00000000000000000000021 /* DiskMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000021 /* DiskMonitor.swift */; };
@@ -31,6 +32,7 @@
 		B00000000000000000000040 /* TaskManagerChart.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000040 /* TaskManagerChart.swift */; };
 		B00000000000000000000041 /* SparklineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000041 /* SparklineView.swift */; };
 		B00000000000000000000042 /* MetricStatItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000042 /* MetricStatItem.swift */; };
+		B00000000000000000000043 /* HoverExplanation.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000043 /* HoverExplanation.swift */; };
 		B00000000000000000000050 /* IOKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FR0000000000000000000001 /* IOKit.framework */; };
 		B00000000000000000000051 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FR0000000000000000000002 /* Metal.framework */; };
 		B00000000000000000000052 /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FR0000000000000000000003 /* WidgetKit.framework */; };
@@ -86,6 +88,7 @@
 		F00000000000000000000004 /* MemoryMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryMonitor.swift; sourceTree = "<group>"; };
 
 		F00000000000000000000010 /* MonitorMacApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorMacApp.swift; sourceTree = "<group>"; };
+		F00000000000000000000013 /* WidgetPanelManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetPanelManager.swift; sourceTree = "<group>"; };
 		F00000000000000000000011 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		F00000000000000000000012 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 
@@ -110,6 +113,7 @@
 		F00000000000000000000040 /* TaskManagerChart.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskManagerChart.swift; sourceTree = "<group>"; };
 		F00000000000000000000041 /* SparklineView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SparklineView.swift; sourceTree = "<group>"; };
 		F00000000000000000000042 /* MetricStatItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetricStatItem.swift; sourceTree = "<group>"; };
+		F00000000000000000000043 /* HoverExplanation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HoverExplanation.swift; sourceTree = "<group>"; };
 
 		F00000000000000000000050 /* MonitorMacWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorMacWidget.swift; sourceTree = "<group>"; };
 		F00000000000000000000051 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -167,6 +171,7 @@
 			isa = PBXGroup;
 			children = (
 				F00000000000000000000010 /* MonitorMacApp.swift */,
+				F00000000000000000000013 /* WidgetPanelManager.swift */,
 				G00000000000000000000004 /* Telemetry */,
 				G00000000000000000000005 /* Views */,
 				F00000000000000000000011 /* Assets.xcassets */,
@@ -212,6 +217,7 @@
 				F00000000000000000000040 /* TaskManagerChart.swift */,
 				F00000000000000000000041 /* SparklineView.swift */,
 				F00000000000000000000042 /* MetricStatItem.swift */,
+				F00000000000000000000043 /* HoverExplanation.swift */,
 			);
 			path = Components;
 			sourceTree = "<group>";
@@ -339,6 +345,7 @@
 				B00000000000000000000003 /* GPUMonitor.swift in Sources */,
 				B00000000000000000000004 /* MemoryMonitor.swift in Sources */,
 				B00000000000000000000010 /* MonitorMacApp.swift in Sources */,
+				B00000000000000000000013 /* WidgetPanelManager.swift in Sources */,
 				B00000000000000000000020 /* ThermalMonitor.swift in Sources */,
 				B00000000000000000000021 /* DiskMonitor.swift in Sources */,
 				B00000000000000000000022 /* NetworkMonitor.swift in Sources */,
@@ -358,6 +365,7 @@
 				B00000000000000000000040 /* TaskManagerChart.swift in Sources */,
 				B00000000000000000000041 /* SparklineView.swift in Sources */,
 				B00000000000000000000042 /* MetricStatItem.swift in Sources */,
+				B00000000000000000000043 /* HoverExplanation.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -391,10 +399,10 @@
 				CLANG_ENABLE_MODULES = YES;
 				CLANG_ENABLE_OBJC_ARC = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.0.0;
+				MARKETING_VERSION = 1.1.0;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = macosx;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
@@ -409,10 +417,10 @@
 				CLANG_ENABLE_MODULES = YES;
 				CLANG_ENABLE_OBJC_ARC = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.0.0;
+				MARKETING_VERSION = 1.1.0;
 				SDKROOT = macosx;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";

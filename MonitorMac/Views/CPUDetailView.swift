@@ -17,6 +17,12 @@ struct CPUDetailView: View {
 
                 if let snap {
                     TempBadge(label: "CPU", celsius: snap.cpuTempC)
+                        .hoverHelp(
+                            id: "cpu-temp-badge",
+                            title: "Temperatura da CPU",
+                            detail: "Média dos sensores térmicos do die da CPU lidos em tempo real diretamente do AppleSMC (sem precisar de sudo).",
+                            accent: AppTheme.temperatureColor(snap.cpuTempC)
+                        )
 
                     Text("\(snap.chipName) · \(snap.cpuCores.count) Núcleos")
                         .font(.system(size: 13, weight: .medium))
@@ -28,9 +34,21 @@ struct CPUDetailView: View {
                     modeButton(title: "Geral", active: !showPerCore) {
                         showPerCore = false
                     }
+                    .hoverHelp(
+                        id: "cpu-mode-overall",
+                        title: "Visão Geral",
+                        detail: "Mostra o gráfico combinado de toda a CPU, médias por cluster e carga média (load average).",
+                        accent: AppTheme.cpuPerf
+                    )
                     modeButton(title: "Por Núcleo", active: showPerCore) {
                         showPerCore = true
                     }
+                    .hoverHelp(
+                        id: "cpu-mode-percore",
+                        title: "Visão Por Núcleo",
+                        detail: "Mostra individualmente a utilização de cada núcleo físico em tempo real via host_processor_info.",
+                        accent: AppTheme.cpuSuper
+                    )
                 }
                 .padding(3)
                 .background(Color(hex: 0x1A1D24))
@@ -51,14 +69,63 @@ struct CPUDetailView: View {
                 // Bottom metrics strip
                 MetricsStrip {
                     MetricStatItem(label: "Utilização", value: Formatters.formatPercent(snap.cpuTotalPercent))
+                        .hoverHelp(
+                            id: "cpu-stat-util",
+                            title: "Utilização Total",
+                            detail: "Percentual médio de tempo ativo (user + system + nice) somando todos os \(snap.cpuCores.count) núcleos.",
+                            formula: "(Δuser + Δsys + Δnice) / Δtotal × 100%",
+                            accent: AppTheme.cpuPerf
+                        )
                     MetricStatItem(label: "Temp. CPU", value: Formatters.formatTemp(snap.cpuTempC), valueColor: AppTheme.temperatureColor(snap.cpuTempC))
+                        .hoverHelp(
+                            id: "cpu-stat-temp",
+                            title: "Temperatura Média CPU",
+                            detail: "Média dos sensores térmicos Tp* do chip no AppleSMC. Abaixo de 60°C é fria; 60–82°C normal sob carga; acima de 82°C quente.",
+                            accent: AppTheme.temperatureColor(snap.cpuTempC)
+                        )
                     MetricStatItem(label: "Pico CPU", value: Formatters.formatTemp(snap.cpuPeakTempC), valueColor: AppTheme.temperatureColor(snap.cpuPeakTempC))
+                        .hoverHelp(
+                            id: "cpu-stat-peak",
+                            title: "Pico Térmico CPU",
+                            detail: "Ponto mais quente detectado entre todos os núcleos da CPU neste instante.",
+                            accent: AppTheme.temperatureColor(snap.cpuPeakTempC)
+                        )
                     MetricStatItem(label: "Processos", value: Formatters.formatInt(snap.processCount))
+                        .hoverHelp(
+                            id: "cpu-stat-procs",
+                            title: "Processos Ativos",
+                            detail: "Quantidade de aplicativos, daemons e serviços em execução no macOS neste momento.",
+                            accent: AppTheme.cpuPerf
+                        )
                     MetricStatItem(label: "Threads", value: Formatters.formatInt(snap.threadCount))
+                        .hoverHelp(
+                            id: "cpu-stat-threads",
+                            title: "Threads Totais",
+                            detail: "Total de fluxos de execução simultâneos distribuídos entre todos os processos ativos.",
+                            accent: AppTheme.cpuPerf
+                        )
                     MetricStatItem(label: "Tempo ativo", value: Formatters.formatUptime(snap.uptimeSeconds))
+                        .hoverHelp(
+                            id: "cpu-stat-uptime",
+                            title: "Tempo Ativo (Uptime)",
+                            detail: "Tempo decorrido desde a última reinicialização completa do macOS (kern.boottime).",
+                            accent: AppTheme.textSecondary
+                        )
                     MetricStatItem(label: "Núcleos \(snap.cpuTier0Name)", value: "\(snap.cpuTier0Count)", valueColor: AppTheme.cpuSuper)
+                        .hoverHelp(
+                            id: "cpu-stat-t0",
+                            title: "Núcleos \(snap.cpuTier0Name)",
+                            detail: "Núcleos de máximo desempenho usados em tarefas pesadas, compilação, renderização e apps em primeiro plano.",
+                            accent: AppTheme.cpuSuper
+                        )
                     if snap.cpuTier1Count > 0 {
                         MetricStatItem(label: "Núcleos \(snap.cpuTier1Name)", value: "\(snap.cpuTier1Count)", valueColor: AppTheme.cpuPerf)
+                            .hoverHelp(
+                                id: "cpu-stat-t1",
+                                title: "Núcleos \(snap.cpuTier1Name)",
+                                detail: "Núcleos otimizados para alta eficiência energética e multitarefa contínua.",
+                                accent: AppTheme.cpuPerf
+                            )
                     }
                 }
             } else {
@@ -94,6 +161,8 @@ struct CPUDetailView: View {
                     let cols = min(max(tier0.count, 1), 5)
                     coreSection(
                         title: snap.cpuTier0Name.uppercased(),
+                        tierName: snap.cpuTier0Name,
+                        tierDescription: "Núcleo de pico para tarefas intensas e resposta rápida em single-core.",
                         items: tier0,
                         columns: cols,
                         accent: AppTheme.cpuSuper
@@ -104,6 +173,8 @@ struct CPUDetailView: View {
                     let cols = min(max(tier1.count, 1), 5)
                     coreSection(
                         title: snap.cpuTier1Name.uppercased(),
+                        tierName: snap.cpuTier1Name,
+                        tierDescription: "Núcleo equilibrado para multitarefa paralela com menor consumo de energia.",
                         items: tier1,
                         columns: cols,
                         accent: AppTheme.cpuPerf
@@ -116,6 +187,8 @@ struct CPUDetailView: View {
 
     private func coreSection(
         title: String,
+        tierName: String,
+        tierDescription: String,
         items: [(offset: Int, element: CoreMetric)],
         columns: Int,
         accent: Color
@@ -176,6 +249,13 @@ struct CPUDetailView: View {
                         RoundedRectangle(cornerRadius: 9, style: .continuous)
                             .stroke(AppTheme.borderHairline, lineWidth: 1)
                     )
+                    .hoverHelp(
+                        id: "core-\(item.element.id)",
+                        title: "\(item.element.label) (\(tierName))",
+                        detail: "\(tierDescription) Uso atual: \(Formatters.formatPercent(item.element.usagePercent, decimals: 1)).",
+                        formula: "índice Mach #\(item.element.rawIndex)",
+                        accent: accent
+                    )
                 }
             }
         }
@@ -208,11 +288,23 @@ struct CPUDetailView: View {
                 )
                 .frame(maxHeight: .infinity)
             }
+            .hoverHelp(
+                id: "cpu-overall-chart",
+                title: "Utilização Total da CPU",
+                detail: "Média ponderada de carga de todos os \(snap.cpuCores.count) núcleos nos últimos 60 segundos.",
+                accent: AppTheme.cpuPerf
+            )
 
             HStack(spacing: 12) {
                 tierSummaryCard(
                     title: "Núcleos \(snap.cpuTier0Name) (\(snap.cpuTier0Count))",
                     percent: tier0Avg,
+                    accent: AppTheme.cpuSuper
+                )
+                .hoverHelp(
+                    id: "cpu-summary-t0",
+                    title: "Média \(snap.cpuTier0Name)",
+                    detail: "Uso médio dos \(snap.cpuTier0Count) núcleos de máximo desempenho.",
                     accent: AppTheme.cpuSuper
                 )
                 if snap.cpuTier1Count > 0 {
@@ -221,11 +313,23 @@ struct CPUDetailView: View {
                         percent: tier1Avg,
                         accent: AppTheme.cpuPerf
                     )
+                    .hoverHelp(
+                        id: "cpu-summary-t1",
+                        title: "Média \(snap.cpuTier1Name)",
+                        detail: "Uso médio dos \(snap.cpuTier1Count) núcleos de alta eficiência.",
+                        accent: AppTheme.cpuPerf
+                    )
                 }
                 tierSummaryCard(
                     title: "Carga Média (1 / 5 / 15m)",
                     customValue: String(format: "%.2f · %.2f · %.2f", snap.loadAverage1, snap.loadAverage5, snap.loadAverage15),
                     percent: min(snap.loadAverage1 / Double(max(snap.cpuCores.count, 1)) * 100.0, 100),
+                    accent: AppTheme.gpuRenderer
+                )
+                .hoverHelp(
+                    id: "cpu-summary-load",
+                    title: "Carga Média (Load Average)",
+                    detail: "Média de tarefas aguardando ou usando a CPU nos últimos 1, 5 e 15 minutos. Abaixo de \(snap.cpuCores.count) significa que há folga.",
                     accent: AppTheme.gpuRenderer
                 )
             }
