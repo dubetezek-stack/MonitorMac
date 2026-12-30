@@ -225,35 +225,46 @@ struct MainWindowView: View {
 
     private var sidebar: some View {
         let appBuild = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
+        let remoteVer = store.remoteAppVersion ?? store.remoteTarget?.appVersion
+        let badgeText: String = store.isRemote
+            ? (remoteVer.map { "v\($0)" } ?? "Remoto")
+            : "v\(updateManager.currentVersion)"
+        let badgeColor: Color = store.isRemote ? AppTheme.netTeal : AppTheme.cpuPerf
+        let brandHelpTitle: String = store.isRemote
+            ? "MonitorMac Remoto \(remoteVer.map { "v\($0)" } ?? "")".trimmingCharacters(in: .whitespaces)
+            : "MonitorMac v\(updateManager.currentVersion)"
+        let brandHelpDetail: String = store.isRemote
+            ? "\(store.snapshot?.chipName ?? "Apple Silicon") · \(store.snapshot?.osVersion ?? "macOS") · App local: v\(updateManager.currentVersion)"
+            : "Build \(appBuild) · \(store.snapshot?.chipName ?? "Apple Silicon") · \(store.snapshot?.osVersion ?? "macOS")"
         return VStack(spacing: 11) {
-            // Brand header + visible version badge
+            // Brand header + visible version badge (remote version when connected to another Mac)
             HStack(spacing: 7) {
                 Image(systemName: "waveform.path.ecg")
                     .font(.system(size: 13.5, weight: .bold))
-                    .foregroundStyle(AppTheme.cpuPerf)
+                    .foregroundStyle(badgeColor)
                 Text("MonitorMac")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(AppTheme.textPrimary)
                 Spacer()
-                Text("v\(updateManager.currentVersion)")
+                Text(badgeText)
                     .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(AppTheme.cpuPerf)
+                    .foregroundStyle(badgeColor)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2.5)
-                    .background(AppTheme.cpuPerf.opacity(0.14))
+                    .background(badgeColor.opacity(0.14))
                     .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .stroke(AppTheme.cpuPerf.opacity(0.32), lineWidth: 0.8)
+                            .stroke(badgeColor.opacity(0.32), lineWidth: 0.8)
                     )
             }
             .padding(.horizontal, 4)
             .padding(.top, 2)
             .hoverHelp(
                 id: "sidebar-brand-version",
-                title: "MonitorMac v\(updateManager.currentVersion)",
-                detail: "Build \(appBuild) · \(store.snapshot?.chipName ?? "Apple Silicon") · \(store.snapshot?.osVersion ?? "macOS")",
-                accent: AppTheme.cpuPerf
+                title: brandHelpTitle,
+                detail: brandHelpDetail,
+                accent: badgeColor
             )
 
             // Top segmented switcher
@@ -394,6 +405,11 @@ struct MainWindowView: View {
                                     .foregroundStyle(AppTheme.textPrimary)
                                     .lineLimit(1)
                                 Spacer()
+                                if let ver = mac.appVersion, !ver.isEmpty {
+                                    Text("v\(ver)")
+                                        .font(.system(size: 9.5, weight: .medium).monospacedDigit())
+                                        .foregroundStyle(AppTheme.textMuted)
+                                }
                                 Image(systemName: "arrow.up.right.square")
                                     .font(.system(size: 10))
                                     .foregroundStyle(AppTheme.textMuted)
@@ -408,7 +424,7 @@ struct MainWindowView: View {
                         .buttonStyle(.plain)
                         .hoverHelp(
                             id: "lan-mac-\(mac.id)",
-                            title: mac.displayName,
+                            title: mac.appVersion.map { "\(mac.displayName) · v\($0)" } ?? mac.displayName,
                             detail: "Clique para abrir uma janela de monitoramento ao vivo deste Mac na rede local (\(mac.host):\(String(mac.port))).",
                             accent: AppTheme.netTeal
                         )
@@ -618,7 +634,13 @@ struct MainWindowView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            HoverHelpBarView()
+            HoverHelpBarView(
+                versionLabel: store.isRemote
+                    ? ((store.remoteAppVersion ?? store.remoteTarget?.appVersion).map {
+                        "Remoto v\($0) · Local v\(updateManager.currentVersion)"
+                    } ?? "Remoto · Local v\(updateManager.currentVersion)")
+                    : nil
+            )
         }
         .background(AppTheme.bgCanvas)
     }
@@ -657,6 +679,19 @@ struct MainWindowView: View {
             Text("Remoto: \(target.displayName) (\(target.host):\(String(target.port)))")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(AppTheme.textPrimary)
+            if let remoteVer = store.remoteAppVersion ?? target.appVersion, !remoteVer.isEmpty {
+                Text("v\(remoteVer)")
+                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(AppTheme.netTeal)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(AppTheme.netTeal.opacity(0.18))
+                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .stroke(AppTheme.netTeal.opacity(0.35), lineWidth: 0.7)
+                    )
+            }
             Text(statusText)
                 .font(.system(size: 11.5).monospacedDigit())
                 .foregroundStyle(AppTheme.textSecondary)

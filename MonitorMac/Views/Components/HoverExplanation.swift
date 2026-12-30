@@ -67,6 +67,7 @@ extension View {
 
 struct HoverHelpBarView: View {
     @EnvironmentObject private var helpStore: HoverHelpStore
+    var versionLabel: String? = nil
 
     var body: some View {
         HStack(spacing: 10) {
@@ -120,8 +121,8 @@ struct HoverHelpBarView: View {
                     .foregroundStyle(AppTheme.textMuted)
                     .lineLimit(1)
                 Spacer()
-                let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.4.4"
-                Text("MonitorMac v\(ver)")
+                let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.4.5"
+                Text(versionLabel ?? "MonitorMac v\(ver)")
                     .font(.system(size: 10.5, weight: .medium).monospacedDigit())
                     .foregroundStyle(AppTheme.textMuted)
             }

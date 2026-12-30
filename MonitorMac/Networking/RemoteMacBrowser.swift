@@ -9,6 +9,7 @@ struct RemoteHostTarget: Identifiable, Hashable, Codable, Sendable {
     var chipName: String
     var pinRequired: Bool
     var pin: String?
+    var appVersion: String? = nil
 }
 
 @MainActor
@@ -74,6 +75,7 @@ final class RemoteMacBrowser: ObservableObject {
             var hostName = name
             var txtIP: String?
             var txtPort: Int?
+            var appVersion: String?
 
             if case let .bonjour(txt) = result.metadata {
                 if let c = txt.dictionary["chip"] { chip = c }
@@ -81,6 +83,7 @@ final class RemoteMacBrowser: ObservableObject {
                 if let p = txt.dictionary["pin"] { pinRequired = (p == "1") }
                 if let ip = txt.dictionary["ip"], Self.isValidIPv4(ip) { txtIP = ip }
                 if let portStr = txt.dictionary["port"], let parsed = Int(portStr), parsed > 0 { txtPort = parsed }
+                if let ver = txt.dictionary["ver"], !ver.isEmpty { appVersion = ver }
             }
 
             // Skip this Mac's own advertised service when server is running on same host
@@ -100,12 +103,13 @@ final class RemoteMacBrowser: ObservableObject {
                         port: portInt,
                         chipName: chip,
                         pinRequired: pinRequired,
-                        pin: nil
+                        pin: nil,
+                        appVersion: appVersion
                     )
                     self.resolvedByEndpoint[key] = target
                     self.discoveredMacs = Array(self.resolvedByEndpoint.values).sorted { $0.displayName < $1.displayName }
                 } else {
-                    self.resolveEndpoint(result.endpoint, key: key, displayName: hostName, chip: chip, pinRequired: pinRequired)
+                    self.resolveEndpoint(result.endpoint, key: key, displayName: hostName, chip: chip, pinRequired: pinRequired, appVersion: appVersion)
                 }
             }
         }
@@ -129,7 +133,8 @@ final class RemoteMacBrowser: ObservableObject {
         key: String,
         displayName: String,
         chip: String,
-        pinRequired: Bool
+        pinRequired: Bool,
+        appVersion: String?
     ) {
         let params = NWParameters.tcp
         if let ipOpts = params.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options {
@@ -158,7 +163,8 @@ final class RemoteMacBrowser: ObservableObject {
                         port: portInt,
                         chipName: chip,
                         pinRequired: pinRequired,
-                        pin: nil
+                        pin: nil,
+                        appVersion: appVersion
                     )
                     Task { @MainActor [weak self] in
                         guard let self else { return }

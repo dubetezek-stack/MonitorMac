@@ -24,6 +24,7 @@ final class SystemMonitorStore: ObservableObject {
     @Published private(set) var processes: [ProcessMetric] = []
     @Published private(set) var remoteState: RemoteConnectionState = .local
     @Published private(set) var remoteLatencyMs: Int?
+    @Published private(set) var remoteAppVersion: String?
 
     // Ring buffers (60 points)
     @Published private(set) var cpuTotalHistory: [Double] = Array(repeating: 0, count: historyLength)
@@ -69,6 +70,7 @@ final class SystemMonitorStore: ObservableObject {
     private let samplingQueue = DispatchQueue(label: "com.monitormac.sampling", qos: .userInitiated)
     private var timer: DispatchSourceTimer?
     private var remoteTask: Task<Void, Never>?
+    private var didFetchRemoteInfo = false
     private var lastSharedSaveTime: TimeInterval = 0
     private var lastWidgetReloadTime: TimeInterval = 0
     private var hasStarted = false
@@ -82,8 +84,8 @@ final class SystemMonitorStore: ObservableObject {
         self.hostName = Host.current().localizedName ?? ProcessInfo.processInfo.hostName
         if let remoteTarget {
             self.remoteState = .connecting
+            self.remoteAppVersion = remoteTarget.appVersion
             self.cpuCoreHistory = []
-            _ = remoteTarget
         } else {
             self.remoteState = .local
             let coreCount = cpuMonitor.topology.totalCores
@@ -144,6 +146,9 @@ final class SystemMonitorStore: ObservableObject {
     // MARK: - Remote polling
     private func pollRemoteOnce() {
         guard let target = remoteTarget else { return }
+        if remoteAppVersion == nil && !didFetchRemoteInfo {
+            fetchRemoteInfoIfNeeded(target: target)
+        }
         if remoteTask != nil { return }
 
         remoteTask = Task { [weak self] in
@@ -209,9 +214,42 @@ final class SystemMonitorStore: ObservableObject {
         }
     }
 
+    private func fetchRemoteInfoIfNeeded(target: RemoteHostTarget) {
+        didFetchRemoteInfo = true
+        Task { [weak self] in
+            var components = URLComponents()
+            components.scheme = "http"
+            components.host = target.host
+            components.port = target.port
+            components.path = "/api/v1/info"
+            guard let url = components.url else { return }
+
+            var req = URLRequest(url: url, timeoutInterval: 4.0)
+            req.cachePolicy = .reloadIgnoringLocalCacheData
+            if let pin = target.pin, !pin.isEmpty {
+                req.setValue(pin, forHTTPHeaderField: "X-MonitorMac-PIN")
+            }
+
+            guard let (data, response) = try? await URLSession.shared.data(for: req),
+                  let http = response as? HTTPURLResponse,
+                  http.statusCode == 200,
+                  let info = try? JSONDecoder().decode(RemoteHostInfo.self, from: data),
+                  !info.appVersion.isEmpty else {
+                return
+            }
+
+            await MainActor.run { [weak self] in
+                self?.remoteAppVersion = info.appVersion
+            }
+        }
+    }
+
     private func applyRemotePacket(_ packet: RemoteTelemetryPacket, latencyMs: Int) {
         self.remoteState = .connected
         self.remoteLatencyMs = latencyMs
+        if let v = packet.appVersion, !v.isEmpty {
+            self.remoteAppVersion = v
+        }
         self.snapshot = packet.snapshot
         self.thermalDetail = ThermalSnapshot(
             cpuTempC: packet.snapshot.cpuTempC,
@@ -432,6 +470,7 @@ final class SystemMonitorStore: ObservableObject {
             // Update cached remote telemetry packet
             let remotePacket = RemoteTelemetryPacket(
                 protocolVersion: 1,
+                appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
                 snapshot: enrichedSnap,
                 diskDetail: RemoteDiskDetail(
                     readBytesPerSec: disk.readBytesPerSec,

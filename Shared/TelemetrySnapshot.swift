@@ -236,6 +236,7 @@ struct RemoteHistoryBundle: Codable, Sendable, Equatable {
 
 struct RemoteTelemetryPacket: Codable, Sendable, Equatable {
     let protocolVersion: Int
+    var appVersion: String? = nil
     let snapshot: TelemetrySnapshot
     let diskDetail: RemoteDiskDetail?
     let netDetail: RemoteNetworkDetail?
