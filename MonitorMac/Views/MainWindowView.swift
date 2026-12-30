@@ -130,6 +130,68 @@ enum PerformanceTab: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+private struct SidebarTabButton: View {
+    let title: String
+    let subtitle: String
+    let values: [Double]
+    let maxValue: Double
+    let minValue: Double
+    let accent: Color
+    let isSelected: Bool
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        Button(action: action) {
+            HStack(spacing: 9) {
+                SparklineView(values: values, maxValue: maxValue, minValue: minValue, accent: accent)
+                    .frame(width: 48, height: 34)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(AppTheme.textPrimary)
+                        .lineLimit(1)
+                    Text(subtitle)
+                        .font(.system(size: 10.5).monospacedDigit())
+                        .foregroundStyle(AppTheme.textSecondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 8)
+            .background(
+                shape.fill(
+                    isSelected
+                        ? accent.opacity(0.14)
+                        : (isHovered ? Color.white.opacity(0.05) : Color.white.opacity(0.001))
+                )
+            )
+            .overlay(alignment: .leading) {
+                if isSelected {
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(accent)
+                        .frame(width: 3, height: 34)
+                        .padding(.leading, 1)
+                }
+            }
+            .overlay(
+                shape.stroke(
+                    isSelected ? accent.opacity(0.35) : (isHovered ? AppTheme.borderHairline : Color.clear),
+                    lineWidth: 1
+                )
+            )
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+    }
+}
+
 struct MainWindowView: View {
     @EnvironmentObject private var store: SystemMonitorStore
     @ObservedObject private var widgetManager = WidgetPanelManager.shared
@@ -205,8 +267,9 @@ struct MainWindowView: View {
                             .foregroundStyle(section == item ? AppTheme.textPrimary : AppTheme.textSecondary)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 6)
-                            .background(section == item ? Color(hex: 0x2B303A) : Color.clear)
+                            .background(section == item ? Color(hex: 0x2B303A) : Color.white.opacity(0.001))
                             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .hoverHelp(
@@ -335,10 +398,12 @@ struct MainWindowView: View {
                                     .font(.system(size: 10))
                                     .foregroundStyle(AppTheme.textMuted)
                             }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 9)
                             .padding(.vertical, 6)
                             .background(AppTheme.netTeal.opacity(0.10))
                             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                         }
                         .buttonStyle(.plain)
                         .hoverHelp(
@@ -373,6 +438,7 @@ struct MainWindowView: View {
                                 .foregroundStyle(remoteServer.isRunning ? AppTheme.netTeal : AppTheme.textMuted)
                         }
                         .foregroundStyle(AppTheme.textPrimary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6.5)
                         .background(Color(hex: 0x232730))
@@ -381,6 +447,7 @@ struct MainWindowView: View {
                             RoundedRectangle(cornerRadius: 7, style: .continuous)
                                 .stroke(remoteServer.isRunning ? AppTheme.netTeal.opacity(0.35) : AppTheme.borderHairline, lineWidth: 1)
                         )
+                        .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .hoverHelp(
@@ -405,6 +472,7 @@ struct MainWindowView: View {
                                 .foregroundStyle(AppTheme.textMuted)
                         }
                         .foregroundStyle(AppTheme.textPrimary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6.5)
                         .background(Color(hex: 0x232730))
@@ -413,6 +481,7 @@ struct MainWindowView: View {
                             RoundedRectangle(cornerRadius: 7, style: .continuous)
                                 .stroke(widgetManager.isVisible ? AppTheme.gpuDevice.opacity(0.35) : AppTheme.borderHairline, lineWidth: 1)
                         )
+                        .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .hoverHelp(
@@ -439,8 +508,9 @@ struct MainWindowView: View {
                                 .foregroundStyle(selected ? AppTheme.textPrimary : AppTheme.textSecondary)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 3)
-                                .background(selected ? Color(hex: 0x2E3440) : Color.clear)
+                                .background(selected ? Color(hex: 0x2E3440) : Color.white.opacity(0.001))
                                 .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                                .contentShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                         }
                         .buttonStyle(.plain)
                     }
@@ -488,46 +558,17 @@ struct MainWindowView: View {
         accent: Color,
         helpDetail: String
     ) -> some View {
-        let isSelected = selectedTab == tab
-        return Button {
+        SidebarTabButton(
+            title: title,
+            subtitle: subtitle,
+            values: values,
+            maxValue: maxValue,
+            minValue: minValue,
+            accent: accent,
+            isSelected: selectedTab == tab
+        ) {
             selectedTab = tab
-        } label: {
-            HStack(spacing: 9) {
-                SparklineView(values: values, maxValue: maxValue, minValue: minValue, accent: accent)
-                    .frame(width: 48, height: 34)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(AppTheme.textPrimary)
-                        .lineLimit(1)
-                    Text(subtitle)
-                        .font(.system(size: 10.5).monospacedDigit())
-                        .foregroundStyle(AppTheme.textSecondary)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 8)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(isSelected ? accent.opacity(0.14) : Color.clear)
-            )
-            .overlay(alignment: .leading) {
-                if isSelected {
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(accent)
-                        .frame(width: 3, height: 34)
-                        .padding(.leading, 1)
-                }
-            }
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(isSelected ? accent.opacity(0.35) : Color.clear, lineWidth: 1)
-            )
         }
-        .buttonStyle(.plain)
         .hoverHelp(id: "sidebar-\(tab.rawValue)", title: title, detail: helpDetail, accent: accent)
     }
 
