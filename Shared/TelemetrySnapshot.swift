@@ -246,6 +246,7 @@ struct RemoteTelemetryPacket: Codable, Sendable, Equatable {
     let history: RemoteHistoryBundle
 }
 
+#if os(macOS)
 enum SharedTelemetryStore {
     static let fileName = "com.monitormac.telemetry.json"
 
@@ -282,3 +283,4 @@ enum SharedTelemetryStore {
         return snapshot
     }
 }
+#endif

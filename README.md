@@ -54,6 +54,18 @@ chmod +x scripts/build_installer.sh
 ./scripts/build_installer.sh 1.4.7
 ```
 
+### App para iPhone / iPad (`MonitorMac iOS`)
+O mesmo projeto `MonitorMac.xcodeproj` agora inclui o app nativo **MonitorMac iOS** (SwiftUI, modo escuro, português), que descobre automaticamente seus Macs na rede Wi-Fi via Bonjour (`_monitormac._tcp`) e também aceita IP/PIN manual.
+
+Para instalar no seu iPhone:
+1. Conecte o iPhone ao Mac por cabo (ou Wi-Fi pareado no Xcode).
+2. Execute `open MonitorMac.xcodeproj`.
+3. No topo do Xcode, selecione o scheme **MonitorMac iOS** e escolha o seu **iPhone**.
+4. Pressione **⌘R** (a assinatura automática já está configurada).
+5. Na primeira instalação, confie no certificado em *Ajustes → Geral → Gestão de VPN e Dispositivos* no iPhone.
+
+Abas incluídas no iPhone/iPad: **Resumo**, **CPU** (Geral e Por Núcleo), **GPU**, **Memória** (com Pressão e cartão Monitor de Atividade), **Temp. & Fans** (com gráficos de 60s das ventoinhas), **Disco & Rede** e **Processos**.
+
 ## Estrutura do Projeto
 
 - `Shared/` — modelos e monitores compartilhados entre o app e a extensão WidgetKit (`CPUMonitor`, `GPUMonitor`, `MemoryMonitor`, `TelemetrySnapshot`).
