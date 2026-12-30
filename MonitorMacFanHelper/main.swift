@@ -232,7 +232,7 @@ private final class SMCFanController {
     }
 
     func printCheck() {
-        print("MonitorMacFanHelper v1.3.0 — SMC check (uid=\(getuid()))")
+        print("MonitorMacFanHelper v1.3.1 — SMC check (uid=\(getuid()))")
         print("Ftst key present: \(ftstKey != nil)")
         print("Fans detected: \(fans.count)")
         for fan in fans {
@@ -345,7 +345,7 @@ func handleCommand(_ line: String) -> String {
         stateLock.lock()
         lastKeepAlive = Date()
         stateLock.unlock()
-        return "OK v1.3.0 fans=\(controller.fans.count)"
+        return "OK v1.3.1 fans=\(controller.fans.count)"
 
     case "STATUS":
         return "OK \(controller.statusJSON())"

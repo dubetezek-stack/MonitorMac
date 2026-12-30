@@ -162,7 +162,38 @@ struct MainWindowView: View {
     }
 
     private var sidebar: some View {
-        VStack(spacing: 12) {
+        let appBuild = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
+        return VStack(spacing: 11) {
+            // Brand header + visible version badge
+            HStack(spacing: 7) {
+                Image(systemName: "waveform.path.ecg")
+                    .font(.system(size: 13.5, weight: .bold))
+                    .foregroundStyle(AppTheme.cpuPerf)
+                Text("MonitorMac")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(AppTheme.textPrimary)
+                Spacer()
+                Text("v\(updateManager.currentVersion)")
+                    .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(AppTheme.cpuPerf)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2.5)
+                    .background(AppTheme.cpuPerf.opacity(0.14))
+                    .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .stroke(AppTheme.cpuPerf.opacity(0.32), lineWidth: 0.8)
+                    )
+            }
+            .padding(.horizontal, 4)
+            .padding(.top, 2)
+            .hoverHelp(
+                id: "sidebar-brand-version",
+                title: "MonitorMac v\(updateManager.currentVersion)",
+                detail: "Build \(appBuild) · \(store.snapshot?.chipName ?? "Apple Silicon") · \(store.snapshot?.osVersion ?? "macOS")",
+                accent: AppTheme.cpuPerf
+            )
+
             // Top segmented switcher
             HStack(spacing: 3) {
                 ForEach(MainSection.allCases, id: \.self) { item in
@@ -423,15 +454,15 @@ struct MainWindowView: View {
 
                 if !store.isRemote {
                     HStack {
-                        Text("v\(updateManager.currentVersion)")
-                            .font(.system(size: 10).monospacedDigit())
-                            .foregroundStyle(AppTheme.textMuted)
+                        Text("Versão v\(updateManager.currentVersion)")
+                            .font(.system(size: 10.5, weight: .medium).monospacedDigit())
+                            .foregroundStyle(AppTheme.textSecondary)
                         Spacer()
                         Button {
                             updateManager.checkForUpdates(silent: false)
                         } label: {
                             Text(updateFooterText)
-                                .font(.system(size: 10, weight: .medium))
+                                .font(.system(size: 10.5, weight: .medium))
                                 .foregroundStyle(updateFooterColor)
                         }
                         .buttonStyle(.plain)

@@ -31,14 +31,21 @@ struct MenuBarPopoverView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
+            HStack(spacing: 7) {
                 Text("MonitorMac")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(AppTheme.textPrimary)
+                Text("v\(updateManager.currentVersion)")
+                    .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(AppTheme.cpuPerf)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 2)
+                    .background(AppTheme.cpuPerf.opacity(0.14))
+                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                 Spacer()
                 if let snap = store.snapshot {
                     Text(snap.chipName)
-                        .font(.system(size: 11))
+                        .font(.system(size: 10.5))
                         .foregroundStyle(AppTheme.textMuted)
                 }
             }
