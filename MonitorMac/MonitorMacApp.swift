@@ -3,15 +3,38 @@ import AppKit
 import ServiceManagement
 import Darwin
 
-enum LaunchAtLoginHelper {
-    static var isEnabled: Bool {
-        if #available(macOS 13.0, *) {
-            return SMAppService.mainApp.status == .enabled
-        }
-        return false
+@MainActor
+final class LaunchAtLoginManager: ObservableObject {
+    static let shared = LaunchAtLoginManager()
+
+    @Published private(set) var isEnabled = false
+    @Published private(set) var requiresApproval = false
+    @Published private(set) var lastError: String?
+
+    private init() {
+        refresh()
     }
 
-    static func setEnabled(_ enabled: Bool) {
+    func refresh() {
+        if #available(macOS 13.0, *) {
+            switch SMAppService.mainApp.status {
+            case .enabled:
+                isEnabled = true
+                requiresApproval = false
+            case .requiresApproval:
+                isEnabled = true
+                requiresApproval = true
+            default:
+                isEnabled = false
+                requiresApproval = false
+            }
+        } else {
+            isEnabled = false
+            requiresApproval = false
+        }
+    }
+
+    func setEnabled(_ enabled: Bool) {
         if #available(macOS 13.0, *) {
             do {
                 if enabled {
@@ -19,9 +42,17 @@ enum LaunchAtLoginHelper {
                 } else {
                     try SMAppService.mainApp.unregister()
                 }
+                lastError = nil
             } catch {
-                // Ad-hoc unsigned dev builds may fail registration until installed in /Applications
+                lastError = error.localizedDescription
             }
+            refresh()
+        }
+    }
+
+    func openLoginItemsSettings() {
+        if #available(macOS 13.0, *) {
+            SMAppService.openSystemSettingsLoginItems()
         }
     }
 }
@@ -120,6 +151,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         RemoteMacBrowser.shared.start()
         UpdateManager.shared.startAutoCheck()
         FanControlManager.shared.refreshHelperStatus()
+        LaunchAtLoginManager.shared.refresh()
 
         let widgetManager = WidgetPanelManager.shared
         widgetManager.configure(store: store)
@@ -141,6 +173,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func reopenMainWindow() {
         wasQuitToWidgetOnly = false
+        LaunchAtLoginManager.shared.refresh()
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         if let mainWin = NSApp.windows.first(where: {

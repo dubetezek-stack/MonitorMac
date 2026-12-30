@@ -198,6 +198,7 @@ struct MainWindowView: View {
     @ObservedObject private var remoteServer = RemoteTelemetryServer.shared
     @ObservedObject private var remoteBrowser = RemoteMacBrowser.shared
     @ObservedObject private var updateManager = UpdateManager.shared
+    @ObservedObject private var launchAtLogin = LaunchAtLoginManager.shared
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismiss) private var dismiss
     @StateObject private var hoverHelp = HoverHelpStore()
@@ -506,6 +507,59 @@ struct MainWindowView: View {
                         detail: "O widget continua rodando mesmo se você fechar ou encerrar o app (⌘Q). Para removê-lo, clique nele com o botão direito → \"Fechar Widget\".",
                         accent: AppTheme.gpuDevice
                     )
+
+                    Button {
+                        if launchAtLogin.requiresApproval {
+                            launchAtLogin.openLoginItemsSettings()
+                        } else {
+                            launchAtLogin.setEnabled(!launchAtLogin.isEnabled)
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(launchAtLogin.requiresApproval
+                                      ? AppTheme.cpuSuper
+                                      : (launchAtLogin.isEnabled ? AppTheme.cpuPerf : AppTheme.textMuted))
+                                .frame(width: 7, height: 7)
+                            Text(launchAtLogin.requiresApproval
+                                 ? "Aprovar nos Ajustes"
+                                 : (launchAtLogin.isEnabled ? "Iniciar com Mac (Ativo)" : "Iniciar com o macOS"))
+                                .font(.system(size: 12, weight: .medium))
+                            Spacer()
+                            Image(systemName: launchAtLogin.isEnabled ? "checkmark.circle.fill" : "power")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(launchAtLogin.isEnabled ? AppTheme.cpuPerf : AppTheme.textMuted)
+                        }
+                        .foregroundStyle(AppTheme.textPrimary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6.5)
+                        .background(Color(hex: 0x232730))
+                        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .stroke(launchAtLogin.isEnabled ? AppTheme.cpuPerf.opacity(0.35) : AppTheme.borderHairline, lineWidth: 1)
+                        )
+                        .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .hoverHelp(
+                        id: "sidebar-login-btn",
+                        title: "Iniciar com o macOS",
+                        detail: "Abre o MonitorMac automaticamente ao ligar/iniciar sessão no Mac (também restaura o Widget na Mesa se estiver ativo).",
+                        accent: AppTheme.cpuPerf
+                    )
+
+                    if launchAtLogin.requiresApproval {
+                        Button("Abrir Itens de Início nos Ajustes →") {
+                            launchAtLogin.openLoginItemsSettings()
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(AppTheme.cpuSuper)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 4)
+                    }
                 }
 
                 HStack(spacing: 6) {

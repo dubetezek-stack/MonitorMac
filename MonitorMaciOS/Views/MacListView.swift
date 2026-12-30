@@ -8,7 +8,7 @@ struct MacListView: View {
     @State private var pinInput = ""
 
     private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.4.7"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.4.8"
     }
 
     var body: some View {

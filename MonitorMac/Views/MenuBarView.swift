@@ -27,7 +27,7 @@ struct MenuBarPopoverView: View {
     @ObservedObject private var remoteServer = RemoteTelemetryServer.shared
     @ObservedObject private var updateManager = UpdateManager.shared
     @ObservedObject private var fanControl = FanControlManager.shared
-    @State private var launchAtLogin = LaunchAtLoginHelper.isEnabled
+    @ObservedObject private var launchAtLogin = LaunchAtLoginManager.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -110,10 +110,9 @@ struct MenuBarPopoverView: View {
 
             HStack {
                 Toggle(isOn: Binding(
-                    get: { launchAtLogin },
+                    get: { launchAtLogin.isEnabled },
                     set: { newValue in
-                        launchAtLogin = newValue
-                        LaunchAtLoginHelper.setEnabled(newValue)
+                        launchAtLogin.setEnabled(newValue)
                     }
                 )) {
                     Text("Iniciar com o macOS")
