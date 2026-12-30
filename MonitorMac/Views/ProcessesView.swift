@@ -74,7 +74,7 @@ struct ProcessesView: View {
                         .stroke(AppTheme.borderHairline, lineWidth: 1)
                 )
 
-                if let pid = selectedPID, let proc = store.processes.first(where: { $0.id == pid }) {
+                if !store.isRemote, let pid = selectedPID, let proc = store.processes.first(where: { $0.id == pid }) {
                     Button {
                         confirmTerminate = proc
                     } label: {
@@ -163,8 +163,10 @@ struct ProcessesView: View {
                                 selectedPID = proc.id
                             }
                             .contextMenu {
-                                Button("Finalizar Processo (SIGTERM)") {
-                                    confirmTerminate = proc
+                                if !store.isRemote {
+                                    Button("Finalizar Processo (SIGTERM)") {
+                                        confirmTerminate = proc
+                                    }
                                 }
                             }
 

@@ -59,6 +59,9 @@ final class ThermalMonitor {
     private var batteryKeys: [CachedKey] = []
     private var chassisKeys: [CachedKey] = []
     private var fanSets: [FanKeySet] = []
+    private var sysPowerKey: CachedKey?
+    private var cpuRailKey1: CachedKey?
+    private var cpuRailKey2: CachedKey?
 
     // IOHID fallback symbols
     private typealias IOHIDCreateFunc = @convention(c) (CFAllocator?) -> OpaquePointer?
@@ -207,6 +210,17 @@ final class ThermalMonitor {
             ssdKeys = fallbackNandKeys
         }
 
+        // Cache power rails (zero-sudo SMC readings on Apple Silicon)
+        if let pstr = fetchKeyInfo("PSTR"), let v = readFloat(pstr), v.isFinite, v >= 0.1, v <= 400.0 {
+            sysPowerKey = pstr
+        }
+        if let ppmc = fetchKeyInfo("PPMC"), let v = readFloat(ppmc), v.isFinite, v >= 0.05, v <= 200.0 {
+            cpuRailKey1 = ppmc
+        }
+        if let ppsc = fetchKeyInfo("PPSC"), let v = readFloat(ppsc), v.isFinite, v >= 0.05, v <= 200.0 {
+            cpuRailKey2 = ppsc
+        }
+
         // Cache fans
         if let fNumKey = fetchKeyInfo("FNum"), let fCount = readFloat(fNumKey), fCount > 0 {
             let count = min(Int(fCount.rounded()), 6)
@@ -341,6 +355,11 @@ final class ThermalMonitor {
                 ))
             }
 
+            let sysW: Double? = sysPowerKey.flatMap { readFloat($0) }.flatMap { ($0.isFinite && $0 >= 0 && $0 <= 400) ? $0 : nil }
+            let rail1: Double? = cpuRailKey1.flatMap { readFloat($0) }.flatMap { ($0.isFinite && $0 >= 0 && $0 <= 200) ? $0 : nil }
+            let rail2: Double? = cpuRailKey2.flatMap { readFloat($0) }.flatMap { ($0.isFinite && $0 >= 0 && $0 <= 200) ? $0 : nil }
+            let smcCpuW: Double? = (rail1 != nil || rail2 != nil) ? ((rail1 ?? 0) + (rail2 ?? 0)) : nil
+
             return ThermalSnapshot(
                 cpuTempC: cpu.avg,
                 cpuPeakTempC: cpu.peak,
@@ -350,6 +369,8 @@ final class ThermalMonitor {
                 ssdTempC: ssd.avg,
                 batteryTempC: bat.avg,
                 chassisTempC: chassis.avg,
+                systemPowerW: sysW,
+                smcCpuPowerW: smcCpuW,
                 fans: fans,
                 thermalStateLevel: thermalState,
                 source: "AppleSMC"

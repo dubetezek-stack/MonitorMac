@@ -7,7 +7,7 @@ struct GPUDetailView: View {
         let snap = store.snapshot
         VStack(alignment: .leading, spacing: 16) {
             // Header
-            HStack(alignment: .center, spacing: 12) {
+            HStack(alignment: .center, spacing: 10) {
                 Text("GPU 0")
                     .font(.system(size: 26, weight: .bold))
                     .foregroundStyle(AppTheme.textPrimary)
@@ -15,6 +15,35 @@ struct GPUDetailView: View {
                 Spacer()
 
                 if let snap {
+                    if let gclk = snap.gpuClockMHz {
+                        gpuBadge(
+                            icon: "gauge.with.dots.needle.67percent",
+                            text: Formatters.formatClockMHz(gclk),
+                            color: AppTheme.gpuRenderer
+                        )
+                        .hoverHelp(
+                            id: "gpu-clk-badge",
+                            title: "Clock Atual da GPU",
+                            detail: "Frequência gráfica efetiva ponderada pelo tempo em cada P-state (GPUPH via IOReport + pmgr voltage-states9).",
+                            formula: snap.gpuMaxClockMHz.map { "Máx. GPU: \(Formatters.formatClockMHz($0))" },
+                            accent: AppTheme.gpuRenderer
+                        )
+                    }
+
+                    if let gpwr = snap.gpuPowerW {
+                        gpuBadge(
+                            icon: "bolt.fill",
+                            text: Formatters.formatWatts(gpwr),
+                            color: AppTheme.powerGold
+                        )
+                        .hoverHelp(
+                            id: "gpu-pwr-badge",
+                            title: "Potência da GPU (W)",
+                            detail: "Consumo elétrico instantâneo dos núcleos gráficos lido via IOReport \"GPU Energy\" (sem sudo).",
+                            accent: AppTheme.powerGold
+                        )
+                    }
+
                     TempBadge(label: "GPU", celsius: snap.gpuTempC)
                         .hoverHelp(
                             id: "gpu-temp-badge",
@@ -23,8 +52,9 @@ struct GPUDetailView: View {
                             accent: AppTheme.temperatureColor(snap.gpuTempC)
                         )
                     Text("\(snap.gpuName) · \(snap.gpuCoreCount) Núcleos · \(snap.gpuMetalLabel)")
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.system(size: 12.5, weight: .medium))
                         .foregroundStyle(AppTheme.textSecondary)
+                        .lineLimit(1)
                 }
             }
 
@@ -103,7 +133,7 @@ struct GPUDetailView: View {
                     Image(systemName: "info.circle")
                         .font(.system(size: 11))
                         .foregroundStyle(AppTheme.textMuted)
-                    Text("No Apple Silicon, o macOS expõe o uso por motor (Device, Renderer e Tiler) e memória unificada; o uso individual de cada um dos \(snap.gpuCoreCount) núcleos é gerenciado internamente pelo hardware.")
+                    Text("No Apple Silicon, o macOS expõe o uso por motor (Device, Renderer e Tiler), clock (GPUPH), potência e memória unificada; o uso individual por núcleo é interno ao hardware.")
                         .font(.system(size: 11))
                         .foregroundStyle(AppTheme.textMuted)
                     Spacer()
@@ -116,18 +146,24 @@ struct GPUDetailView: View {
                         .hoverHelp(id: "gpu-stat-dev", title: "Device Utilization", detail: "Ocupação global do chip gráfico reportada pelo driver IOAccelerator.", accent: AppTheme.gpuDevice)
                     MetricStatItem(label: "Renderer", value: Formatters.formatPercent(snap.gpuRendererPercent), valueColor: AppTheme.gpuRenderer)
                         .hoverHelp(id: "gpu-stat-ren", title: "Renderer", detail: "Percentual de uso das unidades de shader e computação paralela.", accent: AppTheme.gpuRenderer)
-                    MetricStatItem(label: "Tiler", value: Formatters.formatPercent(snap.gpuTilerPercent), valueColor: AppTheme.gpuTiler)
-                        .hoverHelp(id: "gpu-stat-til", title: "Tiler", detail: "Percentual de uso do estágio de geometria e divisão em tiles.", accent: AppTheme.gpuTiler)
+                    MetricStatItem(label: "Clock GPU", value: Formatters.formatClockMHz(snap.gpuClockMHz), valueColor: AppTheme.gpuRenderer)
+                        .hoverHelp(
+                            id: "gpu-stat-clk",
+                            title: "Clock da GPU",
+                            detail: "Frequência efetiva dos núcleos gráficos neste instante.",
+                            formula: snap.gpuMaxClockMHz.map { "Máximo nominal: \(Formatters.formatClockMHz($0))" },
+                            accent: AppTheme.gpuRenderer
+                        )
+                    MetricStatItem(label: "GPU Power", value: Formatters.formatWatts(snap.gpuPowerW), valueColor: AppTheme.powerGold)
+                        .hoverHelp(id: "gpu-stat-pwr", title: "GPU Power (Watts)", detail: "Energia consumida pela GPU por segundo (IOReport GPU Energy).", accent: AppTheme.powerGold)
                     MetricStatItem(label: "Temp. GPU", value: Formatters.formatTemp(snap.gpuTempC), valueColor: AppTheme.temperatureColor(snap.gpuTempC))
                         .hoverHelp(id: "gpu-stat-tmp", title: "Temperatura GPU", detail: "Média térmica dos sensores Tg* da GPU no AppleSMC.", accent: AppTheme.temperatureColor(snap.gpuTempC))
-                    MetricStatItem(label: "Memória em Uso", value: String(format: "%.1f GB", usedGB).replacingOccurrences(of: ".", with: ","))
+                    MetricStatItem(label: "Mem. em Uso", value: String(format: "%.1f GB", usedGB).replacingOccurrences(of: ".", with: ","))
                         .hoverHelp(id: "gpu-stat-mused", title: "Memória GPU em Uso", detail: "Memória ativamente sendo lida/escrita pela GPU neste momento.", accent: AppTheme.gpuMemory)
-                    MetricStatItem(label: "Memória Alocada", value: Formatters.formatGB(snap.gpuMemoryAllocBytes))
+                    MetricStatItem(label: "Alocada", value: Formatters.formatGB(snap.gpuMemoryAllocBytes))
                         .hoverHelp(id: "gpu-stat-malloc", title: "Memória Alocada", detail: "Total reservado pelo driver gráfico para apps abertos (pode ser maior que a memória em uso ativo).", accent: AppTheme.gpuMemory)
-                    MetricStatItem(label: "Núcleos GPU", value: "\(snap.gpuCoreCount)")
-                        .hoverHelp(id: "gpu-stat-cores", title: "Núcleos da GPU", detail: "Quantidade total de núcleos gráficos físicos detectados no chip (gpu-core-count).", accent: AppTheme.gpuDevice)
-                    MetricStatItem(label: "API Gráfica", value: snap.gpuMetalLabel)
-                        .hoverHelp(id: "gpu-stat-metal", title: "API Gráfica", detail: "Versão do framework gráfico Metal nativo da Apple suportada por este Mac.", accent: AppTheme.gpuRenderer)
+                    MetricStatItem(label: "Ventoinha", value: snap.fans.first.map { Formatters.formatRPM($0.rpm) } ?? "—", valueColor: AppTheme.gpuRenderer)
+                        .hoverHelp(id: "gpu-stat-fan", title: "Ventoinha", detail: snap.fans.map { "\($0.name): \(Formatters.formatRPM($0.rpm))" }.joined(separator: " · "), accent: AppTheme.gpuRenderer)
                 }
             } else {
                 Spacer()
@@ -137,6 +173,25 @@ struct GPUDetailView: View {
             }
         }
         .padding(22)
+    }
+
+    private func gpuBadge(icon: String, text: String, color: Color) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon)
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(color)
+            Text(text)
+                .font(.system(size: 12, weight: .medium).monospacedDigit())
+                .foregroundStyle(AppTheme.textPrimary)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(color.opacity(0.14))
+        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .stroke(color.opacity(0.32), lineWidth: 0.8)
+        )
     }
 
     private func gpuChartCard(

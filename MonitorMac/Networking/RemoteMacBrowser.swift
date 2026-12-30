@@ -1,0 +1,171 @@
+import Foundation
+import Network
+
+struct RemoteHostTarget: Identifiable, Hashable, Codable, Sendable {
+    let id: String
+    var displayName: String
+    var host: String
+    var port: Int
+    var chipName: String
+    var pinRequired: Bool
+    var pin: String?
+}
+
+@MainActor
+final class RemoteMacBrowser: ObservableObject {
+    static let shared = RemoteMacBrowser()
+
+    @Published private(set) var discoveredMacs: [RemoteHostTarget] = []
+    @Published private(set) var isBrowsing = false
+
+    private var browser: NWBrowser?
+    private let browserQueue = DispatchQueue(label: "com.monitormac.remote.browser", qos: .utility)
+    private var resolvedByEndpoint: [String: RemoteHostTarget] = [:]
+    private let localHostName: String
+
+    private init() {
+        self.localHostName = Host.current().localizedName ?? ProcessInfo.processInfo.hostName
+    }
+
+    func start() {
+        guard browser == nil else { return }
+        let params = NWParameters.tcp
+        params.includePeerToPeer = true
+        let descriptor = NWBrowser.Descriptor.bonjourWithTXTRecord(
+            type: RemoteTelemetryServer.bonjourType,
+            domain: nil
+        )
+        let nwBrowser = NWBrowser(for: descriptor, using: params)
+
+        nwBrowser.stateUpdateHandler = { [weak self] state in
+            Task { @MainActor [weak self] in
+                switch state {
+                case .ready: self?.isBrowsing = true
+                case .failed, .cancelled: self?.isBrowsing = false
+                default: break
+                }
+            }
+        }
+
+        nwBrowser.browseResultsChangedHandler = { [weak self] results, _ in
+            self?.handleResults(results)
+        }
+
+        self.browser = nwBrowser
+        nwBrowser.start(queue: browserQueue)
+    }
+
+    func stop() {
+        browser?.cancel()
+        browser = nil
+        isBrowsing = false
+    }
+
+    nonisolated private func handleResults(_ results: Set<NWBrowser.Result>) {
+        var activeKeys: Set<String> = []
+
+        for result in results {
+            guard case let .service(name, _, _, _) = result.endpoint else { continue }
+            let key = name
+            activeKeys.insert(key)
+
+            var chip = "Apple Silicon"
+            var pinRequired = false
+            var hostName = name
+
+            if case let .bonjour(txt) = result.metadata {
+                if let c = txt.dictionary["chip"] { chip = c }
+                if let h = txt.dictionary["host"] { hostName = h }
+                if let p = txt.dictionary["pin"] { pinRequired = (p == "1") }
+            }
+
+            // Skip this Mac's own advertised service when server is running on same host
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if hostName == self.localHostName && RemoteTelemetryServer.shared.isRunning {
+                    self.resolvedByEndpoint.removeValue(forKey: key)
+                    self.discoveredMacs = Array(self.resolvedByEndpoint.values).sorted { $0.displayName < $1.displayName }
+                    return
+                }
+                self.resolveEndpoint(result.endpoint, key: key, displayName: hostName, chip: chip, pinRequired: pinRequired)
+            }
+        }
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.resolvedByEndpoint = self.resolvedByEndpoint.filter { activeKeys.contains($0.key) }
+            self.discoveredMacs = Array(self.resolvedByEndpoint.values).sorted { $0.displayName < $1.displayName }
+        }
+    }
+
+    private func resolveEndpoint(
+        _ endpoint: NWEndpoint,
+        key: String,
+        displayName: String,
+        chip: String,
+        pinRequired: Bool
+    ) {
+        let conn = NWConnection(to: endpoint, using: .tcp)
+        conn.stateUpdateHandler = { [weak self] state in
+            switch state {
+            case .ready:
+                if let remoteEP = conn.currentPath?.remoteEndpoint,
+                   case let .hostPort(host, port) = remoteEP {
+                    var hostStr = "\(host)"
+                    if let pct = hostStr.firstIndex(of: "%") {
+                        hostStr = String(hostStr[..<pct])
+                    }
+                    let portInt = Int(port.rawValue)
+                    let target = RemoteHostTarget(
+                        id: "\(hostStr):\(portInt)",
+                        displayName: displayName,
+                        host: hostStr,
+                        port: portInt,
+                        chipName: chip,
+                        pinRequired: pinRequired,
+                        pin: nil
+                    )
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        self.resolvedByEndpoint[key] = target
+                        self.discoveredMacs = Array(self.resolvedByEndpoint.values).sorted { $0.displayName < $1.displayName }
+                    }
+                }
+                conn.cancel()
+            case .failed, .cancelled:
+                conn.cancel()
+            default:
+                break
+            }
+        }
+        conn.start(queue: browserQueue)
+    }
+
+    static func testConnection(host: String, port: Int, pin: String?) async -> Result<RemoteHostInfo, Error> {
+        var components = URLComponents()
+        components.scheme = "http"
+        components.host = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        components.port = port
+        components.path = "/api/v1/info"
+        guard let url = components.url else {
+            return .failure(NSError(domain: "MonitorMac", code: -1, userInfo: [NSLocalizedDescriptionKey: "Endereço inválido."]))
+        }
+
+        var req = URLRequest(url: url, timeoutInterval: 4.0)
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        if let pin, !pin.isEmpty {
+            req.setValue(pin, forHTTPHeaderField: "X-MonitorMac-PIN")
+        }
+
+        do {
+            let (data, response) = try await URLSession.shared.data(for: req)
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+                return .failure(NSError(domain: "MonitorMac", code: -2, userInfo: [NSLocalizedDescriptionKey: "Não foi possível conectar ao MonitorMac remoto."]))
+            }
+            let info = try JSONDecoder().decode(RemoteHostInfo.self, from: data)
+            return .success(info)
+        } catch {
+            return .failure(error)
+        }
+    }
+}

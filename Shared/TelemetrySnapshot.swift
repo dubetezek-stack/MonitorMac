@@ -32,6 +32,8 @@ struct ThermalSnapshot: Codable, Sendable, Equatable {
     var ssdTempC: Double?
     var batteryTempC: Double?
     var chassisTempC: Double?
+    var systemPowerW: Double?
+    var smcCpuPowerW: Double?
     var fans: [FanMetric] = []
     var thermalStateLevel: Int = 0 // ProcessInfo.ThermalState rawValue
     var source: String = "Nenhum"
@@ -51,6 +53,7 @@ struct TelemetrySnapshot: Codable, Sendable, Equatable {
     let timestamp: Date
     let chipName: String
     let osVersion: String
+    var hostName: String? = nil
 
     // CPU
     let cpuTotalPercent: Double
@@ -66,6 +69,13 @@ struct TelemetrySnapshot: Codable, Sendable, Equatable {
     let processCount: Int
     let threadCount: Int
 
+    // Clocks (optional for backwards compatibility)
+    var cpuClockMHz: Double? = nil
+    var cpuTier0ClockMHz: Double? = nil
+    var cpuTier0MaxClockMHz: Double? = nil
+    var cpuTier1ClockMHz: Double? = nil
+    var cpuTier1MaxClockMHz: Double? = nil
+
     // GPU
     let gpuName: String
     let gpuCoreCount: Int
@@ -75,6 +85,14 @@ struct TelemetrySnapshot: Codable, Sendable, Equatable {
     let gpuTilerPercent: Double
     let gpuMemoryUsedBytes: UInt64
     let gpuMemoryAllocBytes: UInt64
+    var gpuClockMHz: Double? = nil
+    var gpuMaxClockMHz: Double? = nil
+
+    // Power (Watts, optional for backwards compatibility)
+    var cpuPowerW: Double? = nil
+    var gpuPowerW: Double? = nil
+    var systemPowerW: Double? = nil
+    var powerSource: String? = nil
 
     // Memory
     let memoryTotalBytes: UInt64
@@ -141,6 +159,80 @@ struct TelemetrySnapshot: Codable, Sendable, Equatable {
     var diskUsedBytes: UInt64 {
         diskTotalBytes > diskFreeBytes ? diskTotalBytes - diskFreeBytes : 0
     }
+}
+
+// MARK: - Remote Streaming Protocol (Mac-to-Mac & future iPhone app)
+
+struct RemoteHostInfo: Codable, Sendable, Equatable {
+    let protocolVersion: Int
+    let hostName: String
+    let chipName: String
+    let osVersion: String
+    let appVersion: String
+    let cpuCores: Int
+    let gpuCores: Int
+    let memoryGB: Double
+    let pinRequired: Bool
+}
+
+struct RemoteProcessMetric: Codable, Identifiable, Sendable, Equatable {
+    let id: Int32
+    let name: String
+    let path: String
+    let cpuPercent: Double
+    let memoryBytes: UInt64
+    let threads: Int
+}
+
+struct RemoteDiskDetail: Codable, Sendable, Equatable {
+    let readBytesPerSec: Double
+    let writeBytesPerSec: Double
+    let readIOPS: Double
+    let writeIOPS: Double
+    let totalBytes: UInt64
+    let freeBytes: UInt64
+    let usedBytes: UInt64
+    let totalReadBytes: UInt64
+    let totalWriteBytes: UInt64
+}
+
+struct RemoteNetworkDetail: Codable, Sendable, Equatable {
+    let downBytesPerSec: Double
+    let upBytesPerSec: Double
+    let sessionDownBytes: UInt64
+    let sessionUpBytes: UInt64
+    let interfaceName: String
+    let displayName: String
+    let ipv4Address: String
+}
+
+struct RemoteHistoryBundle: Codable, Sendable, Equatable {
+    let cpuTotal: [Double]
+    let cpuCores: [[Double]]
+    let gpuDevice: [Double]
+    let gpuRenderer: [Double]
+    let gpuTiler: [Double]
+    let gpuMemory: [Double]
+    let memory: [Double]
+    let cpuTemp: [Double]
+    let gpuTemp: [Double]
+    let cpuPower: [Double]
+    let gpuPower: [Double]
+    let systemPower: [Double]
+    let diskRead: [Double]
+    let diskWrite: [Double]
+    let netDown: [Double]
+    let netUp: [Double]
+}
+
+struct RemoteTelemetryPacket: Codable, Sendable, Equatable {
+    let protocolVersion: Int
+    let snapshot: TelemetrySnapshot
+    let diskDetail: RemoteDiskDetail?
+    let netDetail: RemoteNetworkDetail?
+    let thermalSource: String
+    let processes: [RemoteProcessMetric]
+    let history: RemoteHistoryBundle
 }
 
 enum SharedTelemetryStore {

@@ -43,6 +43,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.appearance = NSAppearance(named: .darkAqua)
         store.start()
 
+        // Start remote server (if previously enabled), LAN discovery, and GitHub auto-updater
+        RemoteTelemetryServer.shared.configure(store: store)
+        RemoteMacBrowser.shared.start()
+        UpdateManager.shared.startAutoCheck()
+
         let widgetManager = WidgetPanelManager.shared
         widgetManager.configure(store: store)
         widgetManager.onOpenMainApp = { [weak self] in
@@ -78,7 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        // Keep running so the Menu Bar monitor and Desktop Widget stay alive
+        // Keep running so the Menu Bar monitor, Remote Server, and Desktop Widget stay alive
         return false
     }
 
@@ -115,10 +120,20 @@ struct MonitorMacApp: App {
         WindowGroup("MonitorMac", id: "main") {
             MainWindowHost(appDelegate: appDelegate)
                 .environmentObject(appDelegate.store)
-                .frame(minWidth: 960, minHeight: 640)
+                .frame(minWidth: 980, minHeight: 650)
         }
         .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: 1180, height: 760)
+        .defaultSize(width: 1200, height: 770)
+
+        // Identical full performance monitor window for any remote Mac on the LAN
+        WindowGroup("Monitor Remoto", id: "remote-monitor", for: RemoteHostTarget.self) { $target in
+            if let target {
+                RemoteWindowHost(target: target)
+                    .frame(minWidth: 980, minHeight: 650)
+            }
+        }
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1180, height: 750)
 
         MenuBarExtra {
             MenuBarPopoverView()
@@ -142,6 +157,27 @@ private struct MainWindowHost: View {
                     openWindow(id: "main")
                 }
                 appDelegate.store.start()
+            }
+    }
+}
+
+private struct RemoteWindowHost: View {
+    let target: RemoteHostTarget
+    @StateObject private var remoteStore: SystemMonitorStore
+
+    init(target: RemoteHostTarget) {
+        self.target = target
+        _remoteStore = StateObject(wrappedValue: SystemMonitorStore(remoteTarget: target))
+    }
+
+    var body: some View {
+        MainWindowView()
+            .environmentObject(remoteStore)
+            .onAppear {
+                remoteStore.start()
+            }
+            .onDisappear {
+                remoteStore.stop()
             }
     }
 }

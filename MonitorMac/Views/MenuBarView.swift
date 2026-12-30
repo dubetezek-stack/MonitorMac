@@ -24,6 +24,8 @@ struct MenuBarLabelView: View {
 struct MenuBarPopoverView: View {
     @EnvironmentObject private var store: SystemMonitorStore
     @ObservedObject private var widgetManager = WidgetPanelManager.shared
+    @ObservedObject private var remoteServer = RemoteTelemetryServer.shared
+    @ObservedObject private var updateManager = UpdateManager.shared
     @State private var launchAtLogin = LaunchAtLoginHelper.isEnabled
 
     var body: some View {
@@ -43,14 +45,14 @@ struct MenuBarPopoverView: View {
             if let snap = store.snapshot {
                 VStack(spacing: 8) {
                     popoverBar(
-                        label: "CPU (\(snap.cpuCores.count) núcleos)",
+                        label: "CPU · \(Formatters.formatClockMHz(snap.cpuTier0ClockMHz))",
                         value: Formatters.formatPercent(snap.cpuTotalPercent),
                         extra: Formatters.formatTemp(snap.cpuTempC, decimals: 0),
                         progress: snap.cpuTotalPercent / 100.0,
                         accent: AppTheme.cpuPerf
                     )
                     popoverBar(
-                        label: "GPU (\(snap.gpuCoreCount) núcleos)",
+                        label: "GPU · \(Formatters.formatClockMHz(snap.gpuClockMHz))",
                         value: Formatters.formatPercent(snap.gpuDevicePercent),
                         extra: Formatters.formatTemp(snap.gpuTempC, decimals: 0),
                         progress: snap.gpuDevicePercent / 100.0,
@@ -65,9 +67,9 @@ struct MenuBarPopoverView: View {
                     )
                 }
 
-                HStack(spacing: 10) {
-                    miniPill(title: "SSD", value: Formatters.formatTemp(snap.ssdTempC, decimals: 0), color: AppTheme.temperatureColor(snap.ssdTempC))
-                    miniPill(title: "Bateria", value: Formatters.formatTemp(snap.batteryTempC, decimals: 0), color: AppTheme.temperatureColor(snap.batteryTempC))
+                HStack(spacing: 8) {
+                    miniPill(title: "Energia", value: Formatters.formatWatts(snap.systemPowerW), color: AppTheme.powerGold)
+                    miniPill(title: "GPU W", value: Formatters.formatWatts(snap.gpuPowerW), color: AppTheme.gpuDevice)
                     if let f = snap.fans.first {
                         miniPill(title: "Fan 1", value: "\(Int(f.rpm.rounded()))", color: AppTheme.gpuRenderer)
                     }
@@ -76,7 +78,12 @@ struct MenuBarPopoverView: View {
                 HStack {
                     Label(Formatters.formatSpeedMBs(snap.diskReadBytesPerSec + snap.diskWriteBytesPerSec), systemImage: "internaldrive")
                     Spacer()
-                    Label(Formatters.formatMbps(snap.netDownBytesPerSec + snap.netUpBytesPerSec), systemImage: "wifi")
+                    if remoteServer.isRunning {
+                        Label("Remoto ON", systemImage: "network")
+                            .foregroundStyle(AppTheme.netTeal)
+                    } else {
+                        Label(Formatters.formatMbps(snap.netDownBytesPerSec + snap.netUpBytesPerSec), systemImage: "wifi")
+                    }
                 }
                 .font(.system(size: 11).monospacedDigit())
                 .foregroundStyle(AppTheme.textSecondary)
@@ -88,19 +95,32 @@ struct MenuBarPopoverView: View {
 
             Rectangle().fill(AppTheme.borderHairline).frame(height: 1)
 
-            Toggle(isOn: Binding(
-                get: { launchAtLogin },
-                set: { newValue in
-                    launchAtLogin = newValue
-                    LaunchAtLoginHelper.setEnabled(newValue)
+            HStack {
+                Toggle(isOn: Binding(
+                    get: { launchAtLogin },
+                    set: { newValue in
+                        launchAtLogin = newValue
+                        LaunchAtLoginHelper.setEnabled(newValue)
+                    }
+                )) {
+                    Text("Iniciar com o macOS")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(AppTheme.textSecondary)
                 }
-            )) {
-                Text("Iniciar com o macOS")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(AppTheme.textSecondary)
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+
+                Spacer()
+
+                Button {
+                    updateManager.checkForUpdates(silent: false)
+                } label: {
+                    Text("v\(updateManager.currentVersion)")
+                        .font(.system(size: 10.5).monospacedDigit())
+                        .foregroundStyle(AppTheme.textMuted)
+                }
+                .buttonStyle(.plain)
             }
-            .toggleStyle(.switch)
-            .controlSize(.mini)
 
             HStack(spacing: 8) {
                 Button("Abrir Painel") {
@@ -126,7 +146,7 @@ struct MenuBarPopoverView: View {
             }
         }
         .padding(14)
-        .frame(width: 294)
+        .frame(width: 304)
         .background(AppTheme.bgCanvas)
         .preferredColorScheme(.dark)
     }
@@ -135,8 +155,9 @@ struct MenuBarPopoverView: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text(label)
-                    .font(.system(size: 11.5, weight: .medium))
+                    .font(.system(size: 11.5, weight: .medium).monospacedDigit())
                     .foregroundStyle(AppTheme.textSecondary)
+                    .lineLimit(1)
                 Spacer()
                 Text(extra)
                     .font(.system(size: 11).monospacedDigit())

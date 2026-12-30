@@ -362,19 +362,29 @@ struct MonitorMacWidgetView: View {
                 miniInfo("Bateria", fmtTemp(s.batteryTempC), WColor.temp(s.batteryTempC))
             }
 
-            if !s.fans.isEmpty {
-                HStack(spacing: 12) {
-                    ForEach(s.fans) { fan in
+            if !s.fans.isEmpty || s.systemPowerW != nil {
+                HStack(spacing: 10) {
+                    if let fan = s.fans.first {
                         HStack(spacing: 4) {
                             Image(systemName: "fanblades")
                                 .font(.system(size: 9.5))
                                 .foregroundStyle(WColor.cyan)
-                            Text("\(fan.name): \(Int(fan.rpm.rounded())) RPM")
+                            Text("\(Int(fan.rpm.rounded())) RPM")
                                 .font(.system(size: 10, weight: .medium).monospacedDigit())
                                 .foregroundStyle(WColor.textSecondary)
                         }
                     }
+                    if let gclk = s.gpuClockMHz {
+                        Text("GPU \(Int(gclk.rounded())) MHz")
+                            .font(.system(size: 9.5, weight: .medium).monospacedDigit())
+                            .foregroundStyle(WColor.gpuGreen)
+                    }
                     Spacer()
+                    if let pwr = s.systemPowerW {
+                        Text(String(format: "%.1f W", pwr).replacingOccurrences(of: ".", with: ","))
+                            .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(WColor.cpuSuper)
+                    }
                 }
             }
 

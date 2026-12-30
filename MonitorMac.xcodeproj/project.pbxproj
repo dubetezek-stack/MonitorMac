@@ -18,6 +18,10 @@
 		B00000000000000000000022 /* NetworkMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000022 /* NetworkMonitor.swift */; };
 		B00000000000000000000023 /* ProcessMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000023 /* ProcessMonitor.swift */; };
 		B00000000000000000000024 /* SystemMonitorStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000024 /* SystemMonitorStore.swift */; };
+		B00000000000000000000025 /* PowerClockMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000025 /* PowerClockMonitor.swift */; };
+		B00000000000000000000061 /* RemoteTelemetryServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000060 /* RemoteTelemetryServer.swift */; };
+		B00000000000000000000062 /* RemoteMacBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000061 /* RemoteMacBrowser.swift */; };
+		B00000000000000000000063 /* UpdateManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000062 /* UpdateManager.swift */; };
 		B00000000000000000000030 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000030 /* Theme.swift */; };
 		B00000000000000000000031 /* MainWindowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000031 /* MainWindowView.swift */; };
 		B00000000000000000000032 /* CPUDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000032 /* CPUDetailView.swift */; };
@@ -29,6 +33,7 @@
 		B00000000000000000000038 /* ProcessesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000038 /* ProcessesView.swift */; };
 		B00000000000000000000039 /* MenuBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000039 /* MenuBarView.swift */; };
 		B0000000000000000000003A /* FloatingWidgetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000003A /* FloatingWidgetView.swift */; };
+		B0000000000000000000003B /* RemoteSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000003B /* RemoteSettingsView.swift */; };
 		B00000000000000000000040 /* TaskManagerChart.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000040 /* TaskManagerChart.swift */; };
 		B00000000000000000000041 /* SparklineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000041 /* SparklineView.swift */; };
 		B00000000000000000000042 /* MetricStatItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000042 /* MetricStatItem.swift */; };
@@ -36,6 +41,7 @@
 		B00000000000000000000050 /* IOKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FR0000000000000000000001 /* IOKit.framework */; };
 		B00000000000000000000051 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FR0000000000000000000002 /* Metal.framework */; };
 		B00000000000000000000052 /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FR0000000000000000000003 /* WidgetKit.framework */; };
+		B00000000000000000000053 /* Network.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FR0000000000000000000005 /* Network.framework */; };
 		B00000000000000000000060 /* MonitorMacWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = P00000000000000000000002 /* MonitorMacWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 
 		W00000000000000000000001 /* TelemetrySnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000001 /* TelemetrySnapshot.swift */; };
@@ -81,6 +87,7 @@
 		FR0000000000000000000002 /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
 		FR0000000000000000000003 /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
 		FR0000000000000000000004 /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
+		FR0000000000000000000005 /* Network.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Network.framework; path = System/Library/Frameworks/Network.framework; sourceTree = SDKROOT; };
 
 		F00000000000000000000001 /* TelemetrySnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TelemetrySnapshot.swift; sourceTree = "<group>"; };
 		F00000000000000000000002 /* CPUMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CPUMonitor.swift; sourceTree = "<group>"; };
@@ -97,6 +104,10 @@
 		F00000000000000000000022 /* NetworkMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkMonitor.swift; sourceTree = "<group>"; };
 		F00000000000000000000023 /* ProcessMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessMonitor.swift; sourceTree = "<group>"; };
 		F00000000000000000000024 /* SystemMonitorStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemMonitorStore.swift; sourceTree = "<group>"; };
+		F00000000000000000000025 /* PowerClockMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PowerClockMonitor.swift; sourceTree = "<group>"; };
+		F00000000000000000000060 /* RemoteTelemetryServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteTelemetryServer.swift; sourceTree = "<group>"; };
+		F00000000000000000000061 /* RemoteMacBrowser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteMacBrowser.swift; sourceTree = "<group>"; };
+		F00000000000000000000062 /* UpdateManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateManager.swift; sourceTree = "<group>"; };
 
 		F00000000000000000000030 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		F00000000000000000000031 /* MainWindowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainWindowView.swift; sourceTree = "<group>"; };
@@ -109,6 +120,7 @@
 		F00000000000000000000038 /* ProcessesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessesView.swift; sourceTree = "<group>"; };
 		F00000000000000000000039 /* MenuBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarView.swift; sourceTree = "<group>"; };
 		F0000000000000000000003A /* FloatingWidgetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloatingWidgetView.swift; sourceTree = "<group>"; };
+		F0000000000000000000003B /* RemoteSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteSettingsView.swift; sourceTree = "<group>"; };
 
 		F00000000000000000000040 /* TaskManagerChart.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskManagerChart.swift; sourceTree = "<group>"; };
 		F00000000000000000000041 /* SparklineView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SparklineView.swift; sourceTree = "<group>"; };
@@ -128,6 +140,7 @@
 				B00000000000000000000050 /* IOKit.framework in Frameworks */,
 				B00000000000000000000051 /* Metal.framework in Frameworks */,
 				B00000000000000000000052 /* WidgetKit.framework in Frameworks */,
+				B00000000000000000000053 /* Network.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -173,6 +186,8 @@
 				F00000000000000000000010 /* MonitorMacApp.swift */,
 				F00000000000000000000013 /* WidgetPanelManager.swift */,
 				G00000000000000000000004 /* Telemetry */,
+				G00000000000000000000010 /* Networking */,
+				G00000000000000000000011 /* Updates */,
 				G00000000000000000000005 /* Views */,
 				F00000000000000000000011 /* Assets.xcassets */,
 				F00000000000000000000012 /* Info.plist */,
@@ -188,8 +203,26 @@
 				F00000000000000000000022 /* NetworkMonitor.swift */,
 				F00000000000000000000023 /* ProcessMonitor.swift */,
 				F00000000000000000000024 /* SystemMonitorStore.swift */,
+				F00000000000000000000025 /* PowerClockMonitor.swift */,
 			);
 			path = Telemetry;
+			sourceTree = "<group>";
+		};
+		G00000000000000000000010 /* Networking */ = {
+			isa = PBXGroup;
+			children = (
+				F00000000000000000000060 /* RemoteTelemetryServer.swift */,
+				F00000000000000000000061 /* RemoteMacBrowser.swift */,
+			);
+			path = Networking;
+			sourceTree = "<group>";
+		};
+		G00000000000000000000011 /* Updates */ = {
+			isa = PBXGroup;
+			children = (
+				F00000000000000000000062 /* UpdateManager.swift */,
+			);
+			path = Updates;
 			sourceTree = "<group>";
 		};
 		G00000000000000000000005 /* Views */ = {
@@ -207,6 +240,7 @@
 				F00000000000000000000038 /* ProcessesView.swift */,
 				F00000000000000000000039 /* MenuBarView.swift */,
 				F0000000000000000000003A /* FloatingWidgetView.swift */,
+				F0000000000000000000003B /* RemoteSettingsView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -239,6 +273,7 @@
 				FR0000000000000000000002 /* Metal.framework */,
 				FR0000000000000000000003 /* WidgetKit.framework */,
 				FR0000000000000000000004 /* SwiftUI.framework */,
+				FR0000000000000000000005 /* Network.framework */,
 			);
 			name = Frameworks;
 			sourceTree = "<group>";
@@ -351,6 +386,10 @@
 				B00000000000000000000022 /* NetworkMonitor.swift in Sources */,
 				B00000000000000000000023 /* ProcessMonitor.swift in Sources */,
 				B00000000000000000000024 /* SystemMonitorStore.swift in Sources */,
+				B00000000000000000000025 /* PowerClockMonitor.swift in Sources */,
+				B00000000000000000000061 /* RemoteTelemetryServer.swift in Sources */,
+				B00000000000000000000062 /* RemoteMacBrowser.swift in Sources */,
+				B00000000000000000000063 /* UpdateManager.swift in Sources */,
 				B00000000000000000000030 /* Theme.swift in Sources */,
 				B00000000000000000000031 /* MainWindowView.swift in Sources */,
 				B00000000000000000000032 /* CPUDetailView.swift in Sources */,
@@ -362,6 +401,7 @@
 				B00000000000000000000038 /* ProcessesView.swift in Sources */,
 				B00000000000000000000039 /* MenuBarView.swift in Sources */,
 				B0000000000000000000003A /* FloatingWidgetView.swift in Sources */,
+				B0000000000000000000003B /* RemoteSettingsView.swift in Sources */,
 				B00000000000000000000040 /* TaskManagerChart.swift in Sources */,
 				B00000000000000000000041 /* SparklineView.swift in Sources */,
 				B00000000000000000000042 /* MetricStatItem.swift in Sources */,
@@ -399,10 +439,10 @@
 				CLANG_ENABLE_MODULES = YES;
 				CLANG_ENABLE_OBJC_ARC = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.1.0;
+				MARKETING_VERSION = 1.2.0;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = macosx;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
@@ -417,10 +457,10 @@
 				CLANG_ENABLE_MODULES = YES;
 				CLANG_ENABLE_OBJC_ARC = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.1.0;
+				MARKETING_VERSION = 1.2.0;
 				SDKROOT = macosx;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";

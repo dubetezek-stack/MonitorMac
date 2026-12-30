@@ -38,6 +38,7 @@ enum AppTheme {
     static let thermalOrange = Color(hex: 0xFF7A2F) // Thermal Orange
     static let thermalHot = Color(hex: 0xEF4444)    // Hot Red
     static let thermalCool = Color(hex: 0x30D158)   // Cool Green
+    static let powerGold = Color(hex: 0xFACC15)     // Power Watts Gold
     static let diskAmber = Color(hex: 0xF59E0B)     // Amber
     static let netTeal = Color(hex: 0x2DD4BF)       // Teal
 
@@ -166,6 +167,22 @@ enum Formatters {
 
     static func formatRPM(_ rpm: Double) -> String {
         "\(formatInt(Int(rpm.rounded()))) RPM"
+    }
+
+    static func formatClockMHz(_ mhz: Double?) -> String {
+        guard let m = mhz, m.isFinite, m > 0 else { return "—" }
+        if m >= 1000.0 {
+            let ghz = m / 1000.0
+            let s = String(format: "%.2f", ghz).replacingOccurrences(of: ".", with: ",")
+            return "\(s) GHz"
+        }
+        return "\(Int(m.rounded())) MHz"
+    }
+
+    static func formatWatts(_ watts: Double?) -> String {
+        guard let w = watts, w.isFinite, w >= 0 else { return "—" }
+        let s = oneDecimal.string(from: NSNumber(value: w)) ?? String(format: "%.1f", w)
+        return "\(s) W"
     }
 
     static func formatUptime(_ seconds: TimeInterval) -> String {

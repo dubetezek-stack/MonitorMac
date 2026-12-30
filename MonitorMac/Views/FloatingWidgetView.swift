@@ -148,13 +148,18 @@ struct FloatingWidgetView: View {
                                     .font(.system(size: 9.5))
                                     .foregroundStyle(AppTheme.gpuRenderer)
                                 Text("\(Formatters.formatInt(Int(fan.rpm.rounded()))) RPM")
-                                    .font(.system(size: 10.5, weight: .medium).monospacedDigit())
+                                    .font(.system(size: 10, weight: .medium).monospacedDigit())
                                     .foregroundStyle(AppTheme.textSecondary)
                             }
                         }
                         Spacer()
+                        if let pwr = snap.systemPowerW {
+                            Text(Formatters.formatWatts(pwr))
+                                .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                                .foregroundStyle(AppTheme.powerGold)
+                        }
                         Text("SSD \(Formatters.formatTemp(snap.ssdTempC, decimals: 0))")
-                            .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                            .font(.system(size: 10, weight: .semibold).monospacedDigit())
                             .foregroundStyle(AppTheme.temperatureColor(snap.ssdTempC))
                     }
                     .padding(.top, 1)

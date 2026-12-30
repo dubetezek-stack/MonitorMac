@@ -133,9 +133,15 @@ enum PerformanceTab: String, CaseIterable, Identifiable {
 struct MainWindowView: View {
     @EnvironmentObject private var store: SystemMonitorStore
     @ObservedObject private var widgetManager = WidgetPanelManager.shared
+    @ObservedObject private var remoteServer = RemoteTelemetryServer.shared
+    @ObservedObject private var remoteBrowser = RemoteMacBrowser.shared
+    @ObservedObject private var updateManager = UpdateManager.shared
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismiss) private var dismiss
     @StateObject private var hoverHelp = HoverHelpStore()
     @State private var section: MainSection = .desempenho
     @State private var selectedTab: PerformanceTab = .cpu
+    @State private var showRemoteSettings = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -150,6 +156,9 @@ struct MainWindowView: View {
         .background(MainWindowConfigurator())
         .environmentObject(hoverHelp)
         .preferredColorScheme(.dark)
+        .sheet(isPresented: $showRemoteSettings) {
+            RemoteSettingsView()
+        }
     }
 
     private var sidebar: some View {
@@ -220,13 +229,13 @@ struct MainWindowView: View {
                         )
                         sidebarCard(
                             tab: .thermal,
-                            title: "Temperatura",
+                            title: "Energia & Temp.",
                             subtitle: thermalSubtitle,
                             values: store.cpuTempHistory,
                             maxValue: 105,
                             minValue: 25,
                             accent: AppTheme.thermalOrange,
-                            helpDetail: "Sensores térmicos internos (CPU, GPU, SoC, SSD, Bateria e Chassi) e rotação das ventoinhas via AppleSMC."
+                            helpDetail: "Temperaturas (CPU, GPU, SoC, SSD, Bateria), potência em Watts, clocks e rotação das ventoinhas."
                         )
                         sidebarCard(
                             tab: .disk,
@@ -271,43 +280,117 @@ struct MainWindowView: View {
 
             Spacer(minLength: 0)
 
+            // Discovered LAN Macs (local window only)
+            if !store.isRemote && !remoteBrowser.discoveredMacs.isEmpty {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("REDE LOCAL")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(AppTheme.textMuted)
+                        .tracking(0.7)
+                        .padding(.horizontal, 4)
+
+                    ForEach(remoteBrowser.discoveredMacs.prefix(3)) { mac in
+                        Button {
+                            openWindow(id: "remote-monitor", value: mac)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Circle().fill(AppTheme.netTeal).frame(width: 6, height: 6)
+                                Text(mac.displayName)
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(AppTheme.textPrimary)
+                                    .lineLimit(1)
+                                Spacer()
+                                Image(systemName: "arrow.up.right.square")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(AppTheme.textMuted)
+                            }
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 6)
+                            .background(AppTheme.netTeal.opacity(0.10))
+                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .hoverHelp(
+                            id: "lan-mac-\(mac.id)",
+                            title: mac.displayName,
+                            detail: "Clique para abrir uma janela de monitoramento ao vivo deste Mac na rede local (\(mac.host):\(mac.port)).",
+                            accent: AppTheme.netTeal
+                        )
+                    }
+                }
+            }
+
             // Footer controls
-            VStack(spacing: 8) {
+            VStack(spacing: 7) {
                 Rectangle()
                     .fill(AppTheme.borderHairline)
                     .frame(height: 1)
 
-                Button {
-                    widgetManager.show()
-                } label: {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(widgetManager.isVisible ? AppTheme.gpuDevice : AppTheme.textMuted)
-                            .frame(width: 7, height: 7)
-                        Text(widgetManager.isVisible ? "Widget na Mesa (Ativo)" : "Abrir Widget na Mesa")
-                            .font(.system(size: 12, weight: .medium))
-                        Spacer()
-                        Image(systemName: "macwindow.on.rectangle")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(AppTheme.textMuted)
+                if !store.isRemote {
+                    Button {
+                        showRemoteSettings = true
+                    } label: {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(remoteServer.isRunning ? AppTheme.netTeal : AppTheme.textMuted)
+                                .frame(width: 7, height: 7)
+                            Text(remoteServer.isRunning ? "Remoto (Ativo)" : "Acesso Remoto")
+                                .font(.system(size: 12, weight: .medium))
+                            Spacer()
+                            Image(systemName: "network")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(remoteServer.isRunning ? AppTheme.netTeal : AppTheme.textMuted)
+                        }
+                        .foregroundStyle(AppTheme.textPrimary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6.5)
+                        .background(Color(hex: 0x232730))
+                        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .stroke(remoteServer.isRunning ? AppTheme.netTeal.opacity(0.35) : AppTheme.borderHairline, lineWidth: 1)
+                        )
                     }
-                    .foregroundStyle(AppTheme.textPrimary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(Color(hex: 0x232730))
-                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .stroke(widgetManager.isVisible ? AppTheme.gpuDevice.opacity(0.35) : AppTheme.borderHairline, lineWidth: 1)
+                    .buttonStyle(.plain)
+                    .hoverHelp(
+                        id: "sidebar-remote-btn",
+                        title: "Acesso Remoto na Rede Local",
+                        detail: "Compartilha este Mac na rede local (Bonjour + HTTP/JSON) para outros Macs e o futuro app de iPhone verem tudo ao vivo.",
+                        accent: AppTheme.netTeal
+                    )
+
+                    Button {
+                        widgetManager.show()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(widgetManager.isVisible ? AppTheme.gpuDevice : AppTheme.textMuted)
+                                .frame(width: 7, height: 7)
+                            Text(widgetManager.isVisible ? "Widget na Mesa (Ativo)" : "Abrir Widget na Mesa")
+                                .font(.system(size: 12, weight: .medium))
+                            Spacer()
+                            Image(systemName: "macwindow.on.rectangle")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(AppTheme.textMuted)
+                        }
+                        .foregroundStyle(AppTheme.textPrimary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6.5)
+                        .background(Color(hex: 0x232730))
+                        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .stroke(widgetManager.isVisible ? AppTheme.gpuDevice.opacity(0.35) : AppTheme.borderHairline, lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .hoverHelp(
+                        id: "sidebar-widget-btn",
+                        title: "Widget Persistente na Mesa",
+                        detail: "O widget continua rodando mesmo se você fechar ou encerrar o app (⌘Q). Para removê-lo, clique nele com o botão direito → \"Fechar Widget\".",
+                        accent: AppTheme.gpuDevice
                     )
                 }
-                .buttonStyle(.plain)
-                .hoverHelp(
-                    id: "sidebar-widget-btn",
-                    title: "Widget Persistente na Mesa",
-                    detail: "O widget continua rodando mesmo se você fechar ou encerrar o app (⌘Q). Para removê-lo, clique nele com o botão direito → \"Fechar Widget\".",
-                    accent: AppTheme.gpuDevice
-                )
 
                 HStack(spacing: 6) {
                     Text("Atualização:")
@@ -337,6 +420,24 @@ struct MainWindowView: View {
                     detail: "Define de quanto em quanto tempo os sensores de CPU, GPU, Memória, Temperatura e Rede são lidos. 1s equilibra fluidez e baixo consumo.",
                     accent: AppTheme.textSecondary
                 )
+
+                if !store.isRemote {
+                    HStack {
+                        Text("v\(updateManager.currentVersion)")
+                            .font(.system(size: 10).monospacedDigit())
+                            .foregroundStyle(AppTheme.textMuted)
+                        Spacer()
+                        Button {
+                            updateManager.checkForUpdates(silent: false)
+                        } label: {
+                            Text(updateFooterText)
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(updateFooterColor)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 2)
+                }
             }
         }
         .padding(.horizontal, 12)
@@ -417,6 +518,12 @@ struct MainWindowView: View {
 
     private var detailArea: some View {
         VStack(spacing: 0) {
+            if let target = store.remoteTarget {
+                remoteBanner(target: target)
+            } else if let banner = updateBannerView {
+                banner
+            }
+
             Group {
                 if section == .processos {
                     ProcessesView()
@@ -444,6 +551,141 @@ struct MainWindowView: View {
         .background(AppTheme.bgCanvas)
     }
 
+    private func remoteBanner(target: RemoteHostTarget) -> some View {
+        let dotColor: Color = {
+            switch store.remoteState {
+            case .connected: return AppTheme.gpuDevice
+            case .connecting: return AppTheme.cpuSuper
+            case .unauthorized, .disconnected: return AppTheme.thermalHot
+            case .local: return AppTheme.textMuted
+            }
+        }()
+
+        let statusText: String = {
+            switch store.remoteState {
+            case .connected:
+                let lat = store.remoteLatencyMs.map { " · \($0) ms" } ?? ""
+                return "Conectado ao vivo\(lat)"
+            case .connecting:
+                return "Conectando..."
+            case .unauthorized:
+                return "PIN inválido"
+            case .disconnected(let reason):
+                return "Desconectado: \(reason)"
+            case .local:
+                return ""
+            }
+        }()
+
+        return HStack(spacing: 10) {
+            Circle().fill(dotColor).frame(width: 8, height: 8)
+            Image(systemName: "desktopcomputer")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(AppTheme.netTeal)
+            Text("Remoto: \(target.displayName) (\(target.host):\(target.port))")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(AppTheme.textPrimary)
+            Text(statusText)
+                .font(.system(size: 11.5).monospacedDigit())
+                .foregroundStyle(AppTheme.textSecondary)
+            Spacer()
+            Button("Fechar") {
+                store.stop()
+                dismiss()
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.mini)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(AppTheme.netTeal.opacity(0.12))
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(AppTheme.netTeal.opacity(0.35)).frame(height: 1)
+        }
+    }
+
+    private var updateBannerView: AnyView? {
+        switch updateManager.status {
+        case .available(let info):
+            return AnyView(
+                HStack(spacing: 10) {
+                    Image(systemName: "arrow.down.circle.fill")
+                        .foregroundStyle(AppTheme.gpuDevice)
+                    Text("Nova versão disponível: **MonitorMac v\(info.version)**")
+                        .font(.system(size: 12))
+                        .foregroundStyle(AppTheme.textPrimary)
+                    Spacer()
+                    Button("Ver no GitHub") {
+                        NSWorkspace.shared.open(info.htmlURL)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                    Button("Atualizar Agora") {
+                        updateManager.downloadAndInstall(info)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.mini)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(AppTheme.gpuDevice.opacity(0.12))
+                .overlay(alignment: .bottom) {
+                    Rectangle().fill(AppTheme.gpuDevice.opacity(0.3)).frame(height: 1)
+                }
+            )
+        case .downloading(let progress):
+            return AnyView(
+                HStack(spacing: 10) {
+                    ProgressView(value: progress)
+                        .frame(width: 140)
+                    Text("Baixando atualização... \(Int((progress * 100).rounded()))%")
+                        .font(.system(size: 12).monospacedDigit())
+                        .foregroundStyle(AppTheme.textPrimary)
+                    Spacer()
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(AppTheme.cpuPerf.opacity(0.12))
+            )
+        case .installing:
+            return AnyView(
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text("Instalando atualização e reiniciando o MonitorMac...")
+                        .font(.system(size: 12))
+                        .foregroundStyle(AppTheme.textPrimary)
+                    Spacer()
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(AppTheme.cpuPerf.opacity(0.12))
+            )
+        default:
+            return nil
+        }
+    }
+
+    private var updateFooterText: String {
+        switch updateManager.status {
+        case .checking: return "Verificando..."
+        case .upToDate: return "Atualizado ✓"
+        case .available(let info): return "Nova v\(info.version)!"
+        case .downloading: return "Baixando..."
+        case .installing: return "Instalando..."
+        case .error: return "Erro (tentar)"
+        case .idle: return "Verificar update"
+        }
+    }
+
+    private var updateFooterColor: Color {
+        switch updateManager.status {
+        case .available: return AppTheme.gpuDevice
+        case .upToDate: return AppTheme.gpuDevice.opacity(0.85)
+        case .error: return AppTheme.thermalOrange
+        default: return AppTheme.textSecondary
+        }
+    }
+
     // MARK: - Subtitles
     private var cpuSubtitle: String {
         guard let snap = store.snapshot else { return "Lendo..." }
@@ -465,8 +707,9 @@ struct MainWindowView: View {
     private var thermalSubtitle: String {
         guard let snap = store.snapshot else { return "Lendo..." }
         let c = Formatters.formatTemp(snap.cpuTempC, decimals: 0)
-        let g = Formatters.formatTemp(snap.gpuTempC, decimals: 0)
-        return "CPU \(c) · GPU \(g)"
+        let w = snap.systemPowerW.map { " · \(Int($0.rounded()))W" } ?? ""
+        let rpm = snap.fans.first.map { " · \(Int($0.rpm.rounded()))RPM" } ?? ""
+        return "\(c)\(w)\(rpm)"
     }
 
     private var diskSubtitle: String {

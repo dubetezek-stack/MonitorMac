@@ -7,11 +7,11 @@ struct ThermalDetailView: View {
         let snap = store.snapshot
         let thermal = store.thermalDetail
 
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 14) {
             // Header
             HStack(alignment: .center, spacing: 12) {
-                Text("Temperatura e Ventoinhas")
-                    .font(.system(size: 26, weight: .bold))
+                Text("Temperatura, Energia e Ventoinhas")
+                    .font(.system(size: 24, weight: .bold))
                     .foregroundStyle(AppTheme.textPrimary)
 
                 Spacer()
@@ -29,7 +29,7 @@ struct ThermalDetailView: View {
                     HStack(spacing: 6) {
                         Circle().fill(stateColor).frame(width: 8, height: 8)
                         Text("Estado Térmico: \(snap.thermalStateLabel)")
-                            .font(.system(size: 12.5, weight: .semibold))
+                            .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(AppTheme.textPrimary)
                     }
                     .padding(.horizontal, 11)
@@ -50,6 +50,63 @@ struct ThermalDetailView: View {
             }
 
             if let snap {
+                // Power & Clocks 4-card strip
+                HStack(spacing: 12) {
+                    powerClockTile(
+                        title: "Potência Total",
+                        value: Formatters.formatWatts(snap.systemPowerW),
+                        subtitle: "Sistema (SMC PSTR)",
+                        icon: "bolt.circle.fill",
+                        accent: AppTheme.powerGold
+                    )
+                    .hoverHelp(
+                        id: "pwr-total",
+                        title: "Potência Total do Sistema",
+                        detail: "Consumo elétrico total do Mac medido pelo sensor PSTR do AppleSMC (inclui chip, tela e periféricos).",
+                        accent: AppTheme.powerGold
+                    )
+                    powerClockTile(
+                        title: "CPU Power",
+                        value: Formatters.formatWatts(snap.cpuPowerW),
+                        subtitle: "Cluster CPU / SoC",
+                        icon: "cpu",
+                        accent: AppTheme.cpuSuper
+                    )
+                    .hoverHelp(
+                        id: "pwr-cpu",
+                        title: "Potência da CPU",
+                        detail: "Consumo elétrico do bloco de CPU/SoC. Fonte: \(snap.powerSource ?? "IOReport + AppleSMC").",
+                        accent: AppTheme.cpuSuper
+                    )
+                    powerClockTile(
+                        title: "GPU Power",
+                        value: Formatters.formatWatts(snap.gpuPowerW),
+                        subtitle: "IOReport GPU Energy",
+                        icon: "display",
+                        accent: AppTheme.gpuDevice
+                    )
+                    .hoverHelp(
+                        id: "pwr-gpu",
+                        title: "Potência da GPU",
+                        detail: "Consumo real instantâneo dos núcleos gráficos medido em joules/segundo via IOReport.",
+                        accent: AppTheme.gpuDevice
+                    )
+                    powerClockTile(
+                        title: "Clocks Atuais",
+                        value: "GPU \(Formatters.formatClockMHz(snap.gpuClockMHz))",
+                        subtitle: "CPU \(Formatters.formatClockMHz(snap.cpuTier0ClockMHz)) / \(Formatters.formatClockMHz(snap.cpuTier1ClockMHz))",
+                        icon: "gauge.with.dots.needle.67percent",
+                        accent: AppTheme.gpuRenderer
+                    )
+                    .hoverHelp(
+                        id: "pwr-clocks",
+                        title: "Clocks de CPU e GPU",
+                        detail: "Frequências efetivas ponderadas pelo tempo em cada P-state (IOReport + tabela DVFS do pmgr).",
+                        formula: "GPU máx: \(Formatters.formatClockMHz(snap.gpuMaxClockMHz))",
+                        accent: AppTheme.gpuRenderer
+                    )
+                }
+
                 // 2 side-by-side 60s temperature history charts
                 HStack(spacing: 14) {
                     tempChartCard(
@@ -79,11 +136,11 @@ struct ThermalDetailView: View {
                         accent: AppTheme.gpuDevice
                     )
                 }
-                .frame(minHeight: 180, maxHeight: 240)
+                .frame(minHeight: 145, maxHeight: 205)
 
                 // Sensor cards grid
                 let cols = Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
-                LazyVGrid(columns: cols, spacing: 12) {
+                LazyVGrid(columns: cols, spacing: 10) {
                     sensorCard(
                         title: "CPU Die",
                         subtitle: snap.cpuPeakTempC.map { "Pico: \(Formatters.formatTemp($0))" } ?? "Sensores térmicos",
@@ -134,17 +191,17 @@ struct ThermalDetailView: View {
                 }
 
                 // Fans section
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Image(systemName: "fanblades")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(AppTheme.gpuRenderer)
                         Text("Ventoinhas")
-                            .font(.system(size: 14, weight: .semibold))
+                            .font(.system(size: 13.5, weight: .semibold))
                             .foregroundStyle(AppTheme.textPrimary)
                         Spacer()
                         Text("\(snap.fans.count) detectada\(snap.fans.count == 1 ? "" : "s")")
-                            .font(.system(size: 11.5))
+                            .font(.system(size: 11))
                             .foregroundStyle(AppTheme.textMuted)
                     }
 
@@ -166,7 +223,7 @@ struct ThermalDetailView: View {
                         }
                     }
                 }
-                .padding(14)
+                .padding(12)
                 .background(AppTheme.bgCard)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(
@@ -177,12 +234,44 @@ struct ThermalDetailView: View {
                 Spacer(minLength: 0)
             } else {
                 Spacer()
-                ProgressView("Lendo sensores térmicos...")
+                ProgressView("Lendo sensores térmicos e energia...")
                     .frame(maxWidth: .infinity)
                 Spacer()
             }
         }
-        .padding(22)
+        .padding(20)
+    }
+
+    private func powerClockTile(title: String, value: String, subtitle: String, icon: String, accent: Color) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 5) {
+                Image(systemName: icon)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(accent)
+                Text(title)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(AppTheme.textSecondary)
+                    .lineLimit(1)
+            }
+            Text(value)
+                .font(.system(size: 16, weight: .bold).monospacedDigit())
+                .foregroundStyle(AppTheme.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Text(subtitle)
+                .font(.system(size: 10).monospacedDigit())
+                .foregroundStyle(AppTheme.textMuted)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 11)
+        .padding(.vertical, 9)
+        .background(AppTheme.bgCard)
+        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .stroke(accent.opacity(0.28), lineWidth: 0.9)
+        )
     }
 
     private func tempChartCard(
@@ -192,10 +281,10 @@ struct ThermalDetailView: View {
         history: [Double],
         accent: Color
     ) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(title)
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(AppTheme.textPrimary)
                 Spacer()
                 if let p = peak {
@@ -204,7 +293,7 @@ struct ThermalDetailView: View {
                         .foregroundStyle(AppTheme.textMuted)
                 }
                 Text(Formatters.formatTemp(temp))
-                    .font(.system(size: 14, weight: .bold).monospacedDigit())
+                    .font(.system(size: 13.5, weight: .bold).monospacedDigit())
                     .foregroundStyle(AppTheme.temperatureColor(temp))
             }
 
@@ -227,19 +316,19 @@ struct ThermalDetailView: View {
         let color = AppTheme.temperatureColor(temp)
         let norm = temp.map { min(max(($0 - 25.0) / 80.0, 0), 1) } ?? 0
 
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top) {
                 HStack(spacing: 6) {
                     Image(systemName: icon)
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(AppTheme.textSecondary)
                     Text(title)
-                        .font(.system(size: 12.5, weight: .semibold))
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(AppTheme.textPrimary)
                 }
                 Spacer()
                 Text(Formatters.formatTemp(temp))
-                    .font(.system(size: 16, weight: .bold).monospacedDigit())
+                    .font(.system(size: 15, weight: .bold).monospacedDigit())
                     .foregroundStyle(color)
             }
 
@@ -252,13 +341,13 @@ struct ThermalDetailView: View {
                         .frame(width: max(0, geo.size.width * norm))
                 }
             }
-            .frame(height: 6)
+            .frame(height: 5)
 
             Text(subtitle)
-                .font(.system(size: 10.5).monospacedDigit())
+                .font(.system(size: 10).monospacedDigit())
                 .foregroundStyle(AppTheme.textMuted)
         }
-        .padding(12)
+        .padding(10)
         .background(AppTheme.bgCard)
         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         .overlay(
@@ -269,14 +358,14 @@ struct ThermalDetailView: View {
 
     private func fanCard(_ fan: FanMetric) -> some View {
         let barColor = fan.percent > 80 ? AppTheme.thermalOrange : AppTheme.gpuRenderer
-        return VStack(alignment: .leading, spacing: 7) {
+        return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(fan.name)
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(AppTheme.textPrimary)
                 Spacer()
                 Text(Formatters.formatRPM(fan.rpm))
-                    .font(.system(size: 13.5, weight: .bold).monospacedDigit())
+                    .font(.system(size: 13, weight: .bold).monospacedDigit())
                     .foregroundStyle(barColor)
             }
 
@@ -289,7 +378,7 @@ struct ThermalDetailView: View {
                         .frame(width: max(0, geo.size.width * (fan.percent / 100.0)))
                 }
             }
-            .frame(height: 8)
+            .frame(height: 7)
 
             HStack {
                 Text("Mín: \(Formatters.formatInt(Int(fan.minRPM))) RPM")
@@ -298,11 +387,11 @@ struct ThermalDetailView: View {
                 Spacer()
                 Text("Máx: \(Formatters.formatInt(Int(fan.maxRPM))) RPM")
             }
-            .font(.system(size: 10.5).monospacedDigit())
+            .font(.system(size: 10).monospacedDigit())
             .foregroundStyle(AppTheme.textMuted)
         }
         .frame(maxWidth: .infinity)
-        .padding(11)
+        .padding(10)
         .background(AppTheme.bgChart.opacity(0.6))
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay(

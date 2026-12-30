@@ -2,15 +2,28 @@ import Foundation
 import Combine
 import WidgetKit
 
+enum RemoteConnectionState: Equatable {
+    case local
+    case connecting
+    case connected
+    case unauthorized
+    case disconnected(String)
+}
+
 @MainActor
 final class SystemMonitorStore: ObservableObject {
     static let historyLength = 60
+
+    let remoteTarget: RemoteHostTarget?
+    var isRemote: Bool { remoteTarget != nil }
 
     @Published private(set) var snapshot: TelemetrySnapshot?
     @Published private(set) var thermalDetail: ThermalSnapshot = ThermalSnapshot()
     @Published private(set) var diskDetail: DiskSample?
     @Published private(set) var netDetail: NetworkSample?
     @Published private(set) var processes: [ProcessMetric] = []
+    @Published private(set) var remoteState: RemoteConnectionState = .local
+    @Published private(set) var remoteLatencyMs: Int?
 
     // Ring buffers (60 points)
     @Published private(set) var cpuTotalHistory: [Double] = Array(repeating: 0, count: historyLength)
@@ -22,6 +35,9 @@ final class SystemMonitorStore: ObservableObject {
     @Published private(set) var memoryHistory: [Double] = Array(repeating: 0, count: historyLength)
     @Published private(set) var cpuTempHistory: [Double] = Array(repeating: 0, count: historyLength)
     @Published private(set) var gpuTempHistory: [Double] = Array(repeating: 0, count: historyLength)
+    @Published private(set) var cpuPowerHistory: [Double] = Array(repeating: 0, count: historyLength)
+    @Published private(set) var gpuPowerHistory: [Double] = Array(repeating: 0, count: historyLength)
+    @Published private(set) var systemPowerHistory: [Double] = Array(repeating: 0, count: historyLength)
     @Published private(set) var diskReadHistory: [Double] = Array(repeating: 0, count: historyLength)
     @Published private(set) var diskWriteHistory: [Double] = Array(repeating: 0, count: historyLength)
     @Published private(set) var netDownHistory: [Double] = Array(repeating: 0, count: historyLength)
@@ -29,35 +45,57 @@ final class SystemMonitorStore: ObservableObject {
 
     @Published var refreshInterval: TimeInterval = 1.0 {
         didSet {
-            restartTimer()
+            if hasStarted {
+                restartTimer()
+            }
         }
     }
 
+    // Local monitors
     private let cpuMonitor = CPUMonitor()
     private let gpuMonitor = GPUMonitor()
     private let memoryMonitor = MemoryMonitor()
     private let thermalMonitor = ThermalMonitor()
+    private let powerClockMonitor = PowerClockMonitor()
     private let diskMonitor = DiskMonitor()
     private let networkMonitor = NetworkMonitor()
     private let processMonitor = ProcessMonitor()
 
+    private let hostName: String
     private let samplingQueue = DispatchQueue(label: "com.monitormac.sampling", qos: .userInitiated)
     private var timer: DispatchSourceTimer?
+    private var remoteTask: Task<Void, Never>?
     private var lastSharedSaveTime: TimeInterval = 0
     private var lastWidgetReloadTime: TimeInterval = 0
     private var hasStarted = false
 
-    init() {
-        let coreCount = cpuMonitor.topology.totalCores
-        self.cpuCoreHistory = Array(repeating: Array(repeating: 0, count: Self.historyLength), count: coreCount)
+    // Thread-safe cached packet for RemoteTelemetryServer
+    private let packetLock = NSLock()
+    nonisolated(unsafe) private var latestPacket: RemoteTelemetryPacket?
+
+    init(remoteTarget: RemoteHostTarget? = nil) {
+        self.remoteTarget = remoteTarget
+        self.hostName = Host.current().localizedName ?? ProcessInfo.processInfo.hostName
+        if let remoteTarget {
+            self.remoteState = .connecting
+            self.cpuCoreHistory = []
+            _ = remoteTarget
+        } else {
+            self.remoteState = .local
+            let coreCount = cpuMonitor.topology.totalCores
+            self.cpuCoreHistory = Array(repeating: Array(repeating: 0, count: Self.historyLength), count: coreCount)
+        }
     }
 
     func start() {
         guard !hasStarted else { return }
         hasStarted = true
-        // Prime delta monitors immediately
-        samplingQueue.async { [weak self] in
-            self?.sampleOnce()
+        if isRemote {
+            pollRemoteOnce()
+        } else {
+            samplingQueue.async { [weak self] in
+                self?.sampleOnce()
+            }
         }
         restartTimer()
     }
@@ -65,19 +103,31 @@ final class SystemMonitorStore: ObservableObject {
     func stop() {
         timer?.cancel()
         timer = nil
+        remoteTask?.cancel()
+        remoteTask = nil
         hasStarted = false
     }
 
     private func restartTimer() {
         timer?.cancel()
-        let t = DispatchSource.makeTimerSource(queue: samplingQueue)
         let interval = max(refreshInterval, 0.25)
-        t.schedule(deadline: .now() + interval, repeating: interval, leeway: .milliseconds(50))
-        t.setEventHandler { [weak self] in
-            self?.sampleOnce()
+        if isRemote {
+            let t = DispatchSource.makeTimerSource(queue: .main)
+            t.schedule(deadline: .now() + interval, repeating: interval, leeway: .milliseconds(80))
+            t.setEventHandler { [weak self] in
+                self?.pollRemoteOnce()
+            }
+            t.resume()
+            timer = t
+        } else {
+            let t = DispatchSource.makeTimerSource(queue: samplingQueue)
+            t.schedule(deadline: .now() + interval, repeating: interval, leeway: .milliseconds(50))
+            t.setEventHandler { [weak self] in
+                self?.sampleOnce()
+            }
+            t.resume()
+            timer = t
         }
-        t.resume()
-        timer = t
     }
 
     private func appendHistory(_ array: inout [Double], value: Double) {
@@ -87,19 +137,173 @@ final class SystemMonitorStore: ObservableObject {
         }
     }
 
+    // MARK: - Remote polling
+    private func pollRemoteOnce() {
+        guard let target = remoteTarget else { return }
+        if remoteTask != nil { return }
+
+        remoteTask = Task { [weak self] in
+            defer {
+                Task { @MainActor [weak self] in
+                    self?.remoteTask = nil
+                }
+            }
+            let start = Date()
+            var components = URLComponents()
+            components.scheme = "http"
+            components.host = target.host
+            components.port = target.port
+            components.path = "/api/v1/telemetry"
+            guard let url = components.url else {
+                await MainActor.run {
+                    self?.remoteState = .disconnected("Endereço inválido")
+                }
+                return
+            }
+
+            var req = URLRequest(url: url, timeoutInterval: 4.0)
+            req.cachePolicy = .reloadIgnoringLocalCacheData
+            if let pin = target.pin, !pin.isEmpty {
+                req.setValue(pin, forHTTPHeaderField: "X-MonitorMac-PIN")
+            }
+
+            do {
+                let (data, response) = try await URLSession.shared.data(for: req)
+                let latency = Int(max(Date().timeIntervalSince(start) * 1000.0, 1))
+                guard let http = response as? HTTPURLResponse else {
+                    await MainActor.run {
+                        self?.remoteState = .disconnected("Resposta inválida")
+                    }
+                    return
+                }
+                if http.statusCode == 401 {
+                    await MainActor.run {
+                        self?.remoteState = .unauthorized
+                    }
+                    return
+                }
+                guard http.statusCode == 200 else {
+                    await MainActor.run {
+                        self?.remoteState = .disconnected("HTTP \(http.statusCode)")
+                    }
+                    return
+                }
+
+                let decoder = JSONDecoder()
+                decoder.dateDecodingStrategy = .iso8601
+                let packet = try decoder.decode(RemoteTelemetryPacket.self, from: data)
+
+                await MainActor.run {
+                    guard let self else { return }
+                    self.applyRemotePacket(packet, latencyMs: latency)
+                }
+            } catch {
+                await MainActor.run {
+                    self?.remoteState = .disconnected(error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    private func applyRemotePacket(_ packet: RemoteTelemetryPacket, latencyMs: Int) {
+        self.remoteState = .connected
+        self.remoteLatencyMs = latencyMs
+        self.snapshot = packet.snapshot
+        self.thermalDetail = ThermalSnapshot(
+            cpuTempC: packet.snapshot.cpuTempC,
+            cpuPeakTempC: packet.snapshot.cpuPeakTempC,
+            gpuTempC: packet.snapshot.gpuTempC,
+            gpuPeakTempC: packet.snapshot.gpuPeakTempC,
+            socTempC: packet.snapshot.socTempC,
+            ssdTempC: packet.snapshot.ssdTempC,
+            batteryTempC: packet.snapshot.batteryTempC,
+            chassisTempC: packet.snapshot.chassisTempC,
+            systemPowerW: packet.snapshot.systemPowerW,
+            smcCpuPowerW: packet.snapshot.cpuPowerW,
+            fans: packet.snapshot.fans,
+            thermalStateLevel: packet.snapshot.thermalStateLevel,
+            source: packet.thermalSource
+        )
+        if let d = packet.diskDetail {
+            self.diskDetail = DiskSample(
+                readBytesPerSec: d.readBytesPerSec,
+                writeBytesPerSec: d.writeBytesPerSec,
+                readIOPS: d.readIOPS,
+                writeIOPS: d.writeIOPS,
+                totalBytes: d.totalBytes,
+                freeBytes: d.freeBytes,
+                usedBytes: d.usedBytes,
+                totalReadBytes: d.totalReadBytes,
+                totalWriteBytes: d.totalWriteBytes
+            )
+        }
+        if let n = packet.netDetail {
+            self.netDetail = NetworkSample(
+                downBytesPerSec: n.downBytesPerSec,
+                upBytesPerSec: n.upBytesPerSec,
+                sessionDownBytes: n.sessionDownBytes,
+                sessionUpBytes: n.sessionUpBytes,
+                interfaceName: n.interfaceName,
+                displayName: n.displayName,
+                ipv4Address: n.ipv4Address
+            )
+        }
+        self.processes = packet.processes.map {
+            ProcessMetric(
+                id: $0.id,
+                name: $0.name,
+                path: $0.path,
+                cpuPercent: $0.cpuPercent,
+                memoryBytes: $0.memoryBytes,
+                threads: $0.threads
+            )
+        }
+
+        let h = packet.history
+        self.cpuTotalHistory = h.cpuTotal
+        self.cpuCoreHistory = h.cpuCores
+        self.gpuDeviceHistory = h.gpuDevice
+        self.gpuRendererHistory = h.gpuRenderer
+        self.gpuTilerHistory = h.gpuTiler
+        self.gpuMemoryHistory = h.gpuMemory
+        self.memoryHistory = h.memory
+        self.cpuTempHistory = h.cpuTemp
+        self.gpuTempHistory = h.gpuTemp
+        self.cpuPowerHistory = h.cpuPower
+        self.gpuPowerHistory = h.gpuPower
+        self.systemPowerHistory = h.systemPower
+        self.diskReadHistory = h.diskRead
+        self.diskWriteHistory = h.diskWrite
+        self.netDownHistory = h.netDown
+        self.netUpHistory = h.netUp
+    }
+
+    // MARK: - Local sampling
     nonisolated private func sampleOnce() {
         let cpu = cpuMonitor.sample()
         let gpu = gpuMonitor.sample()
         let mem = memoryMonitor.sample()
         let thermal = thermalMonitor.sample()
+        let pc = powerClockMonitor.sample()
         let disk = diskMonitor.sample()
         let net = networkMonitor.sample()
         let procSnap = processMonitor.sample(limit: 200)
+
+        let cpuPowerW = pc.cpuPowerW ?? thermal.smcCpuPowerW
+        let gpuPowerW = pc.gpuPowerW
+        let sysPowerW = thermal.systemPowerW
+        let powerSourceLabel: String = {
+            if pc.cpuPowerW != nil && pc.gpuPowerW != nil { return "IOReport + SMC" }
+            if pc.gpuPowerW != nil && thermal.smcCpuPowerW != nil { return "IOReport (GPU) + AppleSMC (CPU/Sistema)" }
+            if thermal.systemPowerW != nil { return "AppleSMC" }
+            return "Indisponível"
+        }()
 
         let snap = TelemetrySnapshot(
             timestamp: Date(),
             chipName: cpu.chipName,
             osVersion: cpu.osVersion,
+            hostName: hostName,
             cpuTotalPercent: cpu.totalPercent,
             cpuCores: cpu.cores,
             cpuTier0Name: cpu.tier0Name,
@@ -112,6 +316,11 @@ final class SystemMonitorStore: ObservableObject {
             loadAverage15: cpu.loadAverage15,
             processCount: procSnap.totalProcesses,
             threadCount: procSnap.totalThreads,
+            cpuClockMHz: pc.cpuOverallClockMHz,
+            cpuTier0ClockMHz: pc.cpuTier0ClockMHz,
+            cpuTier0MaxClockMHz: pc.cpuTier0MaxMHz,
+            cpuTier1ClockMHz: pc.cpuTier1ClockMHz,
+            cpuTier1MaxClockMHz: pc.cpuTier1MaxMHz,
             gpuName: gpu.name,
             gpuCoreCount: gpu.coreCount,
             gpuMetalLabel: gpu.metalLabel,
@@ -120,6 +329,12 @@ final class SystemMonitorStore: ObservableObject {
             gpuTilerPercent: gpu.tilerPercent,
             gpuMemoryUsedBytes: gpu.memoryUsedBytes,
             gpuMemoryAllocBytes: gpu.memoryAllocBytes,
+            gpuClockMHz: pc.gpuClockMHz,
+            gpuMaxClockMHz: pc.gpuMaxMHz,
+            cpuPowerW: cpuPowerW,
+            gpuPowerW: gpuPowerW,
+            systemPowerW: sysPowerW,
+            powerSource: powerSourceLabel,
             memoryTotalBytes: mem.totalBytes,
             memoryUsedBytes: mem.usedBytes,
             memoryAppBytes: mem.appBytes,
@@ -179,15 +394,82 @@ final class SystemMonitorStore: ObservableObject {
             if let gTemp = snap.gpuTempC {
                 self.appendHistory(&self.gpuTempHistory, value: gTemp)
             }
+            if let cw = snap.cpuPowerW {
+                self.appendHistory(&self.cpuPowerHistory, value: cw)
+            }
+            if let gw = snap.gpuPowerW {
+                self.appendHistory(&self.gpuPowerHistory, value: gw)
+            }
+            if let sw = snap.systemPowerW {
+                self.appendHistory(&self.systemPowerHistory, value: sw)
+            }
 
             self.appendHistory(&self.diskReadHistory, value: snap.diskReadBytesPerSec / 1_048_576.0)
             self.appendHistory(&self.diskWriteHistory, value: snap.diskWriteBytesPerSec / 1_048_576.0)
             self.appendHistory(&self.netDownHistory, value: snap.netDownBytesPerSec * 8.0 / 1_000_000.0)
             self.appendHistory(&self.netUpHistory, value: snap.netUpBytesPerSec * 8.0 / 1_000_000.0)
 
+            // Update cached remote telemetry packet
+            let remotePacket = RemoteTelemetryPacket(
+                protocolVersion: 1,
+                snapshot: snap,
+                diskDetail: RemoteDiskDetail(
+                    readBytesPerSec: disk.readBytesPerSec,
+                    writeBytesPerSec: disk.writeBytesPerSec,
+                    readIOPS: disk.readIOPS,
+                    writeIOPS: disk.writeIOPS,
+                    totalBytes: disk.totalBytes,
+                    freeBytes: disk.freeBytes,
+                    usedBytes: disk.usedBytes,
+                    totalReadBytes: disk.totalReadBytes,
+                    totalWriteBytes: disk.totalWriteBytes
+                ),
+                netDetail: RemoteNetworkDetail(
+                    downBytesPerSec: net.downBytesPerSec,
+                    upBytesPerSec: net.upBytesPerSec,
+                    sessionDownBytes: net.sessionDownBytes,
+                    sessionUpBytes: net.sessionUpBytes,
+                    interfaceName: net.interfaceName,
+                    displayName: net.displayName,
+                    ipv4Address: net.ipv4Address
+                ),
+                thermalSource: thermal.source,
+                processes: Array(procSnap.processes.prefix(100)).map {
+                    RemoteProcessMetric(
+                        id: $0.id,
+                        name: $0.name,
+                        path: $0.path,
+                        cpuPercent: $0.cpuPercent,
+                        memoryBytes: $0.memoryBytes,
+                        threads: $0.threads
+                    )
+                },
+                history: RemoteHistoryBundle(
+                    cpuTotal: self.cpuTotalHistory,
+                    cpuCores: self.cpuCoreHistory,
+                    gpuDevice: self.gpuDeviceHistory,
+                    gpuRenderer: self.gpuRendererHistory,
+                    gpuTiler: self.gpuTilerHistory,
+                    gpuMemory: self.gpuMemoryHistory,
+                    memory: self.memoryHistory,
+                    cpuTemp: self.cpuTempHistory,
+                    gpuTemp: self.gpuTempHistory,
+                    cpuPower: self.cpuPowerHistory,
+                    gpuPower: self.gpuPowerHistory,
+                    systemPower: self.systemPowerHistory,
+                    diskRead: self.diskReadHistory,
+                    diskWrite: self.diskWriteHistory,
+                    netDown: self.netDownHistory,
+                    netUp: self.netUpHistory
+                )
+            )
+            self.packetLock.lock()
+            self.latestPacket = remotePacket
+            self.packetLock.unlock()
+
             if now - self.lastSharedSaveTime >= 2.0 {
                 self.lastSharedSaveTime = now
-                samplingQueue.async {
+                self.samplingQueue.async {
                     SharedTelemetryStore.save(snap)
                 }
             }
@@ -198,7 +480,14 @@ final class SystemMonitorStore: ObservableObject {
         }
     }
 
+    nonisolated func currentRemotePacket() -> RemoteTelemetryPacket? {
+        packetLock.lock()
+        defer { packetLock.unlock() }
+        return latestPacket
+    }
+
     func forceRefreshWidget() {
+        guard !isRemote else { return }
         if let snap = snapshot {
             samplingQueue.async {
                 SharedTelemetryStore.save(snap)
@@ -210,7 +499,8 @@ final class SystemMonitorStore: ObservableObject {
     }
 
     func terminateProcess(pid: Int32) -> Bool {
-        ProcessMonitor.terminate(pid: pid)
+        guard !isRemote else { return false }
+        return ProcessMonitor.terminate(pid: pid)
     }
 
     static func dumpTelemetryAndExit() -> Never {
@@ -218,12 +508,14 @@ final class SystemMonitorStore: ObservableObject {
         let gpu = GPUMonitor()
         let mem = MemoryMonitor()
         let thermal = ThermalMonitor()
+        let powerClock = PowerClockMonitor()
         let disk = DiskMonitor()
         let net = NetworkMonitor()
         let proc = ProcessMonitor()
 
         // Prime delta monitors
         _ = cpu.sample()
+        _ = powerClock.sample()
         _ = disk.sample()
         _ = net.sample()
         _ = proc.sample(limit: 10)
@@ -234,6 +526,7 @@ final class SystemMonitorStore: ObservableObject {
         let g = gpu.sample()
         let m = mem.sample()
         let t = thermal.sample()
+        let pc = powerClock.sample()
         let d = disk.sample()
         let n = net.sample()
         let p = proc.sample(limit: 10)
@@ -242,6 +535,7 @@ final class SystemMonitorStore: ObservableObject {
             timestamp: Date(),
             chipName: c.chipName,
             osVersion: c.osVersion,
+            hostName: Host.current().localizedName ?? ProcessInfo.processInfo.hostName,
             cpuTotalPercent: c.totalPercent,
             cpuCores: c.cores,
             cpuTier0Name: c.tier0Name,
@@ -254,6 +548,11 @@ final class SystemMonitorStore: ObservableObject {
             loadAverage15: c.loadAverage15,
             processCount: p.totalProcesses,
             threadCount: p.totalThreads,
+            cpuClockMHz: pc.cpuOverallClockMHz,
+            cpuTier0ClockMHz: pc.cpuTier0ClockMHz,
+            cpuTier0MaxClockMHz: pc.cpuTier0MaxMHz,
+            cpuTier1ClockMHz: pc.cpuTier1ClockMHz,
+            cpuTier1MaxClockMHz: pc.cpuTier1MaxMHz,
             gpuName: g.name,
             gpuCoreCount: g.coreCount,
             gpuMetalLabel: g.metalLabel,
@@ -262,6 +561,12 @@ final class SystemMonitorStore: ObservableObject {
             gpuTilerPercent: g.tilerPercent,
             gpuMemoryUsedBytes: g.memoryUsedBytes,
             gpuMemoryAllocBytes: g.memoryAllocBytes,
+            gpuClockMHz: pc.gpuClockMHz,
+            gpuMaxClockMHz: pc.gpuMaxMHz,
+            cpuPowerW: pc.cpuPowerW ?? t.smcCpuPowerW,
+            gpuPowerW: pc.gpuPowerW,
+            systemPowerW: t.systemPowerW,
+            powerSource: "IOReport + AppleSMC",
             memoryTotalBytes: m.totalBytes,
             memoryUsedBytes: m.usedBytes,
             memoryAppBytes: m.appBytes,
@@ -300,10 +605,14 @@ final class SystemMonitorStore: ObservableObject {
             print(json)
         }
         print("--- THERMAL SOURCE: \(t.source) ---")
-        print("--- TOP PROCESSES ---")
-        for item in p.processes.prefix(5) {
-            print(String(format: "  [%d] %@  CPU: %.1f%%  RAM: %.1f MB  Threads: %d", item.id, item.name, item.cpuPercent, Double(item.memoryBytes) / 1_048_576.0, item.threads))
-        }
+        print(String(format: "--- CLOCKS: CPU Tier0=%.0f MHz (max %.0f) | Tier1=%.0f MHz (max %.0f) | GPU=%.0f MHz (max %.0f) ---",
+                     pc.cpuTier0ClockMHz ?? 0, pc.cpuTier0MaxMHz ?? 0,
+                     pc.cpuTier1ClockMHz ?? 0, pc.cpuTier1MaxMHz ?? 0,
+                     pc.gpuClockMHz ?? 0, pc.gpuMaxMHz ?? 0))
+        print(String(format: "--- POWER: CPU=%.2f W | GPU=%.2f W | System=%.2f W ---",
+                     (pc.cpuPowerW ?? t.smcCpuPowerW) ?? 0,
+                     pc.gpuPowerW ?? 0,
+                     t.systemPowerW ?? 0))
         print("--- SHARED FILE: \(SharedTelemetryStore.fileURL.path) ---")
         exit(0)
     }

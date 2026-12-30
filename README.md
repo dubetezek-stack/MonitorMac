@@ -8,7 +8,15 @@ Monitor de desempenho nativo para **macOS** (Swift + SwiftUI) inspirado no **Ger
 - **GPU (Motores e Memória):** grade 2×2 com **Uso Total (Device)**, **Renderer (3D / Compute)**, **Tiler (Geometria)** e **Memória GPU (Unificada)**, mais versão do Metal e contagem de núcleos.
   - *Nota técnica:* no Apple Silicon, o macOS não expõe o uso individual por núcleo da GPU para apps; por isso a telemetria é exibida por motor gráfico (como no Windows Task Manager).
 - **Memória Unificada:** histórico de 60 segundos + barra de composição (`Apps`, `Sistema / Wired`, `Comprimida`, `Cache` e `Livre`), uso de swap e pressão de memória.
-- **Temperatura e Ventoinhas (`AppleSMC`, sem `sudo`):** gráficos de 60s de CPU e GPU, cards de temperatura (`CPU Die`, `GPU Die`, `SoC / Memória`, `SSD NAND`, `Bateria`, `Sistema / Chassi`), estado térmico do macOS e velocidade das ventoinhas em RPM.
+- **Temperatura, Energia, Clocks e Ventoinhas (sem `sudo`):**
+  - **Clocks de CPU e GPU (`IOReport` + `pmgr`):** frequências efetivas ao vivo em GHz/MHz para os clusters de CPU (Super e Performance) e GPU (`GPUPH`).
+  - **Potência em Watts:** consumo da GPU (`IOReport GPU Energy`), CPU/SoC (`AppleSMC`) e sistema total (`SMC PSTR`).
+  - **Temperaturas e Ventoinhas (`AppleSMC`):** gráficos de 60s de CPU e GPU, sensores (`CPU Die`, `GPU Die`, `SoC`, `SSD NAND`, `Bateria`, `Chassi`), estado térmico e rotação em RPM das ventoinhas.
+- **Acesso Remoto na Rede Local (Mac-to-Mac e pronto para iPhone):**
+  - Ative **"Acesso Remoto"** no rodapé da barra lateral do Mac A.
+  - Descobre automaticamente outros Macs via **Bonjour (`_monitormac._tcp`)** e serve JSON ao vivo em `/api/v1/info` e `/api/v1/telemetry` (com PIN opcional de 6 dígitos).
+  - No Mac B, clique no Mac encontrado para abrir uma **janela completa idêntica** mostrando todos os dados do Mac A em tempo real.
+- **Atualização Automática via GitHub Releases:** verifica novas versões automaticamente em segundo plano, exibe banner com botão **"Atualizar Agora"**, baixa o `.dmg` e atualiza o app sozinho (ou abre o `.pkg` se necessário).
 - **Disco (SSD) e Rede:** leitura/gravação (MB/s), IOPS, espaço livre, download/upload (Mbps), interface ativa, IPv4 e total da sessão.
 - **Processos:** busca por nome ou PID, ordenação por coluna e opção de finalizar processo (`SIGTERM`).
 - **Barra de Menu (Menu Bar):** leitura ao vivo de `CPU %` e temperatura no topo da tela, com popover rápido.
@@ -20,8 +28,8 @@ Monitor de desempenho nativo para **macOS** (Swift + SwiftUI) inspirado no **Ger
 
 ### Opção 1: Instalador `.dmg` ou `.pkg`
 Baixe a versão mais recente na aba **Releases** do GitHub:
-- **`MonitorMac-1.1.0.dmg`**: abra e arraste `MonitorMac.app` para `Applications`.
-- **`MonitorMac-1.1.0.pkg`**: assistente padrão do macOS (instala em `/Applications/MonitorMac.app` e registra automaticamente o widget nativo).
+- **`MonitorMac-1.2.0.dmg`**: arraste `MonitorMac.app` para `Applications`.
+- **`MonitorMac-1.2.0.pkg`**: assistente padrão do macOS (instala em `/Applications/MonitorMac.app` e registra automaticamente o widget nativo).
 
 > Como o app é assinado localmente (ad-hoc), na primeira abertura no macOS pode ser necessário clicar com o botão direito → **Abrir** (ou permitir em *Ajustes do Sistema → Privacidade e Segurança*).
 
@@ -39,7 +47,7 @@ open MonitorMac.xcodeproj
 
 # Gerar app Release + instaladores DMG e PKG em dist/
 chmod +x scripts/build_installer.sh
-./scripts/build_installer.sh 1.1.0
+./scripts/build_installer.sh 1.2.0
 ```
 
 ## Estrutura do Projeto
