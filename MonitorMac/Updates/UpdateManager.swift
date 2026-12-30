@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import Darwin
 
 struct GitHubReleaseInfo: Equatable, Sendable {
     let version: String
@@ -15,13 +16,15 @@ enum UpdateStatus: Equatable {
     case checking
     case upToDate
     case available(GitHubReleaseInfo)
+    case authenticating
     case downloading(Double)
     case installing
-    case error(String)
+    case installerOpened(GitHubReleaseInfo, URL)
+    case error(String, GitHubReleaseInfo?, URL?)
 }
 
 @MainActor
-final class UpdateManager: NSObject, ObservableObject {
+final class UpdateManager: ObservableObject {
     static let shared = UpdateManager()
     static let repoSlug = "dubetezek-stack/MonitorMac"
 
@@ -33,12 +36,8 @@ final class UpdateManager: NSObject, ObservableObject {
     }
 
     private var autoCheckTimer: Timer?
-    private var downloadTask: URLSessionDownloadTask?
-    private var progressContinuation: ((Double) -> Void)?
 
-    private override init() {
-        super.init()
-    }
+    private init() {}
 
     func startAutoCheck() {
         guard autoCheckTimer == nil else { return }
@@ -52,9 +51,22 @@ final class UpdateManager: NSObject, ObservableObject {
         }
     }
 
+    func dismissError() {
+        status = .idle
+    }
+
+    func openDownloadedInstaller(_ url: URL) {
+        Self.stripQuarantine(at: url.path)
+        NSWorkspace.shared.open(url)
+    }
+
     func checkForUpdates(silent: Bool = false) {
-        if case .downloading = status { return }
-        if case .installing = status { return }
+        switch status {
+        case .authenticating, .downloading, .installing:
+            return
+        default:
+            break
+        }
 
         if !silent {
             status = .checking
@@ -63,7 +75,7 @@ final class UpdateManager: NSObject, ObservableObject {
         Task { [weak self] in
             guard let self else { return }
             guard let url = URL(string: "https://api.github.com/repos/\(Self.repoSlug)/releases/latest") else {
-                if !silent { self.status = .error("URL inválida.") }
+                if !silent { self.status = .error("URL inválida.", nil, nil) }
                 return
             }
 
@@ -74,14 +86,14 @@ final class UpdateManager: NSObject, ObservableObject {
             do {
                 let (data, response) = try await URLSession.shared.data(for: req)
                 guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-                    if !silent { self.status = .error("Falha ao consultar GitHub Releases.") }
+                    if !silent { self.status = .error("Falha ao consultar GitHub Releases.", nil, nil) }
                     return
                 }
                 guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                       let tagName = json["tag_name"] as? String,
                       let htmlURLStr = json["html_url"] as? String,
                       let htmlURL = URL(string: htmlURLStr) else {
-                    if !silent { self.status = .error("Resposta inesperada do GitHub.") }
+                    if !silent { self.status = .error("Resposta inesperada do GitHub.", nil, nil) }
                     return
                 }
 
@@ -120,7 +132,7 @@ final class UpdateManager: NSObject, ObservableObject {
                 }
             } catch {
                 if !silent {
-                    self.status = .error(error.localizedDescription)
+                    self.status = .error(error.localizedDescription, nil, nil)
                 }
             }
         }
@@ -139,127 +151,288 @@ final class UpdateManager: NSObject, ObservableObject {
     }
 
     func downloadAndInstall(_ release: GitHubReleaseInfo) {
-        let appURL = Bundle.main.bundleURL
-        let parentDir = appURL.deletingLastPathComponent()
-        let isWritable = FileManager.default.isWritableFile(atPath: parentDir.path)
-
-        let chosenURL: URL?
-        let isDMG: Bool
-        if isWritable, let dmg = release.dmgURL {
-            chosenURL = dmg
-            isDMG = true
-        } else if let pkg = release.pkgURL {
-            chosenURL = pkg
-            isDMG = false
-        } else if let dmg = release.dmgURL {
-            chosenURL = dmg
-            isDMG = true
-        } else {
-            NSWorkspace.shared.open(release.htmlURL)
+        switch status {
+        case .authenticating, .downloading, .installing:
             return
+        default:
+            break
         }
 
-        guard let downloadURL = chosenURL else { return }
-        status = .downloading(0)
+        let appURL = Bundle.main.bundleURL
+        let canSelfUpdate = Self.isBundleSelfUpdatable(appURL)
 
         Task { [weak self] in
             guard let self else { return }
-            do {
-                let cacheDir = FileManager.default.homeDirectoryForCurrentUser
-                    .appendingPathComponent("Library/Caches/MonitorMacUpdates", isDirectory: true)
-                try FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
+            let cacheDir = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Caches/MonitorMacUpdates", isDirectory: true)
 
-                let destURL = cacheDir.appendingPathComponent(downloadURL.lastPathComponent)
-                try? FileManager.default.removeItem(at: destURL)
+            // Path A: Bundle is writable -> authenticate with Touch ID (or macOS password), download DMG & self-update atomically
+            if canSelfUpdate, let dmgURL = release.dmgURL {
+                self.status = .authenticating
+                let authResult = await BiometricAuth.authenticate(
+                    reason: "Autorize a atualização do MonitorMac para v\(release.version)"
+                )
+                switch authResult {
+                case .success:
+                    break
+                case .failure(let err):
+                    if BiometricAuth.isUserCancelled(err) {
+                        self.status = .available(release)
+                    } else {
+                        self.status = .error("Autenticação falhou: \(err.localizedDescription)", release, nil)
+                    }
+                    return
+                }
 
-                let tempURL = try await self.downloadFile(from: downloadURL)
-                try FileManager.default.moveItem(at: tempURL, to: destURL)
+                let destURL = cacheDir.appendingPathComponent(dmgURL.lastPathComponent)
+                do {
+                    try FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
+                    self.status = .downloading(0)
+                    try await self.downloadFile(from: dmgURL, to: destURL)
 
-                if isDMG && isWritable {
                     self.status = .installing
                     try self.installFromDMG(dmgURL: destURL, targetAppURL: appURL)
-                } else {
-                    self.status = .idle
-                    NSWorkspace.shared.open(destURL)
+                } catch {
+                    let existing = FileManager.default.fileExists(atPath: destURL.path) ? destURL : nil
+                    self.status = .error("Erro na atualização: \(error.localizedDescription)", release, existing)
                 }
-            } catch {
-                self.status = .error("Erro na atualização: \(error.localizedDescription)")
+                return
+            }
+
+            // Path B: Bundle is NOT writable (e.g., owned by root:wheel) -> download PKG & open Apple Installer (native Touch ID)
+            if let pkgURL = release.pkgURL {
+                let destURL = cacheDir.appendingPathComponent(pkgURL.lastPathComponent)
+                do {
+                    try FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
+                    self.status = .downloading(0)
+                    try await self.downloadFile(from: pkgURL, to: destURL)
+                    Self.stripQuarantine(at: destURL.path)
+                    NSWorkspace.shared.open(destURL)
+                    self.status = .installerOpened(release, destURL)
+                } catch {
+                    let existing = FileManager.default.fileExists(atPath: destURL.path) ? destURL : nil
+                    self.status = .error("Erro ao baixar instalador: \(error.localizedDescription)", release, existing)
+                }
+                return
+            }
+
+            // Fallback: DMG only when bundle is not writable
+            if let dmgURL = release.dmgURL {
+                let destURL = cacheDir.appendingPathComponent(dmgURL.lastPathComponent)
+                do {
+                    try FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
+                    self.status = .downloading(0)
+                    try await self.downloadFile(from: dmgURL, to: destURL)
+                    Self.stripQuarantine(at: destURL.path)
+                    NSWorkspace.shared.open(destURL)
+                    self.status = .installerOpened(release, destURL)
+                } catch {
+                    let existing = FileManager.default.fileExists(atPath: destURL.path) ? destURL : nil
+                    self.status = .error("Erro ao baixar DMG: \(error.localizedDescription)", release, existing)
+                }
+                return
+            }
+
+            NSWorkspace.shared.open(release.htmlURL)
+        }
+    }
+
+    func installPkgDirectlyWithAdmin(pkgURL: URL, release: GitHubReleaseInfo) {
+        guard FileManager.default.fileExists(atPath: pkgURL.path) else {
+            status = .error("Instalador não encontrado em cache.", release, nil)
+            return
+        }
+
+        status = .installing
+        let escapedPkg = Self.shellSingleQuote(pkgURL.path)
+        let consoleUserCmd = "CONSOLE_USER=$(/usr/bin/stat -f%Su /dev/console 2>/dev/null || true)"
+        let shellCmd = """
+        /usr/sbin/installer -pkg \(escapedPkg) -target / && \
+        \(consoleUserCmd) && \
+        if [ -n "$CONSOLE_USER" ] && [ "$CONSOLE_USER" != "root" ] && [ "$CONSOLE_USER" != "loginwindow" ]; then \
+        /usr/sbin/chown -R "$CONSOLE_USER":admin /Applications/MonitorMac.app 2>/dev/null || true; \
+        fi && \
+        /usr/bin/xattr -dr com.apple.quarantine /Applications/MonitorMac.app 2>/dev/null || true
+        """
+
+        let appleScriptEscaped = shellCmd
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+        let appleScriptSrc = "do shell script \"\(appleScriptEscaped)\" with administrator privileges"
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            var errorDict: NSDictionary?
+            let asObj = NSAppleScript(source: appleScriptSrc)
+            let result = asObj?.executeAndReturnError(&errorDict)
+            let ok = (result != nil)
+            let errMsg = (errorDict?[NSAppleScript.errorMessage] as? String) ?? "Autorização cancelada ou falhou."
+
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if ok {
+                    do {
+                        try self.spawnRelaunchScript(targetPath: "/Applications/MonitorMac.app")
+                        AppDelegate.shared?.quitEverything()
+                    } catch {
+                        self.status = .error("Instalado, mas falhou ao reiniciar: \(error.localizedDescription)", release, pkgURL)
+                    }
+                } else {
+                    self.status = .error(errMsg, release, pkgURL)
+                }
             }
         }
     }
 
-    private func downloadFile(from url: URL) async throws -> URL {
-        try await withCheckedThrowingContinuation { continuation in
-            let config = URLSessionConfiguration.default
-            let session = URLSession(configuration: config, delegate: self, delegateQueue: .main)
-            var didResume = false
+    private func spawnRelaunchScript(targetPath: String) throws {
+        let pid = ProcessInfo.processInfo.processIdentifier
+        let scriptPath = FileManager.default.temporaryDirectory
+            .appendingPathComponent("monitormac-relaunch-\(pid).sh").path
+        let escapedTarget = Self.shellDoubleQuote(targetPath)
+        let escapedScript = Self.shellDoubleQuote(scriptPath)
+        let script = """
+        #!/bin/sh
+        while kill -0 \(pid) 2>/dev/null; do sleep 0.2; done
+        /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f -R -trusted "\(escapedTarget)" || true
+        /usr/bin/open "\(escapedTarget)"
+        rm -f "\(escapedScript)"
+        """
+        try script.write(toFile: scriptPath, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptPath)
 
-            self.progressContinuation = { [weak self] progress in
-                self?.status = .downloading(progress)
-            }
+        let helper = Process()
+        helper.executableURL = URL(fileURLWithPath: "/bin/sh")
+        helper.arguments = [scriptPath]
+        try helper.run()
+    }
 
-            let task = session.downloadTask(with: url) { tempURL, response, error in
-                guard !didResume else { return }
-                didResume = true
-                if let error {
-                    continuation.resume(throwing: error)
-                    return
-                }
-                guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode), let tempURL else {
-                    continuation.resume(throwing: NSError(domain: "MonitorMacUpdate", code: -1, userInfo: [NSLocalizedDescriptionKey: "Download inválido."]))
-                    return
-                }
-                // Copy out of URLSession's ephemeral location before closure returns
-                let safeCopy = FileManager.default.temporaryDirectory.appendingPathComponent("monitormac-dl-\(UUID().uuidString)")
-                do {
-                    try FileManager.default.copyItem(at: tempURL, to: safeCopy)
-                    continuation.resume(returning: safeCopy)
-                } catch {
-                    continuation.resume(throwing: error)
-                }
-            }
-            self.downloadTask = task
-            task.resume()
+    private func downloadFile(from url: URL, to destURL: URL) async throws {
+        var req = URLRequest(url: url, timeoutInterval: 60.0)
+        req.setValue("MonitorMac/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+
+        let (asyncBytes, response) = try await URLSession.shared.bytes(for: req)
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            let code = (response as? HTTPURLResponse)?.statusCode ?? -1
+            throw NSError(
+                domain: "MonitorMacUpdate",
+                code: code,
+                userInfo: [NSLocalizedDescriptionKey: "Download inválido (HTTP \(code))."]
+            )
         }
+
+        let fm = FileManager.default
+        try? fm.removeItem(at: destURL)
+        guard fm.createFile(atPath: destURL.path, contents: nil) else {
+            throw NSError(
+                domain: "MonitorMacUpdate",
+                code: -2,
+                userInfo: [NSLocalizedDescriptionKey: "Não foi possível criar o arquivo de cache."]
+            )
+        }
+
+        let handle = try FileHandle(forWritingTo: destURL)
+        defer { try? handle.close() }
+
+        let totalExpected = response.expectedContentLength
+        var written: Int64 = 0
+        var lastReportedProgress: Double = -1
+        var buffer = Data()
+        buffer.reserveCapacity(32 * 1024)
+
+        for try await byte in asyncBytes {
+            buffer.append(byte)
+            if buffer.count >= 32 * 1024 {
+                try handle.write(contentsOf: buffer)
+                written += Int64(buffer.count)
+                buffer.removeAll(keepingCapacity: true)
+                let progress: Double = totalExpected > 0
+                    ? min(max(Double(written) / Double(totalExpected), 0), 1)
+                    : min(Double(written) / (4.0 * 1024.0 * 1024.0), 0.95)
+                if progress - lastReportedProgress >= 0.01 {
+                    lastReportedProgress = progress
+                    status = .downloading(progress)
+                }
+            }
+        }
+
+        if !buffer.isEmpty {
+            try handle.write(contentsOf: buffer)
+            written += Int64(buffer.count)
+            buffer.removeAll(keepingCapacity: false)
+        }
+
+        status = .downloading(1.0)
+        Self.stripQuarantine(at: destURL.path)
     }
 
     private func installFromDMG(dmgURL: URL, targetAppURL: URL) throws {
-        // Attach DMG silently
+        // Attach DMG WITHOUT -quiet so plist output is guaranteed
         let attach = Process()
         attach.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
-        attach.arguments = ["attach", dmgURL.path, "-nobrowse", "-quiet", "-plist"]
+        attach.arguments = ["attach", dmgURL.path, "-nobrowse", "-plist"]
         let pipe = Pipe()
+        let errPipe = Pipe()
         attach.standardOutput = pipe
+        attach.standardError = errPipe
         try attach.run()
         attach.waitUntilExit()
         guard attach.terminationStatus == 0 else {
-            throw NSError(domain: "MonitorMacUpdate", code: -2, userInfo: [NSLocalizedDescriptionKey: "Falha ao montar o DMG."])
+            let errText = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let msg = errText.isEmpty ? "Falha ao montar o DMG." : "Falha ao montar o DMG: \(errText)"
+            throw NSError(domain: "MonitorMacUpdate", code: -3, userInfo: [NSLocalizedDescriptionKey: msg])
         }
 
         let plistData = pipe.fileHandleForReading.readDataToEndOfFile()
         guard let plist = try PropertyListSerialization.propertyList(from: plistData, format: nil) as? [String: Any],
               let entities = plist["system-entities"] as? [[String: Any]],
               let mountPoint = entities.compactMap({ $0["mount-point"] as? String }).first else {
-            throw NSError(domain: "MonitorMacUpdate", code: -3, userInfo: [NSLocalizedDescriptionKey: "Ponto de montagem do DMG não encontrado."])
+            throw NSError(domain: "MonitorMacUpdate", code: -4, userInfo: [NSLocalizedDescriptionKey: "Ponto de montagem do DMG não encontrado."])
         }
 
         let sourceAppPath = (mountPoint as NSString).appendingPathComponent("MonitorMac.app")
         guard FileManager.default.fileExists(atPath: sourceAppPath) else {
-            throw NSError(domain: "MonitorMacUpdate", code: -4, userInfo: [NSLocalizedDescriptionKey: "MonitorMac.app não encontrado no DMG."])
+            let detach = Process()
+            detach.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
+            detach.arguments = ["detach", mountPoint, "-quiet"]
+            try? detach.run()
+            throw NSError(domain: "MonitorMacUpdate", code: -5, userInfo: [NSLocalizedDescriptionKey: "MonitorMac.app não encontrado no DMG."])
         }
 
         let pid = ProcessInfo.processInfo.processIdentifier
         let targetPath = targetAppURL.path
-        let scriptPath = FileManager.default.temporaryDirectory.appendingPathComponent("monitormac-update-\(pid).sh").path
+        let newPath = targetPath + ".new"
+        let oldPath = targetPath + ".old"
+        let scriptPath = FileManager.default.temporaryDirectory
+            .appendingPathComponent("monitormac-update-\(pid).sh").path
+
+        let eSource = Self.shellDoubleQuote(sourceAppPath)
+        let eTarget = Self.shellDoubleQuote(targetPath)
+        let eNew = Self.shellDoubleQuote(newPath)
+        let eOld = Self.shellDoubleQuote(oldPath)
+        let eMount = Self.shellDoubleQuote(mountPoint)
+        let eScript = Self.shellDoubleQuote(scriptPath)
+
         let script = """
         #!/bin/sh
         while kill -0 \(pid) 2>/dev/null; do sleep 0.2; done
-        rm -rf "\(targetPath)"
-        /usr/bin/ditto "\(sourceAppPath)" "\(targetPath)"
-        /usr/bin/hdiutil detach "\(mountPoint)" -quiet || true
-        /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f -R -trusted "\(targetPath)" || true
-        /usr/bin/open -n "\(targetPath)"
-        rm -f "\(scriptPath)"
+        rm -rf "\(eNew)" "\(eOld)"
+        if /usr/bin/ditto "\(eSource)" "\(eNew)"; then
+            /usr/bin/xattr -dr com.apple.quarantine "\(eNew)" 2>/dev/null || true
+            if [ -e "\(eTarget)" ]; then
+                mv "\(eTarget)" "\(eOld)"
+            fi
+            if mv "\(eNew)" "\(eTarget)"; then
+                rm -rf "\(eOld)"
+            else
+                if [ -e "\(eOld)" ]; then
+                    mv "\(eOld)" "\(eTarget)"
+                fi
+            fi
+        fi
+        /usr/bin/hdiutil detach "\(eMount)" -quiet || true
+        /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f -R -trusted "\(eTarget)" || true
+        /usr/bin/open "\(eTarget)"
+        rm -f "\(eScript)"
         """
         try script.write(toFile: scriptPath, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptPath)
@@ -269,29 +442,31 @@ final class UpdateManager: NSObject, ObservableObject {
         helper.arguments = [scriptPath]
         try helper.run()
 
-        // Quit cleanly so the helper script replaces the app bundle and relaunches it
+        // Quit cleanly so the helper script swaps the bundle atomically and relaunches
         AppDelegate.shared?.quitEverything()
     }
-}
 
-extension UpdateManager: URLSessionDownloadDelegate {
-    nonisolated func urlSession(
-        _ session: URLSession,
-        downloadTask: URLSessionDownloadTask,
-        didWriteData bytesWritten: Int64,
-        totalBytesWritten: Int64,
-        totalBytesExpectedToWrite: Int64
-    ) {
-        guard totalBytesExpectedToWrite > 0 else { return }
-        let progress = min(max(Double(totalBytesWritten) / Double(totalBytesExpectedToWrite), 0), 1)
-        Task { @MainActor [weak self] in
-            self?.progressContinuation?(progress)
-        }
+    private static func isBundleSelfUpdatable(_ appURL: URL) -> Bool {
+        let parent = appURL.deletingLastPathComponent().path
+        let infoPlist = appURL.appendingPathComponent("Contents/Info.plist").path
+        return access(parent, W_OK) == 0
+            && access(appURL.path, W_OK) == 0
+            && access(infoPlist, W_OK) == 0
     }
 
-    nonisolated func urlSession(
-        _ session: URLSession,
-        downloadTask: URLSessionDownloadTask,
-        didFinishDownloadingTo location: URL
-    ) {}
+    private static func stripQuarantine(at path: String) {
+        _ = removexattr(path, "com.apple.quarantine", 0)
+    }
+
+    private static func shellSingleQuote(_ s: String) -> String {
+        "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    private static func shellDoubleQuote(_ s: String) -> String {
+        s
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+            .replacingOccurrences(of: "$", with: "\\$")
+            .replacingOccurrences(of: "`", with: "\\`")
+    }
 }

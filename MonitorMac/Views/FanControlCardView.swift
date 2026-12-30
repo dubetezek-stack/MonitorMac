@@ -105,25 +105,50 @@ struct FanControlCardView: View {
 
             HStack(spacing: 8) {
                 Button {
-                    fanControl.installHelper()
+                    fanControl.installHelperWithTouchIDInstaller()
                 } label: {
                     HStack(spacing: 6) {
-                        if fanControl.isInstalling {
+                        if fanControl.awaitingInstaller {
                             ProgressView().controlSize(.mini)
                         } else {
-                            Image(systemName: "lock.open")
+                            Image(systemName: BiometricAuth.isTouchIDAvailable ? "touchid" : "lock.open")
                         }
-                        Text(fanControl.isInstalling ? "Autorizando..." : "Autorizar Controle (Senha do macOS)")
+                        Text(BiometricAuth.isTouchIDAvailable ? "Autorizar com Touch ID" : "Autorizar (Instalador)")
                     }
                     .font(.system(size: 12, weight: .semibold))
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(fanControl.isInstalling)
 
+                Button {
+                    fanControl.installHelper()
+                } label: {
+                    HStack(spacing: 5) {
+                        if fanControl.isInstalling {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Image(systemName: "key.fill")
+                        }
+                        Text(fanControl.isInstalling ? "Autorizando..." : "Usar Senha Direta")
+                    }
+                    .font(.system(size: 12, weight: .medium))
+                }
+                .buttonStyle(.bordered)
+                .disabled(fanControl.isInstalling)
+
                 Button("Verificar") {
                     fanControl.refreshHelperStatus()
                 }
                 .buttonStyle(.bordered)
+            }
+
+            if fanControl.awaitingInstaller {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text("Instalador aberto — conclua com o Touch ID na janela do Instalador do macOS. A detecção é automática.")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(AppTheme.netTeal)
+                }
             }
         }
         .padding(11)

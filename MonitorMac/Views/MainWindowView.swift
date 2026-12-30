@@ -651,8 +651,16 @@ struct MainWindowView: View {
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.mini)
-                    Button("Atualizar Agora") {
+                    Button {
                         updateManager.downloadAndInstall(info)
+                    } label: {
+                        HStack(spacing: 4) {
+                            if BiometricAuth.isTouchIDAvailable {
+                                Image(systemName: "touchid")
+                                    .font(.system(size: 10.5, weight: .semibold))
+                            }
+                            Text("Atualizar Agora")
+                        }
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.mini)
@@ -662,6 +670,24 @@ struct MainWindowView: View {
                 .background(AppTheme.gpuDevice.opacity(0.12))
                 .overlay(alignment: .bottom) {
                     Rectangle().fill(AppTheme.gpuDevice.opacity(0.3)).frame(height: 1)
+                }
+            )
+        case .authenticating:
+            return AnyView(
+                HStack(spacing: 10) {
+                    Image(systemName: "touchid")
+                        .foregroundStyle(AppTheme.cpuPerf)
+                    ProgressView().controlSize(.small)
+                    Text("Aguardando confirmação com \(BiometricAuth.preferredAuthLabel)...")
+                        .font(.system(size: 12))
+                        .foregroundStyle(AppTheme.textPrimary)
+                    Spacer()
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(AppTheme.cpuPerf.opacity(0.12))
+                .overlay(alignment: .bottom) {
+                    Rectangle().fill(AppTheme.cpuPerf.opacity(0.3)).frame(height: 1)
                 }
             )
         case .downloading(let progress):
@@ -677,6 +703,9 @@ struct MainWindowView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
                 .background(AppTheme.cpuPerf.opacity(0.12))
+                .overlay(alignment: .bottom) {
+                    Rectangle().fill(AppTheme.cpuPerf.opacity(0.3)).frame(height: 1)
+                }
             )
         case .installing:
             return AnyView(
@@ -690,6 +719,81 @@ struct MainWindowView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
                 .background(AppTheme.cpuPerf.opacity(0.12))
+                .overlay(alignment: .bottom) {
+                    Rectangle().fill(AppTheme.cpuPerf.opacity(0.3)).frame(height: 1)
+                }
+            )
+        case .installerOpened(let release, let url):
+            return AnyView(
+                HStack(spacing: 10) {
+                    Image(systemName: "touchid")
+                        .foregroundStyle(AppTheme.netTeal)
+                    Text("Instalador v\(release.version) aberto — confirme com o Touch ID no Instalador do macOS.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(AppTheme.textPrimary)
+                        .lineLimit(2)
+                    Spacer()
+                    Button("Abrir Instalador") {
+                        updateManager.openDownloadedInstaller(url)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                    if url.pathExtension.lowercased() == "pkg" {
+                        Button("Instalar Direto (Senha)") {
+                            updateManager.installPkgDirectlyWithAdmin(pkgURL: url, release: release)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.mini)
+                    }
+                    Button("Fechar") {
+                        updateManager.dismissError()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(AppTheme.netTeal.opacity(0.12))
+                .overlay(alignment: .bottom) {
+                    Rectangle().fill(AppTheme.netTeal.opacity(0.32)).frame(height: 1)
+                }
+            )
+        case .error(let message, let release, let installerURL):
+            return AnyView(
+                HStack(spacing: 10) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(AppTheme.thermalOrange)
+                    Text(message)
+                        .font(.system(size: 12))
+                        .foregroundStyle(AppTheme.textPrimary)
+                        .lineLimit(2)
+                    Spacer()
+                    if let installerURL {
+                        Button("Abrir Instalador") {
+                            updateManager.openDownloadedInstaller(installerURL)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                    }
+                    if let release {
+                        Button("Tentar Novamente") {
+                            updateManager.downloadAndInstall(release)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.mini)
+                    }
+                    Button("Fechar") {
+                        updateManager.dismissError()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(AppTheme.thermalOrange.opacity(0.14))
+                .overlay(alignment: .bottom) {
+                    Rectangle().fill(AppTheme.thermalOrange.opacity(0.35)).frame(height: 1)
+                }
             )
         default:
             return nil
@@ -701,8 +805,10 @@ struct MainWindowView: View {
         case .checking: return "Verificando..."
         case .upToDate: return "Atualizado ✓"
         case .available(let info): return "Nova v\(info.version)!"
+        case .authenticating: return "Aguardando Touch ID..."
         case .downloading: return "Baixando..."
         case .installing: return "Instalando..."
+        case .installerOpened: return "Instalador aberto"
         case .error: return "Erro (tentar)"
         case .idle: return "Verificar update"
         }
@@ -712,6 +818,8 @@ struct MainWindowView: View {
         switch updateManager.status {
         case .available: return AppTheme.gpuDevice
         case .upToDate: return AppTheme.gpuDevice.opacity(0.85)
+        case .authenticating: return AppTheme.cpuPerf
+        case .installerOpened: return AppTheme.netTeal
         case .error: return AppTheme.thermalOrange
         default: return AppTheme.textSecondary
         }

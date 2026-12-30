@@ -22,6 +22,122 @@ xcodebuild \
   CONFIGURATION_BUILD_DIR="$BUILD_DIR" \
   build
 
+echo "==> Empacotando MonitorMacFanHelper.pkg (suporte a Touch ID no Instalador)..."
+HELPER_BIN="$APP_PATH/Contents/Helpers/MonitorMacFanHelper"
+HELPER_ROOT="$WORK/helper-root"
+HELPER_SCRIPTS="$WORK/helper-scripts"
+HELPER_RESOURCES="$WORK/helper-resources"
+mkdir -p "$HELPER_ROOT/Library/PrivilegedHelperTools" "$HELPER_ROOT/Library/LaunchDaemons" "$HELPER_SCRIPTS" "$HELPER_RESOURCES"
+
+cp -f "$HELPER_BIN" "$HELPER_ROOT/Library/PrivilegedHelperTools/com.monitormac.fanhelper"
+chmod 755 "$HELPER_ROOT/Library/PrivilegedHelperTools/com.monitormac.fanhelper"
+
+cat > "$HELPER_ROOT/Library/LaunchDaemons/com.monitormac.fanhelper.plist" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.monitormac.fanhelper</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Library/PrivilegedHelperTools/com.monitormac.fanhelper</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+</dict>
+</plist>
+EOF
+chmod 644 "$HELPER_ROOT/Library/LaunchDaemons/com.monitormac.fanhelper.plist"
+
+cat > "$HELPER_SCRIPTS/postinstall" <<'EOF'
+#!/usr/bin/env bash
+chown root:wheel /Library/PrivilegedHelperTools/com.monitormac.fanhelper /Library/LaunchDaemons/com.monitormac.fanhelper.plist
+chmod 755 /Library/PrivilegedHelperTools/com.monitormac.fanhelper
+chmod 644 /Library/LaunchDaemons/com.monitormac.fanhelper.plist
+launchctl bootout system /Library/LaunchDaemons/com.monitormac.fanhelper.plist 2>/dev/null || true
+launchctl bootstrap system /Library/LaunchDaemons/com.monitormac.fanhelper.plist || true
+exit 0
+EOF
+chmod +x "$HELPER_SCRIPTS/postinstall"
+
+HELPER_COMPONENT_PKG="$WORK/helper-component.pkg"
+pkgbuild \
+  --root "$HELPER_ROOT" \
+  --scripts "$HELPER_SCRIPTS" \
+  --identifier "com.monitormac.fanhelper" \
+  --version "$VERSION" \
+  --ownership recommended \
+  "$HELPER_COMPONENT_PKG"
+
+cat > "$HELPER_RESOURCES/welcome.html" <<EOF
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><style>
+body { font-family: -apple-system, sans-serif; color: #222; font-size: 13px; line-height: 1.5; }
+h1 { font-size: 18px; margin-bottom: 8px; }
+</style></head>
+<body>
+<h1>MonitorMac Fan Helper ${VERSION}</h1>
+<p>Este instalador opcional autoriza o <strong>Controle Inteligente de Ventoinhas</strong> no AppleSMC.</p>
+<p>Você pode confirmar com o <strong>Touch ID</strong> do Mac ou senha de administrador.</p>
+<ul>
+  <li>Watchdog de 15 segundos (retorna ao automático se o app fechar)</li>
+  <li>Proteção térmica de segurança (força 100% acima do limite)</li>
+</ul>
+</body>
+</html>
+EOF
+
+cat > "$HELPER_RESOURCES/conclusion.html" <<'EOF'
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><style>
+body { font-family: -apple-system, sans-serif; color: #222; font-size: 13px; line-height: 1.5; }
+h1 { font-size: 18px; margin-bottom: 8px; }
+</style></head>
+<body>
+<h1>Helper autorizado!</h1>
+<p>O <strong>MonitorMacFanHelper</strong> está ativo. Volte ao MonitorMac — o controle de ventoinhas será detectado automaticamente em instantes.</p>
+</body>
+</html>
+EOF
+
+cat > "$WORK/helper-distribution.xml" <<EOF
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>MonitorMac Fan Helper ${VERSION}</title>
+    <welcome file="welcome.html" mime-type="text/html"/>
+    <conclusion file="conclusion.html" mime-type="text/html"/>
+    <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+    <domains enable_localSystem="true"/>
+    <choices-outline>
+        <line choice="default">
+            <line choice="com.monitormac.fanhelper"/>
+        </line>
+    </choices-outline>
+    <choice id="default"/>
+    <choice id="com.monitormac.fanhelper" visible="false">
+        <pkg-ref id="com.monitormac.fanhelper"/>
+    </choice>
+    <pkg-ref id="com.monitormac.fanhelper" version="${VERSION}" onConclusion="none">helper-component.pkg</pkg-ref>
+</installer-gui-script>
+EOF
+
+productbuild \
+  --distribution "$WORK/helper-distribution.xml" \
+  --package-path "$WORK" \
+  --resources "$HELPER_RESOURCES" \
+  "$WORK/MonitorMacFanHelper.pkg"
+
+rm -f "$APP_PATH/Contents/Helpers/MonitorMacFanHelper.pkg"
+mkdir -p "$APP_PATH/Contents/Resources"
+cp -f "$WORK/MonitorMacFanHelper.pkg" "$APP_PATH/Contents/Resources/MonitorMacFanHelper.pkgdata"
+# Re-sign only the outer app bundle (do NOT pass --deep, preserving widget entitlements)
+codesign --force --sign - "$APP_PATH"
+
 echo "==> [2/5] Verificando assinatura de código..."
 codesign --verify --deep --strict --verbose=2 "$APP_PATH"
 
@@ -68,7 +184,21 @@ mkdir -p "$PKG_SCRIPTS" "$PKG_RESOURCES"
 cat > "$PKG_SCRIPTS/postinstall" <<'EOF'
 #!/usr/bin/env bash
 if [ -d "/Applications/MonitorMac.app" ]; then
+  CONSOLE_USER=$(/usr/bin/stat -f%Su /dev/console 2>/dev/null || true)
+  if [ -n "$CONSOLE_USER" ] && [ "$CONSOLE_USER" != "root" ] && [ "$CONSOLE_USER" != "loginwindow" ]; then
+    /usr/sbin/chown -R "$CONSOLE_USER":admin /Applications/MonitorMac.app || true
+  fi
+  /usr/bin/xattr -dr com.apple.quarantine /Applications/MonitorMac.app 2>/dev/null || true
   /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f -R -trusted /Applications/MonitorMac.app || true
+  if [ -f "/Library/PrivilegedHelperTools/com.monitormac.fanhelper" ] && [ -f "/Applications/MonitorMac.app/Contents/Helpers/MonitorMacFanHelper" ]; then
+    cp -f "/Applications/MonitorMac.app/Contents/Helpers/MonitorMacFanHelper" "/Library/PrivilegedHelperTools/com.monitormac.fanhelper"
+    chown root:wheel "/Library/PrivilegedHelperTools/com.monitormac.fanhelper"
+    chmod 755 "/Library/PrivilegedHelperTools/com.monitormac.fanhelper"
+    if [ -f "/Library/LaunchDaemons/com.monitormac.fanhelper.plist" ]; then
+      launchctl bootout system /Library/LaunchDaemons/com.monitormac.fanhelper.plist 2>/dev/null || true
+      launchctl bootstrap system /Library/LaunchDaemons/com.monitormac.fanhelper.plist || true
+    fi
+  fi
 fi
 exit 0
 EOF

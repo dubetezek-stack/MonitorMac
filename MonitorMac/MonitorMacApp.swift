@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import ServiceManagement
+import Darwin
 
 enum LaunchAtLoginHelper {
     static var isEnabled: Bool {
@@ -28,20 +29,49 @@ enum LaunchAtLoginHelper {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     static weak var shared: AppDelegate?
+    static let reopenNotificationName = Notification.Name("com.monitormac.reopenMainWindow")
 
     let store = SystemMonitorStore()
     var allowFullTermination = false
     var wasQuitToWidgetOnly = false
     var openMainWindowAction: (() -> Void)?
+    private var reopenObserver: NSObjectProtocol?
 
     override init() {
         super.init()
         AppDelegate.shared = self
     }
 
+    nonisolated static func enforceSingleInstanceAndExitIfDuplicate() {
+        let myPID = ProcessInfo.processInfo.processIdentifier
+        guard let bundleID = Bundle.main.bundleIdentifier else { return }
+        let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+            .filter { $0.processIdentifier != myPID && !$0.isTerminated }
+        guard let existing = others.first else { return }
+        DistributedNotificationCenter.default().postNotificationName(
+            Notification.Name("com.monitormac.reopenMainWindow"),
+            object: nil,
+            userInfo: nil,
+            deliverImmediately: true
+        )
+        existing.activate(options: [.activateAllWindows])
+        usleep(80_000)
+        Darwin.exit(0)
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.appearance = NSAppearance(named: .darkAqua)
         store.start()
+
+        reopenObserver = DistributedNotificationCenter.default().addObserver(
+            forName: Self.reopenNotificationName,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.reopenMainWindow()
+            }
+        }
 
         // Start remote server (if previously enabled), LAN discovery, and GitHub auto-updater
         RemoteTelemetryServer.shared.configure(store: store)
@@ -71,7 +101,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         wasQuitToWidgetOnly = false
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
-        if let mainWin = NSApp.windows.first(where: { !($0 is BorderlessWidgetPanel) && $0.canBecomeMain }) {
+        if let mainWin = NSApp.windows.first(where: {
+            !($0 is BorderlessWidgetPanel) && $0.canBecomeMain && $0.title != "Monitor Remoto"
+        }) {
             mainWin.makeKeyAndOrderFront(nil)
         } else {
             openMainWindowAction?()
@@ -102,12 +134,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        if let reopenObserver {
+            DistributedNotificationCenter.default().removeObserver(reopenObserver)
+            self.reopenObserver = nil
+        }
         FanControlManager.shared.restoreAutoSynchronously()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         reopenMainWindow()
-        return true
+        return false
     }
 }
 
@@ -122,10 +158,11 @@ struct MonitorMacApp: App {
         if CommandLine.arguments.contains("--test-remote") {
             RemoteTelemetryServer.runSelfTestAndExit()
         }
+        AppDelegate.enforceSingleInstanceAndExitIfDuplicate()
     }
 
     var body: some Scene {
-        WindowGroup("MonitorMac", id: "main") {
+        Window("MonitorMac", id: "main") {
             MainWindowHost(appDelegate: appDelegate)
                 .environmentObject(appDelegate.store)
                 .frame(minWidth: 980, minHeight: 650)

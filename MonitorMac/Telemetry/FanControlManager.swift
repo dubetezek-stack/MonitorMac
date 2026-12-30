@@ -182,6 +182,7 @@ final class FanControlManager: ObservableObject {
 
     @Published private(set) var helperConnected = false
     @Published private(set) var isInstalling = false
+    @Published private(set) var awaitingInstaller = false
     @Published private(set) var macsFanControlConflict = false
     @Published private(set) var safetyOverrideActive = false
     @Published private(set) var computedTargetRPM: Double?
@@ -194,6 +195,7 @@ final class FanControlManager: ObservableObject {
     private var lastAppliedByFan: [Int: Double] = [:]
     private var lastAutoByFan: [Int: Bool] = [:]
     private var lastCommandSentAt: Date = .distantPast
+    private var installerPollTask: Task<Void, Never>?
     private let socketQueue = DispatchQueue(label: "com.monitormac.fancontrol.ipc", qos: .userInitiated)
 
     private init() {
@@ -301,7 +303,14 @@ final class FanControlManager: ObservableObject {
             let res = Self.sendCommandSync("PING")
             let ok = res?.hasPrefix("OK") == true
             Task { @MainActor [weak self] in
-                self?.helperConnected = ok
+                guard let self else { return }
+                self.helperConnected = ok
+                if ok {
+                    self.awaitingInstaller = false
+                    self.installerPollTask?.cancel()
+                    self.installerPollTask = nil
+                    self.lastError = nil
+                }
             }
         }
     }
@@ -530,6 +539,61 @@ final class FanControlManager: ObservableObject {
     }
 
     // MARK: - Privileged Helper Install / Uninstall
+    func installHelperWithTouchIDInstaller() {
+        let pkgSource = Bundle.main.bundleURL
+            .appendingPathComponent("Contents/Resources/MonitorMacFanHelper.pkgdata")
+        guard FileManager.default.fileExists(atPath: pkgSource.path) else {
+            // Fallback for Xcode debug builds without scripts/build_installer.sh
+            installHelper()
+            return
+        }
+
+        do {
+            let cacheDir = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Caches/MonitorMacUpdates", isDirectory: true)
+            try FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
+            let destURL = cacheDir.appendingPathComponent("MonitorMacFanHelper.pkg")
+            try? FileManager.default.removeItem(at: destURL)
+            try FileManager.default.copyItem(at: pkgSource, to: destURL)
+            _ = removexattr(destURL.path, "com.apple.quarantine", 0)
+
+            awaitingInstaller = true
+            lastError = nil
+            NSWorkspace.shared.open(destURL)
+
+            installerPollTask?.cancel()
+            installerPollTask = Task { [weak self] in
+                for _ in 0..<120 {
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    if Task.isCancelled { return }
+                    let ok = await withCheckedContinuation { cont in
+                        DispatchQueue.global(qos: .utility).async {
+                            let res = Self.sendCommandSync("PING")
+                            cont.resume(returning: res?.hasPrefix("OK") == true)
+                        }
+                    }
+                    if ok {
+                        await MainActor.run { [weak self] in
+                            guard let self else { return }
+                            self.helperConnected = true
+                            self.awaitingInstaller = false
+                            self.lastError = nil
+                            self.installerPollTask = nil
+                        }
+                        return
+                    }
+                }
+                await MainActor.run { [weak self] in
+                    self?.awaitingInstaller = false
+                    self?.installerPollTask = nil
+                }
+            }
+        } catch {
+            awaitingInstaller = false
+            lastError = "Falha ao abrir instalador: \(error.localizedDescription)"
+        }
+    }
+
     func installHelper() {
         let helperSource = Bundle.main.bundleURL
             .appendingPathComponent("Contents/Helpers/MonitorMacFanHelper").path

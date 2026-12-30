@@ -13,14 +13,14 @@ Monitor de desempenho nativo para **macOS** (Swift + SwiftUI) inspirado no **Ger
   - **Potência em Watts:** consumo da GPU (`IOReport GPU Energy`), CPU/SoC (`AppleSMC`) e sistema total (`SMC PSTR`).
   - **Temperaturas e Ventoinhas (`AppleSMC`):** gráficos de 60s de CPU e GPU, sensores (`CPU Die`, `GPU Die`, `SoC`, `SSD NAND`, `Bateria`, `Chassi`), estado térmico e rotação em RPM das ventoinhas.
 - **Controle Inteligente de Ventoinhas (opcional, estilo Macs Fan Control):**
-  - Desativado por padrão na aba **Energia & Temp.** — só pede senha do macOS se você optar por ativar e autorizar o helper `MonitorMacFanHelper`.
+  - Desativado por padrão na aba **Energia & Temp.** — só pede autorização se você optar por ativar, com suporte a **Touch ID** (via Instalador nativo do macOS com `MonitorMacFanHelper.pkg` e detecção automática) ou senha direta.
   - Modos: **Automático (macOS)**, **Temp. Target**, **Power Target (W)**, **Inteligente (Temp + Power)** e **Manual (RPM fixo)**, além de perfis rápidos (**Silencioso**, **Equilibrado**, **Performance**, **Máximo 100%**) e controle **Sincronizado** ou **Por Ventoinha** (independente para cada fan, ex.: Fan 1 → CPU e Fan 2 → GPU).
   - Proteções integradas: **Watchdog de 15s** (restaura Automático se o app travar/fechar), **Segurança térmica a 94°C** (força 100% RPM) e detecção de conflito se o *Macs Fan Control* estiver aberto.
 - **Acesso Remoto na Rede Local (Mac-to-Mac e pronto para iPhone):**
   - Ative **"Acesso Remoto"** no rodapé da barra lateral do Mac A.
   - Descobre automaticamente outros Macs via **Bonjour (`_monitormac._tcp`)** e serve JSON ao vivo em `/api/v1/info` e `/api/v1/telemetry` (com PIN opcional de 6 dígitos).
   - No Mac B, clique no Mac encontrado para abrir uma **janela completa idêntica** mostrando todos os dados do Mac A em tempo real.
-- **Atualização Automática via GitHub Releases:** verifica novas versões automaticamente em segundo plano, exibe banner com botão **"Atualizar Agora"**, baixa o `.dmg` e atualiza o app sozinho (ou abre o `.pkg` se necessário).
+- **Atualização Automática via GitHub Releases (com Touch ID):** verifica novas versões automaticamente em segundo plano, exibe banner com progresso real (0–100%) e botão **"Atualizar Agora"**, confirma com **Touch ID (`LocalAuthentication`)** e atualiza o app sozinho de forma atômica (ou abre o `.pkg` no Instalador nativo do macOS com suporte a Touch ID caso o bundle não seja gravável).
 - **Disco (SSD) e Rede:** leitura/gravação (MB/s), IOPS, espaço livre, download/upload (Mbps), interface ativa, IPv4 e total da sessão.
 - **Processos:** busca por nome ou PID, ordenação por coluna e opção de finalizar processo (`SIGTERM`).
 - **Barra de Menu (Menu Bar):** leitura ao vivo de `CPU %` e temperatura no topo da tela, com popover rápido.
@@ -32,8 +32,8 @@ Monitor de desempenho nativo para **macOS** (Swift + SwiftUI) inspirado no **Ger
 
 ### Opção 1: Instalador `.dmg` ou `.pkg`
 Baixe a versão mais recente na aba **Releases** do GitHub:
-- **`MonitorMac-1.4.0.dmg`**: arraste `MonitorMac.app` para `Applications`.
-- **`MonitorMac-1.4.0.pkg`**: assistente padrão do macOS (instala em `/Applications/MonitorMac.app` e registra automaticamente o widget nativo).
+- **`MonitorMac-1.4.1.dmg`**: arraste `MonitorMac.app` para `Applications`.
+- **`MonitorMac-1.4.1.pkg`**: assistente padrão do macOS (instala em `/Applications/MonitorMac.app`, aceita Touch ID e registra automaticamente o widget nativo).
 
 > Como o app é assinado localmente (ad-hoc), na primeira abertura no macOS pode ser necessário clicar com o botão direito → **Abrir** (ou permitir em *Ajustes do Sistema → Privacidade e Segurança*).
 
@@ -51,7 +51,7 @@ open MonitorMac.xcodeproj
 
 # Gerar app Release + instaladores DMG e PKG em dist/
 chmod +x scripts/build_installer.sh
-./scripts/build_installer.sh 1.4.0
+./scripts/build_installer.sh 1.4.1
 ```
 
 ## Estrutura do Projeto
