@@ -26,6 +26,7 @@ struct MenuBarPopoverView: View {
     @ObservedObject private var widgetManager = WidgetPanelManager.shared
     @ObservedObject private var remoteServer = RemoteTelemetryServer.shared
     @ObservedObject private var updateManager = UpdateManager.shared
+    @ObservedObject private var fanControl = FanControlManager.shared
     @State private var launchAtLogin = LaunchAtLoginHelper.isEnabled
 
     var body: some View {
@@ -76,7 +77,12 @@ struct MenuBarPopoverView: View {
                 }
 
                 HStack {
-                    Label(Formatters.formatSpeedMBs(snap.diskReadBytesPerSec + snap.diskWriteBytesPerSec), systemImage: "internaldrive")
+                    if fanControl.isEnabled && fanControl.mode != .auto {
+                        Label("Fan: \(fanControl.mode.title)", systemImage: "fanblades")
+                            .foregroundStyle(AppTheme.gpuRenderer)
+                    } else {
+                        Label(Formatters.formatSpeedMBs(snap.diskReadBytesPerSec + snap.diskWriteBytesPerSec), systemImage: "internaldrive")
+                    }
                     Spacer()
                     if remoteServer.isRunning {
                         Label("Remoto ON", systemImage: "network")

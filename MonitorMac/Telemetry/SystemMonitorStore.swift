@@ -355,6 +355,8 @@ final class SystemMonitorStore: ObservableObject {
             chassisTempC: thermal.chassisTempC,
             fans: thermal.fans,
             thermalStateLevel: thermal.thermalStateLevel,
+            fanControlMode: nil,
+            fanTargetRPM: nil,
             diskReadBytesPerSec: disk.readBytesPerSec,
             diskWriteBytesPerSec: disk.writeBytesPerSec,
             diskTotalBytes: disk.totalBytes,
@@ -367,7 +369,13 @@ final class SystemMonitorStore: ObservableObject {
         let now = ProcessInfo.processInfo.systemUptime
         Task { @MainActor [weak self] in
             guard let self else { return }
-            self.snapshot = snap
+            FanControlManager.shared.evaluate(snapshot: snap)
+            var enrichedSnap = snap
+            if FanControlManager.shared.isEnabled && FanControlManager.shared.mode != .auto {
+                enrichedSnap.fanControlMode = FanControlManager.shared.mode.title
+                enrichedSnap.fanTargetRPM = FanControlManager.shared.computedTargetRPM
+            }
+            self.snapshot = enrichedSnap
             self.thermalDetail = thermal
             self.diskDetail = disk
             self.netDetail = net
@@ -412,7 +420,7 @@ final class SystemMonitorStore: ObservableObject {
             // Update cached remote telemetry packet
             let remotePacket = RemoteTelemetryPacket(
                 protocolVersion: 1,
-                snapshot: snap,
+                snapshot: enrichedSnap,
                 diskDetail: RemoteDiskDetail(
                     readBytesPerSec: disk.readBytesPerSec,
                     writeBytesPerSec: disk.writeBytesPerSec,

@@ -47,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         RemoteTelemetryServer.shared.configure(store: store)
         RemoteMacBrowser.shared.start()
         UpdateManager.shared.startAutoCheck()
+        FanControlManager.shared.refreshHelperStatus()
 
         let widgetManager = WidgetPanelManager.shared
         widgetManager.configure(store: store)
@@ -98,6 +99,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return .terminateCancel
         }
         return .terminateNow
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        FanControlManager.shared.restoreAutoSynchronously()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

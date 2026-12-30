@@ -117,6 +117,8 @@ struct TelemetrySnapshot: Codable, Sendable, Equatable {
     let chassisTempC: Double?
     let fans: [FanMetric]
     let thermalStateLevel: Int
+    var fanControlMode: String? = nil
+    var fanTargetRPM: Double? = nil
 
     // Disk
     let diskReadBytesPerSec: Double

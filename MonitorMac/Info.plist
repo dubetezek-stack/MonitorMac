@@ -19,9 +19,9 @@
 	<key>CFBundlePackageType</key>
 	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.2.0</string>
+	<string>1.3.0</string>
 	<key>CFBundleVersion</key>
-	<string>3</string>
+	<string>4</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>O MonitorMac usa a rede local para descobrir outros Macs com acesso remoto ativado e compartilhar métricas de desempenho ao vivo.</string>
 	<key>NSBonjourServices</key>

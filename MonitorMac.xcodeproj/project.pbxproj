@@ -19,6 +19,7 @@
 		B00000000000000000000023 /* ProcessMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000023 /* ProcessMonitor.swift */; };
 		B00000000000000000000024 /* SystemMonitorStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000024 /* SystemMonitorStore.swift */; };
 		B00000000000000000000025 /* PowerClockMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000025 /* PowerClockMonitor.swift */; };
+		B00000000000000000000026 /* FanControlManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000026 /* FanControlManager.swift */; };
 		B00000000000000000000061 /* RemoteTelemetryServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000060 /* RemoteTelemetryServer.swift */; };
 		B00000000000000000000062 /* RemoteMacBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000061 /* RemoteMacBrowser.swift */; };
 		B00000000000000000000063 /* UpdateManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000062 /* UpdateManager.swift */; };
@@ -34,6 +35,7 @@
 		B00000000000000000000039 /* MenuBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000039 /* MenuBarView.swift */; };
 		B0000000000000000000003A /* FloatingWidgetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000003A /* FloatingWidgetView.swift */; };
 		B0000000000000000000003B /* RemoteSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000003B /* RemoteSettingsView.swift */; };
+		B0000000000000000000003C /* FanControlCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000003C /* FanControlCardView.swift */; };
 		B00000000000000000000040 /* TaskManagerChart.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000040 /* TaskManagerChart.swift */; };
 		B00000000000000000000041 /* SparklineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000041 /* SparklineView.swift */; };
 		B00000000000000000000042 /* MetricStatItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000042 /* MetricStatItem.swift */; };
@@ -43,6 +45,9 @@
 		B00000000000000000000052 /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FR0000000000000000000003 /* WidgetKit.framework */; };
 		B00000000000000000000053 /* Network.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FR0000000000000000000005 /* Network.framework */; };
 		B00000000000000000000060 /* MonitorMacWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = P00000000000000000000002 /* MonitorMacWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		B00000000000000000000070 /* MonitorMacFanHelper in Embed Helpers */ = {isa = PBXBuildFile; fileRef = P00000000000000000000003 /* MonitorMacFanHelper */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		H00000000000000000000001 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000070 /* main.swift */; };
+		H00000000000000000000002 /* IOKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FR0000000000000000000001 /* IOKit.framework */; };
 
 		W00000000000000000000001 /* TelemetrySnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000001 /* TelemetrySnapshot.swift */; };
 		W00000000000000000000002 /* CPUMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000002 /* CPUMonitor.swift */; };
@@ -63,6 +68,13 @@
 			remoteGlobalIDString = T00000000000000000000002;
 			remoteInfo = MonitorMacWidget;
 		};
+		CP0000000000000000000002 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A00000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = T00000000000000000000003;
+			remoteInfo = MonitorMacFanHelper;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -77,11 +89,23 @@
 			name = "Embed App Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		CF0000000000000000000002 /* Embed Helpers */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = Contents/Helpers;
+			dstSubfolderSpec = 1;
+			files = (
+				B00000000000000000000070 /* MonitorMacFanHelper in Embed Helpers */,
+			);
+			name = "Embed Helpers";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		P00000000000000000000001 /* MonitorMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MonitorMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		P00000000000000000000002 /* MonitorMacWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = MonitorMacWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		P00000000000000000000003 /* MonitorMacFanHelper */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = MonitorMacFanHelper; sourceTree = BUILT_PRODUCTS_DIR; };
 
 		FR0000000000000000000001 /* IOKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = IOKit.framework; path = System/Library/Frameworks/IOKit.framework; sourceTree = SDKROOT; };
 		FR0000000000000000000002 /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
@@ -105,6 +129,8 @@
 		F00000000000000000000023 /* ProcessMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessMonitor.swift; sourceTree = "<group>"; };
 		F00000000000000000000024 /* SystemMonitorStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemMonitorStore.swift; sourceTree = "<group>"; };
 		F00000000000000000000025 /* PowerClockMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PowerClockMonitor.swift; sourceTree = "<group>"; };
+		F00000000000000000000026 /* FanControlManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FanControlManager.swift; sourceTree = "<group>"; };
+		F00000000000000000000070 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		F00000000000000000000060 /* RemoteTelemetryServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteTelemetryServer.swift; sourceTree = "<group>"; };
 		F00000000000000000000061 /* RemoteMacBrowser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteMacBrowser.swift; sourceTree = "<group>"; };
 		F00000000000000000000062 /* UpdateManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateManager.swift; sourceTree = "<group>"; };
@@ -121,6 +147,7 @@
 		F00000000000000000000039 /* MenuBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarView.swift; sourceTree = "<group>"; };
 		F0000000000000000000003A /* FloatingWidgetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloatingWidgetView.swift; sourceTree = "<group>"; };
 		F0000000000000000000003B /* RemoteSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteSettingsView.swift; sourceTree = "<group>"; };
+		F0000000000000000000003C /* FanControlCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FanControlCardView.swift; sourceTree = "<group>"; };
 
 		F00000000000000000000040 /* TaskManagerChart.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskManagerChart.swift; sourceTree = "<group>"; };
 		F00000000000000000000041 /* SparklineView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SparklineView.swift; sourceTree = "<group>"; };
@@ -155,6 +182,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		FW0000000000000000000003 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				H00000000000000000000002 /* IOKit.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -164,6 +199,7 @@
 				G00000000000000000000002 /* Shared */,
 				G00000000000000000000003 /* MonitorMac */,
 				G00000000000000000000007 /* MonitorMacWidget */,
+				G00000000000000000000012 /* MonitorMacFanHelper */,
 				G00000000000000000000008 /* Frameworks */,
 				G00000000000000000000009 /* Products */,
 			);
@@ -204,6 +240,7 @@
 				F00000000000000000000023 /* ProcessMonitor.swift */,
 				F00000000000000000000024 /* SystemMonitorStore.swift */,
 				F00000000000000000000025 /* PowerClockMonitor.swift */,
+				F00000000000000000000026 /* FanControlManager.swift */,
 			);
 			path = Telemetry;
 			sourceTree = "<group>";
@@ -241,6 +278,7 @@
 				F00000000000000000000039 /* MenuBarView.swift */,
 				F0000000000000000000003A /* FloatingWidgetView.swift */,
 				F0000000000000000000003B /* RemoteSettingsView.swift */,
+				F0000000000000000000003C /* FanControlCardView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -266,6 +304,14 @@
 			path = MonitorMacWidget;
 			sourceTree = "<group>";
 		};
+		G00000000000000000000012 /* MonitorMacFanHelper */ = {
+			isa = PBXGroup;
+			children = (
+				F00000000000000000000070 /* main.swift */,
+			);
+			path = MonitorMacFanHelper;
+			sourceTree = "<group>";
+		};
 		G00000000000000000000008 /* Frameworks */ = {
 			isa = PBXGroup;
 			children = (
@@ -283,6 +329,7 @@
 			children = (
 				P00000000000000000000001 /* MonitorMac.app */,
 				P00000000000000000000002 /* MonitorMacWidget.appex */,
+				P00000000000000000000003 /* MonitorMacFanHelper */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -298,10 +345,12 @@
 				FW0000000000000000000001 /* Frameworks */,
 				RB0000000000000000000001 /* Resources */,
 				CF0000000000000000000001 /* Embed App Extensions */,
+				CF0000000000000000000002 /* Embed Helpers */,
 			);
 			buildRules = ();
 			dependencies = (
 				TD0000000000000000000001 /* PBXTargetDependency */,
+				TD0000000000000000000002 /* PBXTargetDependency */,
 			);
 			name = MonitorMac;
 			productName = MonitorMac;
@@ -322,6 +371,20 @@
 			productName = MonitorMacWidget;
 			productReference = P00000000000000000000002 /* MonitorMacWidget.appex */;
 			productType = "com.apple.product-type.app-extension";
+		};
+		T00000000000000000000003 /* MonitorMacFanHelper */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CL0000000000000000000004 /* Build configuration list for PBXNativeTarget "MonitorMacFanHelper" */;
+			buildPhases = (
+				SB0000000000000000000003 /* Sources */,
+				FW0000000000000000000003 /* Frameworks */,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = MonitorMacFanHelper;
+			productName = MonitorMacFanHelper;
+			productReference = P00000000000000000000003 /* MonitorMacFanHelper */;
+			productType = "com.apple.product-type.tool";
 		};
 /* End PBXNativeTarget section */
 
@@ -349,6 +412,7 @@
 			targets = (
 				T00000000000000000000001 /* MonitorMac */,
 				T00000000000000000000002 /* MonitorMacWidget */,
+				T00000000000000000000003 /* MonitorMacFanHelper */,
 			);
 		};
 /* End PBXProject section */
@@ -387,6 +451,7 @@
 				B00000000000000000000023 /* ProcessMonitor.swift in Sources */,
 				B00000000000000000000024 /* SystemMonitorStore.swift in Sources */,
 				B00000000000000000000025 /* PowerClockMonitor.swift in Sources */,
+				B00000000000000000000026 /* FanControlManager.swift in Sources */,
 				B00000000000000000000061 /* RemoteTelemetryServer.swift in Sources */,
 				B00000000000000000000062 /* RemoteMacBrowser.swift in Sources */,
 				B00000000000000000000063 /* UpdateManager.swift in Sources */,
@@ -402,6 +467,7 @@
 				B00000000000000000000039 /* MenuBarView.swift in Sources */,
 				B0000000000000000000003A /* FloatingWidgetView.swift in Sources */,
 				B0000000000000000000003B /* RemoteSettingsView.swift in Sources */,
+				B0000000000000000000003C /* FanControlCardView.swift in Sources */,
 				B00000000000000000000040 /* TaskManagerChart.swift in Sources */,
 				B00000000000000000000041 /* SparklineView.swift in Sources */,
 				B00000000000000000000042 /* MetricStatItem.swift in Sources */,
@@ -421,6 +487,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		SB0000000000000000000003 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				H00000000000000000000001 /* main.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -428,6 +502,11 @@
 			isa = PBXTargetDependency;
 			target = T00000000000000000000002 /* MonitorMacWidget */;
 			targetProxy = CP0000000000000000000001 /* PBXContainerItemProxy */;
+		};
+		TD0000000000000000000002 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = T00000000000000000000003 /* MonitorMacFanHelper */;
+			targetProxy = CP0000000000000000000002 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -439,10 +518,10 @@
 				CLANG_ENABLE_MODULES = YES;
 				CLANG_ENABLE_OBJC_ARC = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.2.0;
+				MARKETING_VERSION = 1.3.0;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = macosx;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
@@ -457,10 +536,10 @@
 				CLANG_ENABLE_MODULES = YES;
 				CLANG_ENABLE_OBJC_ARC = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.2.0;
+				MARKETING_VERSION = 1.3.0;
 				SDKROOT = macosx;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
@@ -546,6 +625,26 @@
 			};
 			name = Release;
 		};
+		BC0000000000000000000007 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				PRODUCT_NAME = MonitorMacFanHelper;
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		BC0000000000000000000008 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				PRODUCT_NAME = MonitorMacFanHelper;
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -572,6 +671,15 @@
 			buildConfigurations = (
 				BC0000000000000000000005 /* Debug */,
 				BC0000000000000000000006 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		CL0000000000000000000004 /* Build configuration list for PBXNativeTarget "MonitorMacFanHelper" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BC0000000000000000000007 /* Debug */,
+				BC0000000000000000000008 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

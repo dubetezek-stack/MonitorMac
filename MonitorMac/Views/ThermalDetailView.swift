@@ -7,6 +7,7 @@ struct ThermalDetailView: View {
         let snap = store.snapshot
         let thermal = store.thermalDetail
 
+        ScrollView(.vertical, showsIndicators: false) {
         VStack(alignment: .leading, spacing: 14) {
             // Header
             HStack(alignment: .center, spacing: 12) {
@@ -231,6 +232,14 @@ struct ThermalDetailView: View {
                         .stroke(AppTheme.borderHairline, lineWidth: 1)
                 )
 
+                // Control card (opt-in Macs Fan Control style)
+                FanControlCardView(
+                    fans: snap.fans,
+                    isRemote: store.isRemote,
+                    remoteModeLabel: snap.fanControlMode,
+                    remoteTargetRPM: snap.fanTargetRPM
+                )
+
                 Spacer(minLength: 0)
             } else {
                 Spacer()
@@ -240,6 +249,7 @@ struct ThermalDetailView: View {
             }
         }
         .padding(20)
+        }
     }
 
     private func powerClockTile(title: String, value: String, subtitle: String, icon: String, accent: Color) -> some View {
