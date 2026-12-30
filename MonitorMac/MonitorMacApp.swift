@@ -119,6 +119,9 @@ struct MonitorMacApp: App {
         if CommandLine.arguments.contains("--dump-telemetry") {
             SystemMonitorStore.dumpTelemetryAndExit()
         }
+        if CommandLine.arguments.contains("--test-remote") {
+            RemoteTelemetryServer.runSelfTestAndExit()
+        }
     }
 
     var body: some Scene {

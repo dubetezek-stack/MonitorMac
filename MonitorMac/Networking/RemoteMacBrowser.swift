@@ -72,11 +72,15 @@ final class RemoteMacBrowser: ObservableObject {
             var chip = "Apple Silicon"
             var pinRequired = false
             var hostName = name
+            var txtIP: String?
+            var txtPort: Int?
 
             if case let .bonjour(txt) = result.metadata {
                 if let c = txt.dictionary["chip"] { chip = c }
                 if let h = txt.dictionary["host"] { hostName = h }
                 if let p = txt.dictionary["pin"] { pinRequired = (p == "1") }
+                if let ip = txt.dictionary["ip"], Self.isValidIPv4(ip) { txtIP = ip }
+                if let portStr = txt.dictionary["port"], let parsed = Int(portStr), parsed > 0 { txtPort = parsed }
             }
 
             // Skip this Mac's own advertised service when server is running on same host
@@ -87,7 +91,22 @@ final class RemoteMacBrowser: ObservableObject {
                     self.discoveredMacs = Array(self.resolvedByEndpoint.values).sorted { $0.displayName < $1.displayName }
                     return
                 }
-                self.resolveEndpoint(result.endpoint, key: key, displayName: hostName, chip: chip, pinRequired: pinRequired)
+                if let ipv4 = txtIP {
+                    let portInt = txtPort ?? Int(RemoteTelemetryServer.defaultPort)
+                    let target = RemoteHostTarget(
+                        id: "\(ipv4):\(portInt)",
+                        displayName: hostName,
+                        host: ipv4,
+                        port: portInt,
+                        chipName: chip,
+                        pinRequired: pinRequired,
+                        pin: nil
+                    )
+                    self.resolvedByEndpoint[key] = target
+                    self.discoveredMacs = Array(self.resolvedByEndpoint.values).sorted { $0.displayName < $1.displayName }
+                } else {
+                    self.resolveEndpoint(result.endpoint, key: key, displayName: hostName, chip: chip, pinRequired: pinRequired)
+                }
             }
         }
 
@@ -98,6 +117,13 @@ final class RemoteMacBrowser: ObservableObject {
         }
     }
 
+    nonisolated private static func isValidIPv4(_ ip: String) -> Bool {
+        let trimmed = ip.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != "127.0.0.1", !trimmed.contains(":") else { return false }
+        var addr = in_addr()
+        return trimmed.withCString { inet_pton(AF_INET, $0, &addr) } == 1
+    }
+
     private func resolveEndpoint(
         _ endpoint: NWEndpoint,
         key: String,
@@ -105,7 +131,11 @@ final class RemoteMacBrowser: ObservableObject {
         chip: String,
         pinRequired: Bool
     ) {
-        let conn = NWConnection(to: endpoint, using: .tcp)
+        let params = NWParameters.tcp
+        if let ipOpts = params.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options {
+            ipOpts.version = .v4
+        }
+        let conn = NWConnection(to: endpoint, using: params)
         conn.stateUpdateHandler = { [weak self] state in
             switch state {
             case .ready:
@@ -114,6 +144,11 @@ final class RemoteMacBrowser: ObservableObject {
                     var hostStr = "\(host)"
                     if let pct = hostStr.firstIndex(of: "%") {
                         hostStr = String(hostStr[..<pct])
+                    }
+                    // Reject unroutable IPv6 link-local addresses
+                    if hostStr.lowercased().hasPrefix("fe80:") {
+                        conn.cancel()
+                        return
                     }
                     let portInt = Int(port.rawValue)
                     let target = RemoteHostTarget(

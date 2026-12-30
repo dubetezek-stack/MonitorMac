@@ -1,5 +1,10 @@
 import Foundation
 
+struct MemoryPressurePoint: Codable, Sendable, Equatable {
+    let percent: Double
+    let level: Int // 1 = normal (green), 2 = warn (yellow), 4 = critical (red)
+}
+
 struct CoreMetric: Codable, Identifiable, Sendable, Equatable {
     var id: String { "\(tierIndex)-\(localIndex)" }
     let rawIndex: Int
@@ -105,6 +110,7 @@ struct TelemetrySnapshot: Codable, Sendable, Equatable {
     let swapUsedBytes: UInt64
     let swapTotalBytes: UInt64
     let memoryPressureLevel: Int // 1 = normal, 2 = warn, 4 = critical
+    var memoryPressurePercent: Double? = nil
 
     // Thermal & Fans
     let cpuTempC: Double?
@@ -216,6 +222,7 @@ struct RemoteHistoryBundle: Codable, Sendable, Equatable {
     let gpuTiler: [Double]
     let gpuMemory: [Double]
     let memory: [Double]
+    var memoryPressure: [MemoryPressurePoint]? = nil
     let cpuTemp: [Double]
     let gpuTemp: [Double]
     let cpuPower: [Double]

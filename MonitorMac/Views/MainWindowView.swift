@@ -344,7 +344,7 @@ struct MainWindowView: View {
                         .hoverHelp(
                             id: "lan-mac-\(mac.id)",
                             title: mac.displayName,
-                            detail: "Clique para abrir uma janela de monitoramento ao vivo deste Mac na rede local (\(mac.host):\(mac.port)).",
+                            detail: "Clique para abrir uma janela de monitoramento ao vivo deste Mac na rede local (\(mac.host):\(String(mac.port))).",
                             accent: AppTheme.netTeal
                         )
                     }
@@ -613,7 +613,7 @@ struct MainWindowView: View {
             Image(systemName: "desktopcomputer")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(AppTheme.netTeal)
-            Text("Remoto: \(target.displayName) (\(target.host):\(target.port))")
+            Text("Remoto: \(target.displayName) (\(target.host):\(String(target.port)))")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(AppTheme.textPrimary)
             Text(statusText)

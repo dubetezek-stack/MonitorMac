@@ -33,6 +33,10 @@ final class SystemMonitorStore: ObservableObject {
     @Published private(set) var gpuTilerHistory: [Double] = Array(repeating: 0, count: historyLength)
     @Published private(set) var gpuMemoryHistory: [Double] = Array(repeating: 0, count: historyLength)
     @Published private(set) var memoryHistory: [Double] = Array(repeating: 0, count: historyLength)
+    @Published private(set) var memoryPressureHistory: [MemoryPressurePoint] = Array(
+        repeating: MemoryPressurePoint(percent: 0, level: 1),
+        count: historyLength
+    )
     @Published private(set) var cpuTempHistory: [Double] = Array(repeating: 0, count: historyLength)
     @Published private(set) var gpuTempHistory: [Double] = Array(repeating: 0, count: historyLength)
     @Published private(set) var cpuPowerHistory: [Double] = Array(repeating: 0, count: historyLength)
@@ -267,6 +271,9 @@ final class SystemMonitorStore: ObservableObject {
         self.gpuTilerHistory = h.gpuTiler
         self.gpuMemoryHistory = h.gpuMemory
         self.memoryHistory = h.memory
+        if let mp = h.memoryPressure {
+            self.memoryPressureHistory = mp
+        }
         self.cpuTempHistory = h.cpuTemp
         self.gpuTempHistory = h.gpuTemp
         self.cpuPowerHistory = h.cpuPower
@@ -345,6 +352,7 @@ final class SystemMonitorStore: ObservableObject {
             swapUsedBytes: mem.swapUsedBytes,
             swapTotalBytes: mem.swapTotalBytes,
             memoryPressureLevel: mem.pressureLevel,
+            memoryPressurePercent: mem.pressurePercent,
             cpuTempC: thermal.cpuTempC,
             cpuPeakTempC: thermal.cpuPeakTempC,
             gpuTempC: thermal.gpuTempC,
@@ -395,6 +403,10 @@ final class SystemMonitorStore: ObservableObject {
             let gpuMemGB = Double(snap.gpuMemoryUsedBytes) / 1_073_741_824.0
             self.appendHistory(&self.gpuMemoryHistory, value: gpuMemGB)
             self.appendHistory(&self.memoryHistory, value: snap.memoryUsedPercent)
+            self.memoryPressureHistory.append(MemoryPressurePoint(percent: mem.pressurePercent, level: mem.pressureLevel))
+            if self.memoryPressureHistory.count > Self.historyLength {
+                self.memoryPressureHistory.removeFirst(self.memoryPressureHistory.count - Self.historyLength)
+            }
 
             if let cTemp = snap.cpuTempC {
                 self.appendHistory(&self.cpuTempHistory, value: cTemp)
@@ -460,6 +472,7 @@ final class SystemMonitorStore: ObservableObject {
                     gpuTiler: self.gpuTilerHistory,
                     gpuMemory: self.gpuMemoryHistory,
                     memory: self.memoryHistory,
+                    memoryPressure: self.memoryPressureHistory,
                     cpuTemp: self.cpuTempHistory,
                     gpuTemp: self.gpuTempHistory,
                     cpuPower: self.cpuPowerHistory,
@@ -585,6 +598,7 @@ final class SystemMonitorStore: ObservableObject {
             swapUsedBytes: m.swapUsedBytes,
             swapTotalBytes: m.swapTotalBytes,
             memoryPressureLevel: m.pressureLevel,
+            memoryPressurePercent: m.pressurePercent,
             cpuTempC: t.cpuTempC,
             cpuPeakTempC: t.cpuPeakTempC,
             gpuTempC: t.gpuTempC,

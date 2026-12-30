@@ -39,7 +39,7 @@ struct FanControlCardView: View {
                     .hoverHelp(
                         id: "fanctrl-master-toggle",
                         title: "Controle Inteligente de Ventoinhas",
-                        detail: "Opcional (desativado por padrão). Quando ativado e autorizado, controla as ventoinhas por Temperatura, Potência (W), Híbrido ou Manual — com proteção térmica automática.",
+                        detail: "Opcional (desativado por padrão). Permite controlar todas juntas ou cada ventoinha separada (manual %, Temp. Target ou Power Target).",
                         accent: AppTheme.gpuRenderer
                     )
                 }
@@ -133,6 +133,199 @@ struct FanControlCardView: View {
 
     private var controlsBody: some View {
         VStack(alignment: .leading, spacing: 11) {
+            // Sync vs Independent per-fan toggle (when >1 fan exists)
+            if fans.count > 1 {
+                HStack(spacing: 8) {
+                    HStack(spacing: 3) {
+                        syncTabButton(title: "Sincronizadas", active: !fanControl.independentControl) {
+                            fanControl.independentControl = false
+                        }
+                        syncTabButton(title: "Por Ventoinha (\(fans.count))", active: fanControl.independentControl) {
+                            fanControl.independentControl = true
+                        }
+                    }
+                    .padding(3)
+                    .background(AppTheme.bgChart)
+                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .stroke(AppTheme.borderHairline, lineWidth: 0.8)
+                    )
+
+                    if fanControl.independentControl {
+                        Button("Auto CPU / GPU") {
+                            fanControl.applySplitCPUGPU(fans: fans)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .hoverHelp(
+                            id: "fanctrl-split-btn",
+                            title: "Atribuir CPU e GPU Automaticamente",
+                            detail: "Configura a Ventoinha 1 para seguir a temperatura da CPU e a Ventoinha 2 para seguir a temperatura da GPU.",
+                            accent: AppTheme.gpuRenderer
+                        )
+                    }
+                    Spacer()
+                }
+            }
+
+            if fanControl.independentControl && fans.count > 1 {
+                independentFansSection
+            } else {
+                synchronizedSection
+            }
+
+            // Safety footer row
+            HStack(spacing: 12) {
+                HStack(spacing: 5) {
+                    Image(systemName: "shield.checkmark.fill")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(AppTheme.gpuDevice)
+                    Text("Watchdog 15s ativo · Segurança térmica: ≥ \(Int(fanControl.safetyOverrideTempC))°C força 100%")
+                        .font(.system(size: 10.5).monospacedDigit())
+                        .foregroundStyle(AppTheme.textMuted)
+                }
+                Spacer()
+                Button("Restaurar Automático") {
+                    fanControl.restoreAutoNow()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+                Button("Remover Helper") {
+                    fanControl.uninstallHelper()
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 10.5))
+                .foregroundStyle(AppTheme.textMuted)
+            }
+            .padding(.top, 2)
+        }
+    }
+
+    private var independentFansSection: some View {
+        HStack(alignment: .top, spacing: 12) {
+            ForEach(fans) { fan in
+                let binding = Binding<PerFanConfig>(
+                    get: { fanControl.config(for: fan.id, fanCount: fans.count) },
+                    set: { fanControl.updateConfig($0) }
+                )
+                perFanEditor(fan: fan, config: binding)
+            }
+        }
+    }
+
+    private func perFanEditor(fan: FanMetric, config: Binding<PerFanConfig>) -> some View {
+        let cfg = config.wrappedValue
+        let reason = fanControl.perFanReasons[fan.id] ?? "—"
+
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                HStack(spacing: 5) {
+                    Image(systemName: "fanblades")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(AppTheme.gpuRenderer)
+                    Text(fan.name)
+                        .font(.system(size: 12.5, weight: .bold))
+                        .foregroundStyle(AppTheme.textPrimary)
+                }
+                Spacer()
+                Text(Formatters.formatRPM(fan.rpm))
+                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(AppTheme.gpuRenderer)
+            }
+
+            Text(reason)
+                .font(.system(size: 10).monospacedDigit())
+                .foregroundStyle(AppTheme.textMuted)
+                .lineLimit(1)
+
+            Picker("", selection: config.mode) {
+                ForEach(FanControlMode.allCases) { m in
+                    Text(m.title).tag(m)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+
+            switch cfg.mode {
+            case .auto:
+                Text("Controlada automaticamente pelo macOS.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(AppTheme.textMuted)
+                    .padding(.vertical, 6)
+
+            case .tempTarget:
+                HStack {
+                    Text("Sensor:")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(AppTheme.textSecondary)
+                    Spacer()
+                    Picker("", selection: config.tempSensor) {
+                        ForEach(TempSensorSource.allCases) { s in
+                            Text(s.title).tag(s)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 132)
+                }
+                sliderRow(label: "Início", valueText: "\(Int(cfg.tempStartC.rounded())) °C", value: config.tempStartC, range: 35...80, step: 1, accent: AppTheme.cpuSuper)
+                sliderRow(label: "Máx. 100%", valueText: "\(Int(cfg.tempMaxC.rounded())) °C", value: config.tempMaxC, range: 55...95, step: 1, accent: AppTheme.thermalOrange)
+
+            case .powerTarget:
+                HStack {
+                    Text("Sensor:")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(AppTheme.textSecondary)
+                    Spacer()
+                    Picker("", selection: config.powerSensor) {
+                        ForEach(PowerSensorSource.allCases) { s in
+                            Text(s.title).tag(s)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 140)
+                }
+                sliderRow(label: "Início", valueText: "\(Int(cfg.powerStartW.rounded())) W", value: config.powerStartW, range: 5...60, step: 1, accent: AppTheme.powerGold)
+                sliderRow(label: "Máx. 100%", valueText: "\(Int(cfg.powerMaxW.rounded())) W", value: config.powerMaxW, range: 20...120, step: 1, accent: AppTheme.thermalOrange)
+
+            case .smartHybrid:
+                HStack {
+                    Picker("", selection: config.tempSensor) {
+                        ForEach(TempSensorSource.allCases) { s in Text(s.title).tag(s) }
+                    }
+                    .labelsHidden()
+                    Picker("", selection: config.powerSensor) {
+                        ForEach(PowerSensorSource.allCases) { s in Text(s.title).tag(s) }
+                    }
+                    .labelsHidden()
+                }
+                sliderRow(label: "Temp. Início / Máx.", valueText: "\(Int(cfg.tempStartC))→\(Int(cfg.tempMaxC))°C", value: config.tempStartC, range: 35...80, step: 1, accent: AppTheme.thermalOrange)
+                sliderRow(label: "Power Início / Máx.", valueText: "\(Int(cfg.powerStartW))→\(Int(cfg.powerMaxW))W", value: config.powerStartW, range: 5...60, step: 1, accent: AppTheme.powerGold)
+
+            case .manual:
+                let targetRPM = fan.minRPM + (cfg.manualPercent / 100.0) * (fan.maxRPM - fan.minRPM)
+                sliderRow(
+                    label: "Velocidade fixa",
+                    valueText: "\(Int(cfg.manualPercent.rounded()))% (~\(Formatters.formatRPM(targetRPM)))",
+                    value: config.manualPercent,
+                    range: 0...100,
+                    step: 1,
+                    accent: AppTheme.gpuRenderer
+                )
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(11)
+        .background(AppTheme.bgChart)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(AppTheme.borderHairline, lineWidth: 0.9)
+        )
+    }
+
+    private var synchronizedSection: some View {
+        VStack(alignment: .leading, spacing: 11) {
             // Presets row
             HStack(spacing: 6) {
                 Text("Perfil:")
@@ -208,32 +401,20 @@ struct FanControlCardView: View {
             case .manual:
                 manualControls
             }
-
-            // Safety footer row
-            HStack(spacing: 12) {
-                HStack(spacing: 5) {
-                    Image(systemName: "shield.checkmark.fill")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(AppTheme.gpuDevice)
-                    Text("Watchdog 15s ativo · Segurança térmica: ≥ \(Int(fanControl.safetyOverrideTempC))°C força 100%")
-                        .font(.system(size: 10.5).monospacedDigit())
-                        .foregroundStyle(AppTheme.textMuted)
-                }
-                Spacer()
-                Button("Restaurar Automático") {
-                    fanControl.restoreAutoNow()
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
-                Button("Remover Helper") {
-                    fanControl.uninstallHelper()
-                }
-                .buttonStyle(.plain)
-                .font(.system(size: 10.5))
-                .foregroundStyle(AppTheme.textMuted)
-            }
-            .padding(.top, 2)
         }
+    }
+
+    private func syncTabButton(title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 11.5, weight: active ? .semibold : .medium))
+                .foregroundStyle(active ? AppTheme.textPrimary : AppTheme.textSecondary)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 4.5)
+                .background(active ? Color(hex: 0x2E3442) : Color.clear)
+                .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+        }
+        .buttonStyle(.plain)
     }
 
     private var tempControls: some View {

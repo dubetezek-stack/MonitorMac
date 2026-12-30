@@ -73,7 +73,7 @@ struct RemoteSettingsView: View {
                         }
                     }
 
-                    let endpoint = "http://\(server.localIPAddress):\(server.port)/api/v1/telemetry"
+                    let endpoint = "http://\(server.localIPAddress):\(String(server.port))/api/v1/telemetry"
                     HStack(spacing: 8) {
                         Text(endpoint)
                             .font(.system(size: 11, design: .monospaced))
@@ -161,7 +161,7 @@ struct RemoteSettingsView: View {
                                 Text(mac.displayName)
                                     .font(.system(size: 12.5, weight: .semibold))
                                     .foregroundStyle(AppTheme.textPrimary)
-                                Text("\(mac.chipName) · \(mac.host):\(mac.port)\(mac.pinRequired ? " · PIN" : "")")
+                                Text("\(mac.chipName) · \(mac.host):\(String(mac.port))\(mac.pinRequired ? " · PIN" : "")")
                                     .font(.system(size: 10.5).monospacedDigit())
                                     .foregroundStyle(AppTheme.textSecondary)
                             }

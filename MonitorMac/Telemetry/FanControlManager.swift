@@ -2,7 +2,7 @@ import Foundation
 import AppKit
 import Darwin
 
-enum FanControlMode: String, CaseIterable, Identifiable {
+enum FanControlMode: String, Codable, CaseIterable, Identifiable {
     case auto
     case tempTarget
     case powerTarget
@@ -22,7 +22,7 @@ enum FanControlMode: String, CaseIterable, Identifiable {
     }
 }
 
-enum TempSensorSource: String, CaseIterable, Identifiable {
+enum TempSensorSource: String, Codable, CaseIterable, Identifiable {
     case maxCpuGpu
     case cpu
     case gpu
@@ -42,7 +42,7 @@ enum TempSensorSource: String, CaseIterable, Identifiable {
     }
 }
 
-enum PowerSensorSource: String, CaseIterable, Identifiable {
+enum PowerSensorSource: String, Codable, CaseIterable, Identifiable {
     case system
     case cpu
     case gpu
@@ -78,6 +78,18 @@ enum FanPreset: String, CaseIterable, Identifiable {
     }
 }
 
+struct PerFanConfig: Codable, Equatable, Identifiable {
+    let id: Int
+    var mode: FanControlMode
+    var tempSensor: TempSensorSource
+    var powerSensor: PowerSensorSource
+    var tempStartC: Double
+    var tempMaxC: Double
+    var powerStartW: Double
+    var powerMaxW: Double
+    var manualPercent: Double
+}
+
 @MainActor
 final class FanControlManager: ObservableObject {
     static let shared = FanControlManager()
@@ -89,6 +101,8 @@ final class FanControlManager: ObservableObject {
     private enum Keys {
         static let enabled = "MonitorMac.FanCtrl.Enabled"
         static let mode = "MonitorMac.FanCtrl.Mode"
+        static let independent = "MonitorMac.FanCtrl.Independent"
+        static let perFanConfigs = "MonitorMac.FanCtrl.PerFanConfigs"
         static let tempSensor = "MonitorMac.FanCtrl.TempSensor"
         static let powerSensor = "MonitorMac.FanCtrl.PowerSensor"
         static let tempStart = "MonitorMac.FanCtrl.TempStart"
@@ -103,7 +117,7 @@ final class FanControlManager: ObservableObject {
         didSet {
             UserDefaults.standard.set(isEnabled, forKey: Keys.enabled)
             if !isEnabled {
-                smoothedNorm = nil
+                resetSmoothing()
                 computedTargetRPM = nil
                 safetyOverrideActive = false
                 activeReason = "Controle desativado (macOS gerenciando)"
@@ -114,11 +128,25 @@ final class FanControlManager: ObservableObject {
         }
     }
 
+    @Published var independentControl: Bool {
+        didSet {
+            UserDefaults.standard.set(independentControl, forKey: Keys.independent)
+            resetSmoothing()
+            lastAppliedByFan.removeAll()
+        }
+    }
+
+    @Published var perFanConfigs: [Int: PerFanConfig] {
+        didSet {
+            savePerFanConfigs()
+        }
+    }
+
     @Published var mode: FanControlMode {
         didSet {
             UserDefaults.standard.set(mode.rawValue, forKey: Keys.mode)
-            if mode == .auto {
-                smoothedNorm = nil
+            if mode == .auto && !independentControl {
+                resetSmoothing()
                 computedTargetRPM = nil
                 safetyOverrideActive = false
                 activeReason = "Automático do macOS"
@@ -157,17 +185,21 @@ final class FanControlManager: ObservableObject {
     @Published private(set) var macsFanControlConflict = false
     @Published private(set) var safetyOverrideActive = false
     @Published private(set) var computedTargetRPM: Double?
+    @Published private(set) var perFanTargetRPM: [Int: Double] = [:]
+    @Published private(set) var perFanReasons: [Int: String] = [:]
     @Published private(set) var activeReason = "Controle desativado (macOS gerenciando)"
     @Published private(set) var lastError: String?
 
-    private var smoothedNorm: Double?
-    private var lastAppliedNorm: Double?
+    private var smoothedNormByFan: [Int: Double] = [:]
+    private var lastAppliedByFan: [Int: Double] = [:]
+    private var lastAutoByFan: [Int: Bool] = [:]
     private var lastCommandSentAt: Date = .distantPast
     private let socketQueue = DispatchQueue(label: "com.monitormac.fancontrol.ipc", qos: .userInitiated)
 
     private init() {
         let d = UserDefaults.standard
         self.isEnabled = d.bool(forKey: Keys.enabled)
+        self.independentControl = d.bool(forKey: Keys.independent)
         self.mode = FanControlMode(rawValue: d.string(forKey: Keys.mode) ?? "") ?? .smartHybrid
         self.tempSensor = TempSensorSource(rawValue: d.string(forKey: Keys.tempSensor) ?? "") ?? .maxCpuGpu
         self.powerSensor = PowerSensorSource(rawValue: d.string(forKey: Keys.powerSensor) ?? "") ?? .system
@@ -177,7 +209,81 @@ final class FanControlManager: ObservableObject {
         self.powerMaxW = d.object(forKey: Keys.powerMax) != nil ? d.double(forKey: Keys.powerMax) : 45.0
         self.manualPercent = d.object(forKey: Keys.manualPct) != nil ? d.double(forKey: Keys.manualPct) : 55.0
         self.safetyOverrideTempC = d.object(forKey: Keys.safetyTemp) != nil ? d.double(forKey: Keys.safetyTemp) : 94.0
+
+        if let raw = d.data(forKey: Keys.perFanConfigs),
+           let decoded = try? JSONDecoder().decode([Int: PerFanConfig].self, from: raw) {
+            self.perFanConfigs = decoded
+        } else {
+            self.perFanConfigs = [:]
+        }
         checkMacsFanControlConflict()
+    }
+
+    private func savePerFanConfigs() {
+        if let data = try? JSONEncoder().encode(perFanConfigs) {
+            UserDefaults.standard.set(data, forKey: Keys.perFanConfigs)
+        }
+    }
+
+    private func resetSmoothing() {
+        smoothedNormByFan.removeAll()
+        lastAppliedByFan.removeAll()
+        lastAutoByFan.removeAll()
+    }
+
+    func config(for fanIndex: Int, fanCount: Int) -> PerFanConfig {
+        if let existing = perFanConfigs[fanIndex] {
+            return existing
+        }
+        let defaultSensor: TempSensorSource = {
+            if fanCount <= 1 { return .maxCpuGpu }
+            if fanIndex == 0 { return .cpu }
+            if fanIndex == 1 { return .gpu }
+            return .maxCpuGpu
+        }()
+        let defaultPower: PowerSensorSource = {
+            if fanCount <= 1 { return .system }
+            if fanIndex == 0 { return .cpu }
+            if fanIndex == 1 { return .gpu }
+            return .system
+        }()
+        return PerFanConfig(
+            id: fanIndex,
+            mode: .tempTarget,
+            tempSensor: defaultSensor,
+            powerSensor: defaultPower,
+            tempStartC: 55.0,
+            tempMaxC: 82.0,
+            powerStartW: 18.0,
+            powerMaxW: 45.0,
+            manualPercent: 55.0
+        )
+    }
+
+    func updateConfig(_ cfg: PerFanConfig) {
+        perFanConfigs[cfg.id] = cfg
+        lastAutoByFan[cfg.id] = false
+    }
+
+    func applySplitCPUGPU(fans: [FanMetric]) {
+        independentControl = true
+        for fan in fans {
+            var cfg = config(for: fan.id, fanCount: fans.count)
+            cfg.mode = .tempTarget
+            if fans.count == 1 {
+                cfg.tempSensor = .maxCpuGpu
+            } else if fan.id == 0 {
+                cfg.tempSensor = .cpu
+            } else if fan.id == 1 {
+                cfg.tempSensor = .gpu
+            } else {
+                cfg.tempSensor = .maxCpuGpu
+            }
+            cfg.tempStartC = 55
+            cfg.tempMaxC = 82
+            perFanConfigs[fan.id] = cfg
+        }
+        resetSmoothing()
     }
 
     func checkMacsFanControlConflict() {
@@ -201,6 +307,7 @@ final class FanControlManager: ObservableObject {
     }
 
     func applyPreset(_ preset: FanPreset) {
+        independentControl = false
         switch preset {
         case .auto:
             mode = .auto
@@ -233,8 +340,11 @@ final class FanControlManager: ObservableObject {
 
     func restoreAutoNow() {
         mode = .auto
-        smoothedNorm = nil
+        independentControl = false
+        resetSmoothing()
         computedTargetRPM = nil
+        perFanTargetRPM.removeAll()
+        perFanReasons.removeAll()
         safetyOverrideActive = false
         activeReason = "Automático do macOS"
         sendCommandAsync("AUTO")
@@ -248,119 +358,104 @@ final class FanControlManager: ObservableObject {
     // MARK: - Control Loop (called every 1s from SystemMonitorStore)
     func evaluate(snapshot: TelemetrySnapshot) {
         checkMacsFanControlConflict()
-        guard isEnabled, mode != .auto, helperConnected, !snapshot.fans.isEmpty else {
+        guard isEnabled, helperConnected, !snapshot.fans.isEmpty else {
             if !isEnabled {
                 activeReason = "Controle desativado (macOS gerenciando)"
-            } else if mode == .auto {
-                activeReason = "Automático do macOS"
             } else if !helperConnected && isEnabled {
                 activeReason = "Aguardando autorização do helper"
             }
             return
         }
 
-        // Read chosen temperature
-        let selectedTemp: Double? = {
-            switch tempSensor {
-            case .maxCpuGpu:
-                let vals = [snapshot.cpuTempC, snapshot.gpuTempC].compactMap { $0 }
-                return vals.max()
-            case .cpu: return snapshot.cpuTempC
-            case .gpu: return snapshot.gpuTempC
-            case .soc: return snapshot.socTempC
-            case .ssd: return snapshot.ssdTempC
-            }
-        }()
-
-        // Read chosen power
-        let selectedPower: Double? = {
-            switch powerSensor {
-            case .system: return snapshot.systemPowerW
-            case .cpu: return snapshot.cpuPowerW
-            case .gpu: return snapshot.gpuPowerW
-            }
-        }()
-
-        // Compute raw target normalized speed 0.0 ... 1.0
-        var targetNorm: Double = 0
-        var reasonText = ""
+        if !independentControl && mode == .auto {
+            activeReason = "Automático do macOS"
+            return
+        }
 
         let hotPeak = [snapshot.cpuTempC, snapshot.gpuTempC].compactMap { $0 }.max() ?? 0
-        if hotPeak >= safetyOverrideTempC {
-            safetyOverrideActive = true
-            targetNorm = 1.0
-            reasonText = "Segurança Térmica (\(Int(hotPeak.rounded()))°C ≥ \(Int(safetyOverrideTempC))°C) → 100%"
-        } else {
-            safetyOverrideActive = false
-            switch mode {
-            case .auto:
-                return
-            case .tempTarget:
-                let t = selectedTemp ?? 55.0
-                let span = max(tempMaxC - tempStartC, 5.0)
-                targetNorm = min(max((t - tempStartC) / span, 0), 1)
-                reasonText = "\(tempSensor.title) \(Int(t.rounded()))°C"
-            case .powerTarget:
-                let p = selectedPower ?? 15.0
-                let span = max(powerMaxW - powerStartW, 5.0)
-                targetNorm = min(max((p - powerStartW) / span, 0), 1)
-                reasonText = "\(powerSensor.title.replacingOccurrences(of: " (W)", with: "")) \(Formatters.formatWatts(p))"
-            case .smartHybrid:
-                let t = selectedTemp ?? 55.0
-                let p = selectedPower ?? 15.0
-                let tNorm = min(max((t - tempStartC) / max(tempMaxC - tempStartC, 5.0), 0), 1)
-                let pNorm = min(max((p - powerStartW) / max(powerMaxW - powerStartW, 5.0), 0), 1)
-                if tNorm >= pNorm {
-                    targetNorm = tNorm
-                    reasonText = "Temp. \(Int(t.rounded()))°C (dominante)"
-                } else {
-                    targetNorm = pNorm
-                    reasonText = "Power \(Formatters.formatWatts(p)) (dominante)"
+        let triggerSafety = hotPeak >= safetyOverrideTempC
+        safetyOverrideActive = triggerSafety
+
+        let now = Date()
+        let forceKeepAlive = now.timeIntervalSince(lastCommandSentAt) >= 5.0
+        var commandsToSend: [String] = []
+        var summaryParts: [String] = []
+
+        for fan in snapshot.fans {
+            let cfg: PerFanConfig
+            if independentControl && snapshot.fans.count > 1 {
+                cfg = config(for: fan.id, fanCount: snapshot.fans.count)
+            } else {
+                cfg = PerFanConfig(
+                    id: fan.id,
+                    mode: mode,
+                    tempSensor: tempSensor,
+                    powerSensor: powerSensor,
+                    tempStartC: tempStartC,
+                    tempMaxC: tempMaxC,
+                    powerStartW: powerStartW,
+                    powerMaxW: powerMaxW,
+                    manualPercent: manualPercent
+                )
+            }
+
+            if !triggerSafety && cfg.mode == .auto {
+                perFanTargetRPM.removeValue(forKey: fan.id)
+                perFanReasons[fan.id] = "Automático (macOS)"
+                summaryParts.append("F\(fan.id + 1): Auto")
+                if lastAutoByFan[fan.id] != true {
+                    lastAutoByFan[fan.id] = true
+                    lastAppliedByFan.removeValue(forKey: fan.id)
+                    smoothedNormByFan.removeValue(forKey: fan.id)
+                    commandsToSend.append("AUTO_FAN \(fan.id)")
                 }
-            case .manual:
-                targetNorm = min(max(manualPercent / 100.0, 0), 1)
-                reasonText = "Manual fixo \(Int(manualPercent.rounded()))%"
+                continue
+            }
+
+            lastAutoByFan[fan.id] = false
+
+            let (rawNorm, reasonLabel) = computeTarget(snapshot: snapshot, config: cfg, safetyHit: triggerSafety, hotPeak: hotPeak)
+            let effectiveNorm: Double
+            if cfg.mode == .manual || triggerSafety {
+                effectiveNorm = rawNorm
+                smoothedNormByFan[fan.id] = rawNorm
+            } else if let prev = smoothedNormByFan[fan.id] {
+                effectiveNorm = prev * 0.75 + rawNorm * 0.25
+                smoothedNormByFan[fan.id] = effectiveNorm
+            } else {
+                effectiveNorm = rawNorm
+                smoothedNormByFan[fan.id] = rawNorm
+            }
+
+            let rpm = fan.minRPM + effectiveNorm * (fan.maxRPM - fan.minRPM)
+            perFanTargetRPM[fan.id] = rpm
+            perFanReasons[fan.id] = "\(reasonLabel) → \(Formatters.formatRPM(rpm))"
+            summaryParts.append("F\(fan.id + 1): \(Int(rpm.rounded())) RPM")
+
+            let delta = abs(effectiveNorm - (lastAppliedByFan[fan.id] ?? -1))
+            if delta >= 0.02 || forceKeepAlive {
+                lastAppliedByFan[fan.id] = effectiveNorm
+                commandsToSend.append("SET \(fan.id) \(Int(rpm.rounded()))")
             }
         }
 
-        // Smooth transitions with EMA (alpha 0.25), skip smoothing on manual or safety override
-        let effectiveNorm: Double
-        if mode == .manual || safetyOverrideActive {
-            effectiveNorm = targetNorm
-            smoothedNorm = targetNorm
-        } else if let prev = smoothedNorm {
-            effectiveNorm = prev * 0.75 + targetNorm * 0.25
-            smoothedNorm = effectiveNorm
-        } else {
-            effectiveNorm = targetNorm
-            smoothedNorm = targetNorm
+        computedTargetRPM = perFanTargetRPM[0] ?? perFanTargetRPM.values.first
+        if independentControl && snapshot.fans.count > 1 {
+            activeReason = triggerSafety
+                ? "Segurança Térmica (\(Int(hotPeak.rounded()))°C) → 100%"
+                : summaryParts.joined(separator: " · ")
+        } else if let firstReason = perFanReasons[snapshot.fans[0].id] {
+            activeReason = firstReason
         }
 
-        let primaryFan = snapshot.fans[0]
-        let previewRPM = primaryFan.minRPM + effectiveNorm * (primaryFan.maxRPM - primaryFan.minRPM)
-        computedTargetRPM = previewRPM
-        activeReason = "\(reasonText) → \(Formatters.formatRPM(previewRPM))"
-
-        // Send commands when delta >= 2% OR every 5s as keep-alive for the 15s watchdog
-        let now = Date()
-        let delta = abs(effectiveNorm - (lastAppliedNorm ?? -1))
-        guard delta >= 0.02 || now.timeIntervalSince(lastCommandSentAt) >= 5.0 else { return }
-
-        lastAppliedNorm = effectiveNorm
+        guard !commandsToSend.isEmpty else { return }
         lastCommandSentAt = now
-
-        let commands = snapshot.fans.map { fan -> String in
-            let rpm = fan.minRPM + effectiveNorm * (fan.maxRPM - fan.minRPM)
-            return "SET \(fan.id) \(Int(rpm.rounded()))"
-        }
 
         socketQueue.async { [weak self] in
             var anyErr: String?
-            for cmd in commands {
+            for cmd in commandsToSend {
                 if let resp = Self.sendCommandSync(cmd) {
-                    if resp.hasPrefix("ERR") {
-                        anyErr = resp
-                    }
+                    if resp.hasPrefix("ERR") { anyErr = resp }
                 } else {
                     anyErr = "Helper desconectado"
                 }
@@ -376,6 +471,61 @@ final class FanControlManager: ObservableObject {
                     self.lastError = nil
                 }
             }
+        }
+    }
+
+    private func computeTarget(
+        snapshot: TelemetrySnapshot,
+        config cfg: PerFanConfig,
+        safetyHit: Bool,
+        hotPeak: Double
+    ) -> (Double, String) {
+        if safetyHit {
+            return (1.0, "Segurança (\(Int(hotPeak.rounded()))°C)")
+        }
+
+        let selectedTemp: Double? = {
+            switch cfg.tempSensor {
+            case .maxCpuGpu:
+                return [snapshot.cpuTempC, snapshot.gpuTempC].compactMap { $0 }.max()
+            case .cpu: return snapshot.cpuTempC
+            case .gpu: return snapshot.gpuTempC
+            case .soc: return snapshot.socTempC
+            case .ssd: return snapshot.ssdTempC
+            }
+        }()
+
+        let selectedPower: Double? = {
+            switch cfg.powerSensor {
+            case .system: return snapshot.systemPowerW
+            case .cpu: return snapshot.cpuPowerW
+            case .gpu: return snapshot.gpuPowerW
+            }
+        }()
+
+        switch cfg.mode {
+        case .auto:
+            return (0, "Automático")
+        case .tempTarget:
+            let t = selectedTemp ?? 55.0
+            let norm = min(max((t - cfg.tempStartC) / max(cfg.tempMaxC - cfg.tempStartC, 5.0), 0), 1)
+            return (norm, "\(cfg.tempSensor.title) \(Int(t.rounded()))°C")
+        case .powerTarget:
+            let p = selectedPower ?? 15.0
+            let norm = min(max((p - cfg.powerStartW) / max(cfg.powerMaxW - cfg.powerStartW, 5.0), 0), 1)
+            return (norm, "\(cfg.powerSensor.title.replacingOccurrences(of: " (W)", with: "")) \(Formatters.formatWatts(p))")
+        case .smartHybrid:
+            let t = selectedTemp ?? 55.0
+            let p = selectedPower ?? 15.0
+            let tNorm = min(max((t - cfg.tempStartC) / max(cfg.tempMaxC - cfg.tempStartC, 5.0), 0), 1)
+            let pNorm = min(max((p - cfg.powerStartW) / max(cfg.powerMaxW - cfg.powerStartW, 5.0), 0), 1)
+            if tNorm >= pNorm {
+                return (tNorm, "Temp. \(Int(t.rounded()))°C")
+            } else {
+                return (pNorm, "Power \(Formatters.formatWatts(p))")
+            }
+        case .manual:
+            return (min(max(cfg.manualPercent / 100.0, 0), 1), "Manual \(Int(cfg.manualPercent.rounded()))%")
         }
     }
 

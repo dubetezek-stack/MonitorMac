@@ -12,6 +12,7 @@ struct MemorySample: Sendable {
     let swapUsedBytes: UInt64
     let swapTotalBytes: UInt64
     let pressureLevel: Int // 1 = normal, 2 = warn, 4 = critical
+    let pressurePercent: Double // 0...100 from 100 - kern.memorystatus_level
 }
 
 final class MemoryMonitor {
@@ -74,6 +75,16 @@ final class MemoryMonitor {
             pressure = 1
         }
 
+        // Kernel free memory percentage (0..100, matches `memory_pressure -Q` & Activity Monitor)
+        var freeLevel: Int32 = -1
+        var flSize = MemoryLayout<Int32>.size
+        let pressurePercent: Double
+        if sysctlbyname("kern.memorystatus_level", &freeLevel, &flSize, nil, 0) == 0 && freeLevel >= 0 && freeLevel <= 100 {
+            pressurePercent = min(max(Double(100 - freeLevel), 0), 100)
+        } else {
+            pressurePercent = totalBytes > 0 ? min(max(Double(usedBytes) / Double(totalBytes) * 100.0, 0), 100) : 0
+        }
+
         return MemorySample(
             totalBytes: totalBytes,
             usedBytes: usedBytes,
@@ -84,7 +95,8 @@ final class MemoryMonitor {
             freeBytes: freeBytes,
             swapUsedBytes: swapUsed,
             swapTotalBytes: swapTotal,
-            pressureLevel: Int(pressure)
+            pressureLevel: Int(pressure),
+            pressurePercent: pressurePercent
         )
     }
 }

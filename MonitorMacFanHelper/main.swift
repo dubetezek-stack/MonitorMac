@@ -180,6 +180,25 @@ private final class SMCFanController {
         }
     }
 
+    func setAutoFan(index: Int) -> Bool {
+        guard let fan = fans.first(where: { $0.index == index }) else { return false }
+        var ok = true
+        if let md = fan.modeKey {
+            ok = writeBytes(md, data: [0])
+        }
+        // If all fans are now in auto mode, clear Ftst if present
+        if let ftst = ftstKey {
+            let anyManual = fans.contains { f in
+                guard let md = f.modeKey else { return false }
+                return (readDouble(md) ?? 0) != 0
+            }
+            if !anyManual {
+                _ = writeBytes(ftst, data: [0])
+            }
+        }
+        return ok
+    }
+
     func setAutoAll() -> Bool {
         var ok = true
         for fan in fans {
@@ -232,7 +251,7 @@ private final class SMCFanController {
     }
 
     func printCheck() {
-        print("MonitorMacFanHelper v1.3.1 — SMC check (uid=\(getuid()))")
+        print("MonitorMacFanHelper v1.4.0 — SMC check (uid=\(getuid()))")
         print("Ftst key present: \(ftstKey != nil)")
         print("Fans detected: \(fans.count)")
         for fan in fans {
@@ -345,7 +364,7 @@ func handleCommand(_ line: String) -> String {
         stateLock.lock()
         lastKeepAlive = Date()
         stateLock.unlock()
-        return "OK v1.3.1 fans=\(controller.fans.count)"
+        return "OK v1.4.0 fans=\(controller.fans.count)"
 
     case "STATUS":
         return "OK \(controller.statusJSON())"
@@ -356,6 +375,15 @@ func handleCommand(_ line: String) -> String {
         lastKeepAlive = Date()
         stateLock.unlock()
         return controller.setAutoAll() ? "OK AUTO" : "ERR AUTO"
+
+    case "AUTO_FAN":
+        guard parts.count >= 2, let idx = Int(parts[1]) else {
+            return "ERR usage: AUTO_FAN <index>"
+        }
+        stateLock.lock()
+        lastKeepAlive = Date()
+        stateLock.unlock()
+        return controller.setAutoFan(index: idx) ? "OK AUTO_FAN \(idx)" : "ERR AUTO_FAN \(idx)"
 
     case "SET":
         guard parts.count >= 3,

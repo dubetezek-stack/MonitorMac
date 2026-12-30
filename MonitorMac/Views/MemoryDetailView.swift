@@ -1,11 +1,97 @@
 import SwiftUI
 
+private struct MemoryPressureChart: View {
+    let points: [MemoryPressurePoint]
+
+    private static func colors(for level: Int) -> (stroke: Color, fill: Color) {
+        switch level {
+        case 2:
+            return (Color(hex: 0xEAB308), Color(hex: 0xA16207, alpha: 0.62))
+        case 4...:
+            return (Color(hex: 0xEF4444), Color(hex: 0x991B1B, alpha: 0.65))
+        default:
+            return (Color(hex: 0x22C55E), Color(hex: 0x15803D, alpha: 0.58))
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 4) {
+            ZStack(alignment: .topTrailing) {
+                Canvas { context, size in
+                    let w = size.width
+                    let h = size.height
+                    guard w > 4, h > 4 else { return }
+
+                    // Subtle horizontal grid lines
+                    var grid = Path()
+                    for i in 1..<4 {
+                        let y = h * CGFloat(i) / 4.0
+                        grid.move(to: CGPoint(x: 0, y: y))
+                        grid.addLine(to: CGPoint(x: w, y: y))
+                    }
+                    context.stroke(grid, with: .color(AppTheme.gridLine), lineWidth: 0.7)
+
+                    guard points.count >= 2 else { return }
+                    let stepX = w / CGFloat(points.count - 1)
+
+                    // Draw Activity Monitor-style contiguous green / yellow / red bands
+                    for i in 0..<(points.count - 1) {
+                        let p0 = points[i]
+                        let p1 = points[i + 1]
+                        let x0 = CGFloat(i) * stepX
+                        let x1 = CGFloat(i + 1) * stepX
+                        let v0 = min(max(p0.percent / 100.0, 0), 1)
+                        let v1 = min(max(p1.percent / 100.0, 0), 1)
+                        let y0 = h - CGFloat(v0) * (h - 3) - 1
+                        let y1 = h - CGFloat(v1) * (h - 3) - 1
+
+                        let palette = Self.colors(for: p1.level)
+                        var band = Path()
+                        band.move(to: CGPoint(x: x0, y: h))
+                        band.addLine(to: CGPoint(x: x0, y: y0))
+                        band.addLine(to: CGPoint(x: x1, y: y1))
+                        band.addLine(to: CGPoint(x: x1, y: h))
+                        band.closeSubpath()
+                        context.fill(band, with: .color(palette.fill))
+
+                        var topLine = Path()
+                        topLine.move(to: CGPoint(x: x0, y: y0))
+                        topLine.addLine(to: CGPoint(x: x1, y: y1))
+                        context.stroke(topLine, with: .color(palette.stroke), lineWidth: 1.7)
+                    }
+                }
+                .background(AppTheme.bgChart)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .stroke(AppTheme.borderHairline, lineWidth: 1)
+                )
+
+                Text("100%")
+                    .font(.system(size: 10, weight: .medium).monospacedDigit())
+                    .foregroundStyle(AppTheme.textSecondary.opacity(0.85))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 4)
+            }
+
+            HStack {
+                Text("60s")
+                Spacer()
+                Text("0")
+            }
+            .font(.system(size: 10).monospacedDigit())
+            .foregroundStyle(AppTheme.textMuted)
+            .padding(.horizontal, 2)
+        }
+    }
+}
+
 struct MemoryDetailView: View {
     @EnvironmentObject private var store: SystemMonitorStore
 
     var body: some View {
         let snap = store.snapshot
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 16) {
             // Header
             HStack(alignment: .center, spacing: 12) {
                 Text("Memória")
@@ -56,37 +142,68 @@ struct MemoryDetailView: View {
 
             if let snap {
                 let liveFormula = "\(Formatters.formatGB(snap.memoryUsedBytes)) = \(Formatters.formatGB(snap.memoryAppBytes)) + \(Formatters.formatGB(snap.memoryWiredBytes)) + \(Formatters.formatGB(snap.memoryCompressedBytes))"
+                let pressurePct = snap.memoryPressurePercent ?? snap.memoryUsedPercent
 
-                // Main 60s utilization chart
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text("Uso de Memória — 60 segundos")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(AppTheme.textPrimary)
-                        Spacer()
-                        Text("\(Formatters.formatGB(snap.memoryUsedBytes)) / \(Formatters.formatGB(snap.memoryTotalBytes)) (\(Int(snap.memoryUsedPercent.rounded()))%)")
-                            .font(.system(size: 13.5, weight: .semibold).monospacedDigit())
-                            .foregroundStyle(AppTheme.memoryPurple)
+                // Top 2 side-by-side 60s charts: Usage + Activity Monitor-style Memory Pressure
+                HStack(spacing: 14) {
+                    VStack(alignment: .leading, spacing: 7) {
+                        HStack {
+                            Text("Uso de Memória — 60 segundos")
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .foregroundStyle(AppTheme.textPrimary)
+                            Spacer()
+                            Text("\(Formatters.formatGB(snap.memoryUsedBytes)) (\(Int(snap.memoryUsedPercent.rounded()))%)")
+                                .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                                .foregroundStyle(AppTheme.memoryPurple)
+                        }
+
+                        TaskManagerChart(
+                            values: store.memoryHistory,
+                            maxValue: 100,
+                            accent: AppTheme.memoryPurple,
+                            horizontalGridLines: 4,
+                            verticalGridLines: 10,
+                            topRightLabel: Formatters.formatGB(snap.memoryTotalBytes),
+                            lineWidth: 2.0
+                        )
+                        .frame(maxHeight: .infinity)
                     }
-
-                    TaskManagerChart(
-                        values: store.memoryHistory,
-                        maxValue: 100,
-                        accent: AppTheme.memoryPurple,
-                        horizontalGridLines: 4,
-                        verticalGridLines: 12,
-                        topRightLabel: Formatters.formatGB(snap.memoryTotalBytes),
-                        lineWidth: 2.0
+                    .hoverHelp(
+                        id: "mem-main-chart",
+                        title: "Histórico de Uso de RAM",
+                        detail: "Percentual de memória efetivamente em uso nos últimos 60s (lido via host_statistics64 HOST_VM_INFO64). Mesmo padrão do Monitor de Atividade da Apple.",
+                        formula: liveFormula,
+                        accent: AppTheme.memoryPurple
                     )
-                    .frame(maxHeight: .infinity)
+
+                    VStack(alignment: .leading, spacing: 7) {
+                        HStack {
+                            Text("Pressão da Memória")
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .foregroundStyle(AppTheme.textPrimary)
+                            Spacer()
+                            HStack(spacing: 5) {
+                                Circle()
+                                    .fill(AppTheme.pressureColor(snap.memoryPressureLevel))
+                                    .frame(width: 7, height: 7)
+                                Text("\(snap.memoryPressureLabel.components(separatedBy: " ").first ?? "Normal") · \(Int(pressurePct.rounded()))%")
+                                    .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                                    .foregroundStyle(AppTheme.pressureColor(snap.memoryPressureLevel))
+                            }
+                        }
+
+                        MemoryPressureChart(points: store.memoryPressureHistory)
+                            .frame(maxHeight: .infinity)
+                    }
+                    .hoverHelp(
+                        id: "mem-pressure-chart",
+                        title: "Pressão da Memória (Estilo macOS)",
+                        detail: "Gráfico oficial de pressão do kernel: Verde = folgada, Amarelo = atenção (compressão/swap ativos), Vermelho = gargalo crítico.",
+                        formula: "100% − kern.memorystatus_level = \(Int(pressurePct.rounded()))%",
+                        accent: AppTheme.pressureColor(snap.memoryPressureLevel)
+                    )
                 }
-                .hoverHelp(
-                    id: "mem-main-chart",
-                    title: "Histórico de Uso de RAM",
-                    detail: "Percentual de memória efetivamente em uso nos últimos 60s (lido via host_statistics64 HOST_VM_INFO64). Mesmo padrão do Monitor de Atividade da Apple.",
-                    formula: liveFormula,
-                    accent: AppTheme.memoryPurple
-                )
+                .frame(maxHeight: .infinity)
 
                 // Memory Composition segmented bar
                 VStack(alignment: .leading, spacing: 10) {
@@ -253,13 +370,14 @@ struct MemoryDetailView: View {
                         )
                     MetricStatItem(
                         label: "Pressão de Memória",
-                        value: snap.memoryPressureLabel,
+                        value: "\(snap.memoryPressureLabel.components(separatedBy: " ").first ?? "Normal") (\(Int(pressurePct.rounded()))%)",
                         dotColor: AppTheme.pressureColor(snap.memoryPressureLevel)
                     )
                     .hoverHelp(
                         id: "stat-mem-pressure",
                         title: "Pressão de Memória",
                         detail: "Indicador oficial do kernel (Verde = folgada, Amarelo = atenção, Vermelho = gargalo/lento). Mais confiável que apenas a porcentagem de RAM.",
+                        formula: "kern.memorystatus_level livre: \(100 - Int(pressurePct.rounded()))%",
                         accent: AppTheme.pressureColor(snap.memoryPressureLevel)
                     )
                 }
