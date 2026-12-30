@@ -200,6 +200,14 @@ struct FanControlCardView: View {
                 synchronizedSection
             }
 
+            if let diag = fanControl.helperDiagnostic, !diag.isEmpty {
+                Text("SMC: \(diag)")
+                    .font(.system(size: 9.5, design: .monospaced))
+                    .foregroundStyle(AppTheme.textMuted.opacity(0.85))
+                    .lineLimit(2)
+                    .textSelection(.enabled)
+            }
+
             // Safety footer row
             HStack(spacing: 12) {
                 HStack(spacing: 5) {

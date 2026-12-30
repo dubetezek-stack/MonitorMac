@@ -54,11 +54,15 @@ chmod 644 "$HELPER_ROOT/Library/LaunchDaemons/com.monitormac.fanhelper.plist"
 
 cat > "$HELPER_SCRIPTS/postinstall" <<'EOF'
 #!/usr/bin/env bash
+/usr/bin/xattr -dr com.apple.quarantine /Library/PrivilegedHelperTools/com.monitormac.fanhelper 2>/dev/null || true
 chown root:wheel /Library/PrivilegedHelperTools/com.monitormac.fanhelper /Library/LaunchDaemons/com.monitormac.fanhelper.plist
 chmod 755 /Library/PrivilegedHelperTools/com.monitormac.fanhelper
 chmod 644 /Library/LaunchDaemons/com.monitormac.fanhelper.plist
 launchctl bootout system /Library/LaunchDaemons/com.monitormac.fanhelper.plist 2>/dev/null || true
+sleep 0.5
+launchctl enable system/com.monitormac.fanhelper 2>/dev/null || true
 launchctl bootstrap system /Library/LaunchDaemons/com.monitormac.fanhelper.plist || true
+launchctl kickstart -kp system/com.monitormac.fanhelper 2>/dev/null || true
 exit 0
 EOF
 chmod +x "$HELPER_SCRIPTS/postinstall"
@@ -207,11 +211,15 @@ if [ -d "/Applications/MonitorMac.app" ]; then
   /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f -R -trusted /Applications/MonitorMac.app || true
   if [ -f "/Library/PrivilegedHelperTools/com.monitormac.fanhelper" ] && [ -f "/Applications/MonitorMac.app/Contents/Helpers/MonitorMacFanHelper" ]; then
     cp -f "/Applications/MonitorMac.app/Contents/Helpers/MonitorMacFanHelper" "/Library/PrivilegedHelperTools/com.monitormac.fanhelper"
+    /usr/bin/xattr -dr com.apple.quarantine "/Library/PrivilegedHelperTools/com.monitormac.fanhelper" 2>/dev/null || true
     chown root:wheel "/Library/PrivilegedHelperTools/com.monitormac.fanhelper"
     chmod 755 "/Library/PrivilegedHelperTools/com.monitormac.fanhelper"
     if [ -f "/Library/LaunchDaemons/com.monitormac.fanhelper.plist" ]; then
       launchctl bootout system /Library/LaunchDaemons/com.monitormac.fanhelper.plist 2>/dev/null || true
+      sleep 0.5
+      launchctl enable system/com.monitormac.fanhelper 2>/dev/null || true
       launchctl bootstrap system /Library/LaunchDaemons/com.monitormac.fanhelper.plist || true
+      launchctl kickstart -kp system/com.monitormac.fanhelper 2>/dev/null || true
     fi
   fi
   if [ -n "$CONSOLE_USER" ] && [ "$CONSOLE_USER" != "root" ] && [ "$CONSOLE_USER" != "loginwindow" ]; then

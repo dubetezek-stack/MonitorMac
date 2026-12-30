@@ -181,6 +181,7 @@ final class FanControlManager: ObservableObject {
     }
 
     @Published private(set) var helperConnected = false
+    @Published private(set) var helperDiagnostic: String?
     @Published private(set) var isInstalling = false
     @Published private(set) var awaitingInstaller = false
     @Published private(set) var macsFanControlConflict = false
@@ -302,14 +303,21 @@ final class FanControlManager: ObservableObject {
         socketQueue.async { [weak self] in
             let res = Self.sendCommandSync("PING")
             let ok = res?.hasPrefix("OK") == true
+            var diag: String?
+            if ok, let d = Self.sendCommandSync("DIAG"), d.hasPrefix("OK ") {
+                diag = String(d.dropFirst(3))
+            }
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.helperConnected = ok
                 if ok {
+                    self.helperDiagnostic = diag
                     self.awaitingInstaller = false
                     self.installerPollTask?.cancel()
                     self.installerPollTask = nil
                     self.lastError = nil
+                } else {
+                    self.helperDiagnostic = nil
                 }
             }
         }
@@ -386,7 +394,7 @@ final class FanControlManager: ObservableObject {
         safetyOverrideActive = triggerSafety
 
         let now = Date()
-        let forceKeepAlive = now.timeIntervalSince(lastCommandSentAt) >= 5.0
+        let forceKeepAlive = now.timeIntervalSince(lastCommandSentAt) >= 2.0
         var commandsToSend: [String] = []
         var summaryParts: [String] = []
 
@@ -637,13 +645,17 @@ final class FanControlManager: ObservableObject {
         let shellCmd = """
         mkdir -p /Library/PrivilegedHelperTools && \
         cp -f '\(helperSource)' '\(Self.helperInstallPath)' && \
+        /usr/bin/xattr -dr com.apple.quarantine '\(Self.helperInstallPath)' 2>/dev/null || true; \
         chown root:wheel '\(Self.helperInstallPath)' && \
         chmod 755 '\(Self.helperInstallPath)' && \
         cp -f '\(tempPlist)' '\(Self.plistInstallPath)' && \
         chown root:wheel '\(Self.plistInstallPath)' && \
         chmod 644 '\(Self.plistInstallPath)' && \
         launchctl bootout system '\(Self.plistInstallPath)' 2>/dev/null || true; \
+        sleep 0.5; \
+        launchctl enable system/\(Self.daemonLabel) 2>/dev/null || true; \
         launchctl bootstrap system '\(Self.plistInstallPath)' && \
+        launchctl kickstart -kp system/\(Self.daemonLabel) 2>/dev/null || true; \
         rm -f '\(tempPlist)'
         """
 
@@ -707,9 +719,10 @@ final class FanControlManager: ObservableObject {
         guard fd >= 0 else { return nil }
         defer { close(fd) }
 
-        var tv = timeval(tv_sec: 1, tv_usec: 0)
-        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
-        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+        var recvTV = timeval(tv_sec: 5, tv_usec: 0)
+        var sendTV = timeval(tv_sec: 2, tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &recvTV, socklen_t(MemoryLayout<timeval>.size))
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &sendTV, socklen_t(MemoryLayout<timeval>.size))
 
         var addr = sockaddr_un()
         addr.sun_family = sa_family_t(AF_UNIX)

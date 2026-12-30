@@ -72,6 +72,9 @@ private final class SMCFanController {
 
     private var conn: io_connect_t = 0
     private var ftstKey: SMCKeyInfo?
+    private var fsForceKey: SMCKeyInfo?
+    private var ftstEngaged = false
+    private var initialModeByFan: [Int: UInt8] = [:]
     private(set) var fans: [FanEntry] = []
 
     init() {
@@ -96,13 +99,18 @@ private final class SMCFanController {
         }
     }
 
-    private func call(_ inp: inout SMCParam) -> SMCParam? {
-        guard conn != 0 else { return nil }
+    private func callWithStatus(_ inp: inout SMCParam) -> (kr: kern_return_t, out: SMCParam) {
         var out = SMCParam()
+        guard conn != 0 else { return (KERN_INVALID_ADDRESS, out) }
         var sz = MemoryLayout<SMCParam>.stride
         let kr = IOConnectCallStructMethod(conn, 2, &inp, sz, &out, &sz)
-        guard kr == KERN_SUCCESS, out.result == 0 else { return nil }
-        return out
+        return (kr, out)
+    }
+
+    private func call(_ inp: inout SMCParam) -> SMCParam? {
+        let res = callWithStatus(&inp)
+        guard res.kr == KERN_SUCCESS, res.out.result == 0 else { return nil }
+        return res.out
     }
 
     private func keyInfo(_ name: String) -> SMCKeyInfo? {
@@ -114,13 +122,18 @@ private final class SMCFanController {
         return SMCKeyInfo(name: name, code: code, size: out.keyInfo_size, type: out.keyInfo_type)
     }
 
-    private func readDouble(_ info: SMCKeyInfo) -> Double? {
+    private func readBytes(_ info: SMCKeyInfo) -> [UInt8]? {
         var inp = SMCParam()
         inp.key = info.code
         inp.keyInfo_size = info.size
         inp.data8 = 5 // kSMCReadKey
         guard let out = call(&inp) else { return nil }
         let b = withUnsafeBytes(of: out.bytes) { Array($0) }
+        return Array(b.prefix(Int(info.size)))
+    }
+
+    private func readDouble(_ info: SMCKeyInfo) -> Double? {
+        guard let b = readBytes(info) else { return nil }
         if info.type == Self.typeFlt && info.size == 4 {
             let f = b.withUnsafeBytes { $0.loadUnaligned(as: Float.self) }
             return f.isFinite ? Double(f) : nil
@@ -129,12 +142,16 @@ private final class SMCFanController {
             return Double(raw) / 4.0
         } else if info.type == Self.typeUi8 && info.size >= 1 {
             return Double(b[0])
+        } else if info.size >= 1 {
+            return Double(b[Int(info.size) - 1])
         }
         return nil
     }
 
-    private func writeBytes(_ info: SMCKeyInfo, data: [UInt8]) -> Bool {
-        guard data.count == Int(info.size) && data.count <= 32 else { return false }
+    private func writeBytesDetailed(_ info: SMCKeyInfo, data: [UInt8]) -> (ok: Bool, kr: kern_return_t, result: UInt8) {
+        guard data.count == Int(info.size) && data.count <= 32 else {
+            return (false, KERN_INVALID_ARGUMENT, 0xFF)
+        }
         var inp = SMCParam()
         inp.key = info.code
         inp.keyInfo_size = info.size
@@ -144,38 +161,58 @@ private final class SMCFanController {
                 raw[i] = data[i]
             }
         }
-        return call(&inp) != nil
+        let res = callWithStatus(&inp)
+        return (res.kr == KERN_SUCCESS && res.out.result == 0, res.kr, res.out.result)
     }
 
-    private func writeRPM(_ info: SMCKeyInfo, rpm: Double) -> Bool {
+    private func writeBytes(_ info: SMCKeyInfo, data: [UInt8]) -> Bool {
+        writeBytesDetailed(info, data: data).ok
+    }
+
+    private func writeUInt(_ info: SMCKeyInfo, value: UInt8) -> (ok: Bool, kr: kern_return_t, result: UInt8) {
+        guard info.size >= 1 && info.size <= 32 else {
+            return (false, KERN_INVALID_ARGUMENT, 0xFF)
+        }
+        var bytes = [UInt8](repeating: 0, count: Int(info.size))
+        bytes[bytes.count - 1] = value
+        return writeBytesDetailed(info, data: bytes)
+    }
+
+    private func writeRPMDetailed(_ info: SMCKeyInfo, rpm: Double) -> (ok: Bool, kr: kern_return_t, result: UInt8) {
         if info.type == Self.typeFlt && info.size == 4 {
             let val = Float(rpm)
             let bytes = withUnsafeBytes(of: val) { Array($0) }
-            return writeBytes(info, data: bytes)
+            return writeBytesDetailed(info, data: bytes)
         } else if info.type == Self.typeFpe2 && info.size == 2 {
             let raw = UInt16(min(max((rpm * 4.0).rounded(), 0), 65535))
-            return writeBytes(info, data: [UInt8((raw >> 8) & 0xff), UInt8(raw & 0xff)])
+            return writeBytesDetailed(info, data: [UInt8((raw >> 8) & 0xff), UInt8(raw & 0xff)])
         }
-        return false
+        return (false, KERN_INVALID_ARGUMENT, 0xFE)
     }
 
     private func discoverFans() {
         guard let fNum = keyInfo("FNum"), let countVal = readDouble(fNum), countVal > 0 else { return }
-        ftstKey = keyInfo("Ftst")
+        ftstKey = keyInfo("Ftst") ?? keyInfo("FTST")
+        fsForceKey = keyInfo("FS! ")
         let count = min(Int(countVal.rounded()), 6)
         for i in 0..<count {
             guard let tg = keyInfo("F\(i)Tg") else { continue }
-            let md = keyInfo("F\(i)md")
+            // M5 uses lowercase F0md; M1-M4 Apple Silicon (incl. Mac mini) often uses uppercase F0Md
+            let md = keyInfo("F\(i)md") ?? keyInfo("F\(i)Md")
+            if let md, let initVal = readDouble(md) {
+                initialModeByFan[i] = UInt8(min(max(Int(initVal.rounded()), 0), 255))
+            }
             let ac = keyInfo("F\(i)Ac")
             let mn = keyInfo("F\(i)Mn").flatMap { readDouble($0) } ?? 1200.0
             let mx = keyInfo("F\(i)Mx").flatMap { readDouble($0) } ?? 6500.0
+            let safeMin = mn >= 500.0 ? mn : 1000.0
             fans.append(FanEntry(
                 index: i,
                 modeKey: md,
                 targetKey: tg,
                 actualKey: ac,
-                minRPM: max(mn, 800.0),
-                maxRPM: max(mx, mn + 200.0)
+                minRPM: safeMin,
+                maxRPM: max(mx, safeMin + 200.0)
             ))
         }
     }
@@ -184,16 +221,25 @@ private final class SMCFanController {
         guard let fan = fans.first(where: { $0.index == index }) else { return false }
         var ok = true
         if let md = fan.modeKey {
-            ok = writeBytes(md, data: [0])
+            if !writeUInt(md, value: 0).ok {
+                let fallback = initialModeByFan[fan.index] ?? 3
+                ok = writeUInt(md, value: fallback).ok
+            }
         }
-        // If all fans are now in auto mode, clear Ftst if present
+        if let fs = fsForceKey, fs.size == 2, let raw = readBytes(fs), raw.count == 2 {
+            let mask = (UInt16(raw[0]) << 8) | UInt16(raw[1])
+            let updated = mask & ~(UInt16(1) << UInt16(fan.index))
+            ok = writeBytes(fs, data: [UInt8((updated >> 8) & 0xff), UInt8(updated & 0xff)]) && ok
+        }
+        // If all fans are now in auto mode, release Ftst so thermalmonitord resumes full control
         if let ftst = ftstKey {
             let anyManual = fans.contains { f in
                 guard let md = f.modeKey else { return false }
-                return (readDouble(md) ?? 0) != 0
+                return (readDouble(md) ?? 0) == 1
             }
             if !anyManual {
-                _ = writeBytes(ftst, data: [0])
+                _ = writeUInt(ftst, value: 0)
+                ftstEngaged = false
             }
         }
         return ok
@@ -203,11 +249,20 @@ private final class SMCFanController {
         var ok = true
         for fan in fans {
             if let md = fan.modeKey {
-                ok = writeBytes(md, data: [0]) && ok
+                var fanOk = writeUInt(md, value: 0).ok
+                if !fanOk {
+                    let fallback = initialModeByFan[fan.index] ?? 3
+                    fanOk = writeUInt(md, value: fallback).ok
+                }
+                ok = fanOk && ok
             }
         }
+        if let fs = fsForceKey, fs.size == 2 {
+            ok = writeBytes(fs, data: [0, 0]) && ok
+        }
         if let ftst = ftstKey {
-            _ = writeBytes(ftst, data: [0])
+            _ = writeUInt(ftst, value: 0)
+            ftstEngaged = false
         }
         return ok
     }
@@ -217,18 +272,77 @@ private final class SMCFanController {
             return .failure(HelperError(message: "Fan \(index) not found"))
         }
         let clamped = min(max(rpm, fan.minRPM), fan.maxRPM)
+
+        // Unlock thermalmonitord diagnostic override (required on M3/M4 Apple Silicon incl. Mac mini)
         if let ftst = ftstKey {
-            _ = writeBytes(ftst, data: [1])
-        }
-        if let md = fan.modeKey {
-            if !writeBytes(md, data: [1]) {
-                return .failure(HelperError(message: "Failed writing \(md.name)=1 (requires root)"))
+            let cur = readDouble(ftst) ?? 0
+            if !ftstEngaged || cur != 1 {
+                _ = writeUInt(ftst, value: 1)
+                ftstEngaged = true
+                usleep(150_000)
             }
         }
-        if !writeRPM(fan.targetKey, rpm: clamped) {
-            return .failure(HelperError(message: "Failed writing \(fan.targetKey.name)=\(Int(clamped))"))
+
+        // Enable manual mode on the fan
+        if let md = fan.modeKey {
+            let currentMode = readDouble(md) ?? -1
+            if currentMode != 1 {
+                var lastRes = writeUInt(md, value: 1)
+                if !lastRes.ok {
+                    // Retry up to 10 times (~2s) while thermalmonitord releases Mode 3
+                    for _ in 0..<10 {
+                        usleep(200_000)
+                        if let ftst = ftstKey {
+                            _ = writeUInt(ftst, value: 1)
+                        }
+                        lastRes = writeUInt(md, value: 1)
+                        if lastRes.ok { break }
+                    }
+                }
+                if !lastRes.ok {
+                    let hex = String(format: "%02X", lastRes.result)
+                    return .failure(HelperError(message: "Falha ao gravar \(md.name)=1 (kr=\(lastRes.kr) smc=0x\(hex))"))
+                }
+            }
+        } else if let fs = fsForceKey, fs.size == 2 {
+            // Intel SMC fallback via FS! bitmask
+            let raw = readBytes(fs) ?? [0, 0]
+            let mask = raw.count == 2 ? ((UInt16(raw[0]) << 8) | UInt16(raw[1])) : 0
+            let updated = mask | (UInt16(1) << UInt16(fan.index))
+            let res = writeBytesDetailed(fs, data: [UInt8((updated >> 8) & 0xff), UInt8(updated & 0xff)])
+            if !res.ok {
+                let hex = String(format: "%02X", res.result)
+                return .failure(HelperError(message: "Falha ao gravar FS! (kr=\(res.kr) smc=0x\(hex))"))
+            }
+        } else {
+            return .failure(HelperError(message: "Nenhuma chave SMC de modo encontrada (F\(index)md/F\(index)Md/FS!)"))
+        }
+
+        // Write target RPM (retry once after 100ms if SMC rejects right after mode switch)
+        var tgRes = writeRPMDetailed(fan.targetKey, rpm: clamped)
+        if !tgRes.ok {
+            usleep(100_000)
+            tgRes = writeRPMDetailed(fan.targetKey, rpm: clamped)
+        }
+        if !tgRes.ok {
+            let hex = String(format: "%02X", tgRes.result)
+            return .failure(HelperError(message: "Falha ao gravar \(fan.targetKey.name)=\(Int(clamped)) (kr=\(tgRes.kr) smc=0x\(hex))"))
         }
         return .success(clamped)
+    }
+
+    func diagSummary() -> String {
+        let ftstStr = ftstKey?.name ?? "none"
+        let fsStr = fsForceKey != nil ? "yes" : "no"
+        var fanParts: [String] = []
+        for fan in fans {
+            let mdName = fan.modeKey?.name ?? "none"
+            let modeVal = fan.modeKey.flatMap { readDouble($0) }.map { "\(Int($0.rounded()))" } ?? "?"
+            let acVal = fan.actualKey.flatMap { readDouble($0) }.map { "\(Int($0.rounded()))" } ?? "?"
+            let tgType = fromFourCC(fan.targetKey.type).trimmingCharacters(in: .whitespaces)
+            fanParts.append("F\(fan.index):md=\(mdName),tg=\(fan.targetKey.name)(\(tgType)),mode=\(modeVal),ac=\(acVal),rng=\(Int(fan.minRPM))..\(Int(fan.maxRPM))")
+        }
+        return "v1.4.6 fans=\(fans.count) Ftst=\(ftstStr) FS!=\(fsStr) [\(fanParts.joined(separator: " | "))]"
     }
 
     func statusJSON() -> String {
@@ -251,16 +365,17 @@ private final class SMCFanController {
     }
 
     func printCheck() {
-        print("MonitorMacFanHelper v1.4.5 — SMC check (uid=\(getuid()))")
-        print("Ftst key present: \(ftstKey != nil)")
+        print("MonitorMacFanHelper v1.4.6 — SMC check (uid=\(getuid()))")
+        print("Ftst key: \(ftstKey?.name ?? "none") | FS! present: \(fsForceKey != nil)")
         print("Fans detected: \(fans.count)")
         for fan in fans {
+            let mdName = fan.modeKey?.name ?? "none"
             let mode = fan.modeKey.flatMap { readDouble($0) }.map { Int($0.rounded()) } ?? -1
             let tg = readDouble(fan.targetKey) ?? -1
             let ac = fan.actualKey.flatMap { readDouble($0) } ?? -1
             let tgType = fromFourCC(fan.targetKey.type)
-            print(String(format: "  Fan %d: mode=%d actual=%.0f RPM target=%.0f RPM (type=%s) range=%.0f..%.0f RPM",
-                         fan.index, mode, ac, tg, (tgType as NSString).utf8String!, fan.minRPM, fan.maxRPM))
+            print(String(format: "  Fan %d: modeKey=%s mode=%d actual=%.0f RPM target=%.0f RPM (type=%s) range=%.0f..%.0f RPM",
+                         fan.index, (mdName as NSString).utf8String!, mode, ac, tg, (tgType as NSString).utf8String!, fan.minRPM, fan.maxRPM))
         }
     }
 }
@@ -364,7 +479,10 @@ func handleCommand(_ line: String) -> String {
         stateLock.lock()
         lastKeepAlive = Date()
         stateLock.unlock()
-        return "OK v1.4.5 fans=\(controller.fans.count)"
+        return "OK v1.4.6 fans=\(controller.fans.count)"
+
+    case "DIAG":
+        return "OK \(controller.diagSummary())"
 
     case "STATUS":
         return "OK \(controller.statusJSON())"
