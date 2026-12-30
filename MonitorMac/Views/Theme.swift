@@ -70,6 +70,14 @@ enum Formatters {
         return f
     }()
 
+    private static let twoDecimals: NumberFormatter = {
+        let f = NumberFormatter()
+        f.locale = ptBR
+        f.minimumFractionDigits = 2
+        f.maximumFractionDigits = 2
+        return f
+    }()
+
     private static let integerFormatter: NumberFormatter = {
         let f = NumberFormatter()
         f.locale = ptBR
@@ -100,8 +108,28 @@ enum Formatters {
         if decimals == 0 {
             return "\(Int(gb.rounded())) GB"
         }
+        if decimals == 2 {
+            let s = twoDecimals.string(from: NSNumber(value: gb)) ?? String(format: "%.2f", gb)
+            return "\(s) GB"
+        }
         let s = oneDecimal.string(from: NSNumber(value: gb)) ?? String(format: "%.1f", gb)
         return "\(s) GB"
+    }
+
+    static func formatMemoryActivity(_ bytes: UInt64) -> String {
+        if bytes == 0 { return "0 bytes" }
+        let gb = Double(bytes) / 1_073_741_824.0
+        if gb >= 1.0 {
+            let s = twoDecimals.string(from: NSNumber(value: gb)) ?? String(format: "%.2f", gb)
+            return "\(s) GB"
+        }
+        let mb = Double(bytes) / 1_048_576.0
+        if mb >= 1.0 {
+            let s = oneDecimal.string(from: NSNumber(value: mb)) ?? String(format: "%.1f", mb)
+            return "\(s) MB"
+        }
+        let kb = max(bytes / 1024, 1)
+        return "\(kb) KB"
     }
 
     static func formatBytes(_ bytes: UInt64) -> String {

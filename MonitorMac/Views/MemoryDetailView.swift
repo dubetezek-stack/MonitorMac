@@ -86,12 +86,184 @@ private struct MemoryPressureChart: View {
     }
 }
 
+private struct ActivityMemoryNotchDivider: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        let x = rect.maxX - 0.5
+        let notchY = rect.height * 0.375
+        let notchDepth: CGFloat = min(7, rect.width - 1)
+        let notchHalfH: CGFloat = 7
+        p.move(to: CGPoint(x: x, y: rect.minY))
+        p.addLine(to: CGPoint(x: x, y: notchY - notchHalfH))
+        p.addLine(to: CGPoint(x: x - notchDepth, y: notchY))
+        p.addLine(to: CGPoint(x: x, y: notchY + notchHalfH))
+        p.addLine(to: CGPoint(x: x, y: rect.maxY))
+        return p
+    }
+}
+
+private struct ActivityMemoryBreakdownCard: View {
+    let snap: TelemetrySnapshot
+
+    var body: some View {
+        let liveFormula = "\(Formatters.formatMemoryActivity(snap.memoryUsedBytes)) = \(Formatters.formatMemoryActivity(snap.memoryAppBytes)) + \(Formatters.formatMemoryActivity(snap.memoryWiredBytes)) + \(Formatters.formatMemoryActivity(snap.memoryCompressedBytes))"
+        HStack(spacing: 0) {
+            // Left column: 4 main rows matching macOS Activity Monitor
+            VStack(spacing: 0) {
+                leftRow(
+                    id: "am-phys",
+                    label: "Memória Física:",
+                    value: Formatters.formatGB(snap.memoryTotalBytes, decimals: 2),
+                    bold: true,
+                    valueColor: AppTheme.textPrimary,
+                    detail: "Total de RAM unificada instalada no Mac.",
+                    formula: nil,
+                    accent: AppTheme.memoryPurple
+                )
+                dividerLine
+                leftRow(
+                    id: "am-used",
+                    label: "Memória Usada:",
+                    value: Formatters.formatMemoryActivity(snap.memoryUsedBytes),
+                    bold: false,
+                    valueColor: AppTheme.memoryPurple,
+                    detail: "Soma de Memória de App + Memória Residente + Comprimido (exclui Arquivos em Cache).",
+                    formula: liveFormula,
+                    accent: AppTheme.memoryPurple
+                )
+                dividerLine
+                leftRow(
+                    id: "am-cached",
+                    label: "Arquivos em Cache:",
+                    value: Formatters.formatMemoryActivity(snap.memoryCachedBytes),
+                    bold: false,
+                    valueColor: AppTheme.textPrimary,
+                    detail: "Arquivos lidos recentemente mantidos em RAM para acesso rápido. Liberado automaticamente quando algum app precisa.",
+                    formula: "(external_pages + purgeable_pages) × pageSize",
+                    accent: AppTheme.memoryCached
+                )
+                dividerLine
+                leftRow(
+                    id: "am-swap",
+                    label: "Troca Usada:",
+                    value: Formatters.formatMemoryActivity(snap.swapUsedBytes),
+                    bold: false,
+                    valueColor: AppTheme.textPrimary,
+                    detail: "Espaço do SSD utilizado como extensão da RAM (swap, lido via vm.swapusage).",
+                    formula: "vm.swapusage",
+                    accent: AppTheme.diskAmber
+                )
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.leading, 14)
+            .padding(.trailing, 8)
+            .padding(.vertical, 6)
+
+            // Center divider with left-pointing chevron aligned to "Memória Usada:"
+            ActivityMemoryNotchDivider()
+                .stroke(AppTheme.borderHairline, lineWidth: 1)
+                .frame(width: 10)
+                .padding(.vertical, 4)
+
+            // Right column: breakdown of "Memória Usada:"
+            VStack(spacing: 8) {
+                rightRow(
+                    id: "am-app",
+                    label: "Memória de App:",
+                    value: Formatters.formatMemoryActivity(snap.memoryAppBytes),
+                    dotColor: AppTheme.memoryPurple,
+                    detail: "Memória privada usada diretamente pelos aplicativos e processos abertos.",
+                    formula: "(internal_pages − purgeable_pages) × pageSize"
+                )
+                rightRow(
+                    id: "am-wired",
+                    label: "Memória Residente:",
+                    value: Formatters.formatMemoryActivity(snap.memoryWiredBytes),
+                    dotColor: AppTheme.memoryWired,
+                    detail: "Memória fixa (Wired) bloqueada pelo kernel e drivers gráficos (Metal/GPU).",
+                    formula: "wire_count × pageSize"
+                )
+                rightRow(
+                    id: "am-compressed",
+                    label: "Comprimido:",
+                    value: Formatters.formatMemoryActivity(snap.memoryCompressedBytes),
+                    dotColor: AppTheme.memoryCompressed,
+                    detail: "Páginas inativas compactadas na RAM pelo macOS para evitar uso excessivo de swap no SSD.",
+                    formula: "compressor_page_count × pageSize"
+                )
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.leading, 14)
+            .padding(.trailing, 14)
+            .padding(.vertical, 10)
+        }
+        .background(AppTheme.bgCard)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(AppTheme.borderHairline, lineWidth: 1)
+        )
+    }
+
+    private var dividerLine: some View {
+        Rectangle()
+            .fill(AppTheme.borderHairline.opacity(0.8))
+            .frame(height: 0.8)
+    }
+
+    private func leftRow(
+        id: String,
+        label: String,
+        value: String,
+        bold: Bool,
+        valueColor: Color,
+        detail: String,
+        formula: String?,
+        accent: Color
+    ) -> some View {
+        HStack(spacing: 8) {
+            Text(label)
+                .font(.system(size: 12.5, weight: bold ? .bold : .medium))
+                .foregroundStyle(bold ? AppTheme.textPrimary : AppTheme.textSecondary)
+            Spacer(minLength: 10)
+            Text(value)
+                .font(.system(size: 12.5, weight: bold ? .bold : .semibold).monospacedDigit())
+                .foregroundStyle(valueColor)
+        }
+        .padding(.vertical, 5)
+        .hoverHelp(id: id, title: label.replacingOccurrences(of: ":", with: ""), detail: detail, formula: formula, accent: accent)
+    }
+
+    private func rightRow(
+        id: String,
+        label: String,
+        value: String,
+        dotColor: Color,
+        detail: String,
+        formula: String
+    ) -> some View {
+        HStack(spacing: 8) {
+            Circle()
+                .fill(dotColor)
+                .frame(width: 7, height: 7)
+            Text(label)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(AppTheme.textSecondary)
+            Spacer(minLength: 10)
+            Text(value)
+                .font(.system(size: 12.5, weight: .semibold).monospacedDigit())
+                .foregroundStyle(AppTheme.textPrimary)
+        }
+        .hoverHelp(id: id, title: label.replacingOccurrences(of: ":", with: ""), detail: detail, formula: formula, accent: dotColor)
+    }
+}
+
 struct MemoryDetailView: View {
     @EnvironmentObject private var store: SystemMonitorStore
 
     var body: some View {
         let snap = store.snapshot
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 12) {
             // Header
             HStack(alignment: .center, spacing: 12) {
                 Text("Memória")
@@ -203,7 +375,10 @@ struct MemoryDetailView: View {
                         accent: AppTheme.pressureColor(snap.memoryPressureLevel)
                     )
                 }
-                .frame(maxHeight: .infinity)
+                .frame(minHeight: 160, maxHeight: .infinity)
+
+                // macOS Activity Monitor-style Portuguese breakdown card
+                ActivityMemoryBreakdownCard(snap: snap)
 
                 // Memory Composition segmented bar
                 VStack(alignment: .leading, spacing: 10) {
