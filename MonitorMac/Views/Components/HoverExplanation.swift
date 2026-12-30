@@ -121,7 +121,7 @@ struct HoverHelpBarView: View {
                     .foregroundStyle(AppTheme.textMuted)
                     .lineLimit(1)
                 Spacer()
-                let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.6.0"
+                let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.6.1"
                 Text(versionLabel ?? "MonitorMac v\(ver)")
                     .font(.system(size: 10.5, weight: .medium).monospacedDigit())
                     .foregroundStyle(AppTheme.textMuted)

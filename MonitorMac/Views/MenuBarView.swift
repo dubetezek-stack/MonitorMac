@@ -28,6 +28,7 @@ struct MenuBarPopoverView: View {
     @ObservedObject private var updateManager = UpdateManager.shared
     @ObservedObject private var fanControl = FanControlManager.shared
     @ObservedObject private var launchAtLogin = LaunchAtLoginManager.shared
+    @ObservedObject private var dockIcon = DockIconManager.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -108,30 +109,43 @@ struct MenuBarPopoverView: View {
 
             Rectangle().fill(AppTheme.borderHairline).frame(height: 1)
 
-            HStack {
-                Toggle(isOn: Binding(
-                    get: { launchAtLogin.isEnabled },
-                    set: { newValue in
-                        launchAtLogin.setEnabled(newValue)
+            VStack(spacing: 6) {
+                HStack {
+                    Toggle(isOn: Binding(
+                        get: { launchAtLogin.isEnabled },
+                        set: { newValue in
+                            launchAtLogin.setEnabled(newValue)
+                        }
+                    )) {
+                        Text("Iniciar com o macOS")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(AppTheme.textSecondary)
                     }
-                )) {
-                    Text("Iniciar com o macOS")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(AppTheme.textSecondary)
-                }
-                .toggleStyle(.switch)
-                .controlSize(.mini)
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
 
-                Spacer()
+                    Spacer()
 
-                Button {
-                    updateManager.checkForUpdates(silent: false)
-                } label: {
-                    Text("v\(updateManager.currentVersion)")
-                        .font(.system(size: 10.5).monospacedDigit())
-                        .foregroundStyle(AppTheme.textMuted)
+                    Button {
+                        updateManager.checkForUpdates(silent: false)
+                    } label: {
+                        Text("v\(updateManager.currentVersion)")
+                            .font(.system(size: 10.5).monospacedDigit())
+                            .foregroundStyle(AppTheme.textMuted)
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
+
+                HStack {
+                    Toggle(isOn: $dockIcon.isEnabled) {
+                        Text("Ícone ao vivo na Dock")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(AppTheme.textSecondary)
+                    }
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    Spacer()
+                }
             }
 
             HStack(spacing: 8) {

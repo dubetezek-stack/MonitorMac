@@ -151,7 +151,7 @@ final class IOSRemoteServer: ObservableObject {
             params.allowLocalEndpointReuse = true
             let listener = try NWListener(using: params, on: nwPort)
 
-            let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.6.0"
+            let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.6.1"
             let snap = LocaliPhoneStore.shared.snapshot
             let specs = LocaliPhoneHardware.current
             let kind = UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone"

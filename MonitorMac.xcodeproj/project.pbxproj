@@ -12,6 +12,7 @@
 		B00000000000000000000004 /* MemoryMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000004 /* MemoryMonitor.swift */; };
 		B00000000000000000000010 /* MonitorMacApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000010 /* MonitorMacApp.swift */; };
 		B00000000000000000000013 /* WidgetPanelManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000013 /* WidgetPanelManager.swift */; };
+		B00000000000000000000014 /* DockIconManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000014 /* DockIconManager.swift */; };
 		B00000000000000000000011 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000011 /* Assets.xcassets */; };
 		B00000000000000000000020 /* ThermalMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000020 /* ThermalMonitor.swift */; };
 		B00000000000000000000021 /* DiskMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000021 /* DiskMonitor.swift */; };
@@ -141,6 +142,7 @@
 
 		F00000000000000000000010 /* MonitorMacApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorMacApp.swift; sourceTree = "<group>"; };
 		F00000000000000000000013 /* WidgetPanelManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetPanelManager.swift; sourceTree = "<group>"; };
+		F00000000000000000000014 /* DockIconManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DockIconManager.swift; sourceTree = "<group>"; };
 		F00000000000000000000011 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		F00000000000000000000012 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 
@@ -266,6 +268,7 @@
 			children = (
 				F00000000000000000000010 /* MonitorMacApp.swift */,
 				F00000000000000000000013 /* WidgetPanelManager.swift */,
+				F00000000000000000000014 /* DockIconManager.swift */,
 				G00000000000000000000004 /* Telemetry */,
 				G00000000000000000000010 /* Networking */,
 				G00000000000000000000011 /* Updates */,
@@ -567,6 +570,7 @@
 				B00000000000000000000004 /* MemoryMonitor.swift in Sources */,
 				B00000000000000000000010 /* MonitorMacApp.swift in Sources */,
 				B00000000000000000000013 /* WidgetPanelManager.swift in Sources */,
+				B00000000000000000000014 /* DockIconManager.swift in Sources */,
 				B00000000000000000000020 /* ThermalMonitor.swift in Sources */,
 				B00000000000000000000021 /* DiskMonitor.swift in Sources */,
 				B00000000000000000000022 /* NetworkMonitor.swift in Sources */,
@@ -661,10 +665,10 @@
 				CLANG_ENABLE_MODULES = YES;
 				CLANG_ENABLE_OBJC_ARC = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 17;
+				CURRENT_PROJECT_VERSION = 18;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.6.0;
+				MARKETING_VERSION = 1.6.1;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = macosx;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
@@ -679,10 +683,10 @@
 				CLANG_ENABLE_MODULES = YES;
 				CLANG_ENABLE_OBJC_ARC = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 17;
+				CURRENT_PROJECT_VERSION = 18;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.6.0;
+				MARKETING_VERSION = 1.6.1;
 				SDKROOT = macosx;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";

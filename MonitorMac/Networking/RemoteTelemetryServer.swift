@@ -156,7 +156,7 @@ final class RemoteTelemetryServer: ObservableObject {
             params.allowLocalEndpointReuse = true
             let listener = try NWListener(using: params, on: nwPort)
 
-            let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.6.0"
+            let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.6.1"
             let chip = store?.snapshot?.chipName ?? "Apple Silicon"
             var txt = NWTXTRecord()
             txt["host"] = hostDisplayName
@@ -281,7 +281,7 @@ final class RemoteTelemetryServer: ObservableObject {
 
                 if path == "/api/v1/info" {
                     let snap = self.store?.snapshot
-                    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.6.0"
+                    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.6.1"
                     let info = RemoteHostInfo(
                         protocolVersion: 1,
                         hostName: self.hostDisplayName,

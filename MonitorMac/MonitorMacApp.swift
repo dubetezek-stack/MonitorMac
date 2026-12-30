@@ -176,6 +176,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         LaunchAtLoginManager.shared.refresh()
         store.setMainWindowVisible(true)
         NSApp.setActivationPolicy(.regular)
+        DockIconManager.shared.refreshNow(snapshot: store.snapshot)
         NSApp.activate(ignoringOtherApps: true)
         if let mainWin = NSApp.windows.first(where: {
             !($0 is BorderlessWidgetPanel) && $0.canBecomeMain && $0.title != "Monitor Remoto"
@@ -234,6 +235,10 @@ struct MonitorMacApp: App {
         }
         if CommandLine.arguments.contains("--test-remote") {
             RemoteTelemetryServer.runSelfTestAndExit()
+        }
+        if let idx = CommandLine.arguments.firstIndex(of: "--render-dock-preview") {
+            let outDir = (idx + 1 < CommandLine.arguments.count) ? CommandLine.arguments[idx + 1] : "/tmp"
+            DockIconManager.renderPreviewSamplesAndExit(outputDir: outDir)
         }
         AppDelegate.enforceSingleInstanceAndExitIfDuplicate()
     }

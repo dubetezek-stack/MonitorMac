@@ -546,6 +546,7 @@ final class SystemMonitorStore: ObservableObject {
             // Single SwiftUI notification for the entire tick instead of 22+ separate @Published updates
             self.objectWillChange.send()
             self.snapshot = enrichedSnap
+            DockIconManager.shared.update(snapshot: enrichedSnap)
             self.thermalDetail = thermal
             self.diskDetail = disk
             self.netDetail = net

@@ -530,7 +530,7 @@ final class LocaliPhoneStore: ObservableObject {
     }
 
     func currentHostInfo(port: UInt16, pinRequired: Bool) -> RemoteHostInfo {
-        let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.6.0"
+        let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.6.1"
         let specs = LocaliPhoneHardware.current
         let snap = snapshot
         let kind = snap?.deviceKind ?? (UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone")
@@ -611,7 +611,7 @@ final class LocaliPhoneStore: ObservableObject {
         packetLock.unlock()
 
         if IOSRemoteServer.shared.isServerRunningFlag || needsFirstPacket {
-            let appVer = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.6.0"
+            let appVer = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.6.1"
             let telSnap = TelemetrySnapshot(
                 timestamp: s.timestamp,
                 chipName: s.cpuModelName,
