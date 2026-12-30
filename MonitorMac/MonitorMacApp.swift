@@ -45,18 +45,60 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     nonisolated static func enforceSingleInstanceAndExitIfDuplicate() {
         let myPID = ProcessInfo.processInfo.processIdentifier
         guard let bundleID = Bundle.main.bundleIdentifier else { return }
+        let myURL = Bundle.main.bundleURL.standardizedFileURL
+        let myVer = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
+        let myBuild = Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "0") ?? 0
+
         let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
             .filter { $0.processIdentifier != myPID && !$0.isTerminated }
-        guard let existing = others.first else { return }
-        DistributedNotificationCenter.default().postNotificationName(
-            Notification.Name("com.monitormac.reopenMainWindow"),
-            object: nil,
-            userInfo: nil,
-            deliverImmediately: true
-        )
-        existing.activate(options: [.activateAllWindows])
-        usleep(80_000)
-        Darwin.exit(0)
+        guard !others.isEmpty else { return }
+
+        for other in others {
+            let otherURL = other.bundleURL?.standardizedFileURL
+            let otherInfo = otherURL
+                .map { $0.appendingPathComponent("Contents/Info.plist") }
+                .flatMap { NSDictionary(contentsOf: $0) }
+            let otherVer = (otherInfo?["CFBundleShortVersionString"] as? String) ?? "0"
+            let otherBuild = Int((otherInfo?["CFBundleVersion"] as? String) ?? "0") ?? 0
+
+            let verCmp = Self.compareVersions(myVer, otherVer)
+            let isNewer = (verCmp > 0) || (verCmp == 0 && myBuild > otherBuild)
+            let isCanonicalApplications = (myURL.path == "/Applications/MonitorMac.app" && otherURL?.path != "/Applications/MonitorMac.app")
+
+            if isNewer || isCanonicalApplications {
+                kill(other.processIdentifier, SIGTERM)
+                for _ in 0..<15 {
+                    if other.isTerminated { break }
+                    usleep(100_000)
+                }
+                if !other.isTerminated {
+                    other.forceTerminate()
+                    usleep(150_000)
+                }
+            } else {
+                DistributedNotificationCenter.default().postNotificationName(
+                    Notification.Name("com.monitormac.reopenMainWindow"),
+                    object: nil,
+                    userInfo: nil,
+                    deliverImmediately: true
+                )
+                other.activate(options: [.activateAllWindows])
+                usleep(80_000)
+                Darwin.exit(0)
+            }
+        }
+    }
+
+    nonisolated private static func compareVersions(_ a: String, _ b: String) -> Int {
+        let aParts = a.split(separator: ".").map { Int($0.filter(\.isNumber)) ?? 0 }
+        let bParts = b.split(separator: ".").map { Int($0.filter(\.isNumber)) ?? 0 }
+        let maxLen = max(aParts.count, bParts.count)
+        for i in 0..<maxLen {
+            let x = i < aParts.count ? aParts[i] : 0
+            let y = i < bParts.count ? bParts[i] : 0
+            if x != y { return x < y ? -1 : 1 }
+        }
+        return 0
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

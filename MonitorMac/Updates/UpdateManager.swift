@@ -245,15 +245,11 @@ final class UpdateManager: ObservableObject {
 
         status = .installing
         let escapedPkg = Self.shellSingleQuote(pkgURL.path)
-        let consoleUserCmd = "CONSOLE_USER=$(/usr/bin/stat -f%Su /dev/console 2>/dev/null || true)"
-        let shellCmd = """
-        /usr/sbin/installer -pkg \(escapedPkg) -target / && \
-        \(consoleUserCmd) && \
-        if [ -n "$CONSOLE_USER" ] && [ "$CONSOLE_USER" != "root" ] && [ "$CONSOLE_USER" != "loginwindow" ]; then \
-        /usr/sbin/chown -R "$CONSOLE_USER":admin /Applications/MonitorMac.app 2>/dev/null || true; \
-        fi && \
-        /usr/bin/xattr -dr com.apple.quarantine /Applications/MonitorMac.app 2>/dev/null || true
-        """
+        // Run installer detached so MonitorMac.pkg's preinstall can cleanly terminate this process
+        // and its postinstall can fix ownership, strip quarantine, and relaunch the new app.
+        let innerCmd = "sleep 0.6; /usr/sbin/installer -pkg \(escapedPkg) -target /"
+        let escapedInner = Self.shellSingleQuote(innerCmd)
+        let shellCmd = "nohup /bin/sh -c \(escapedInner) >/dev/null 2>&1 &"
 
         let appleScriptEscaped = shellCmd
             .replacingOccurrences(of: "\\", with: "\\\\")
@@ -270,12 +266,7 @@ final class UpdateManager: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 if ok {
-                    do {
-                        try self.spawnRelaunchScript(targetPath: "/Applications/MonitorMac.app")
-                        AppDelegate.shared?.quitEverything()
-                    } catch {
-                        self.status = .error("Instalado, mas falhou ao reiniciar: \(error.localizedDescription)", release, pkgURL)
-                    }
+                    AppDelegate.shared?.quitEverything()
                 } else {
                     self.status = .error(errMsg, release, pkgURL)
                 }

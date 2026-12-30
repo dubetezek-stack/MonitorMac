@@ -181,6 +181,21 @@ PKG_SCRIPTS="$WORK/pkg-scripts"
 PKG_RESOURCES="$WORK/resources"
 mkdir -p "$PKG_SCRIPTS" "$PKG_RESOURCES"
 
+cat > "$PKG_SCRIPTS/preinstall" <<'EOF'
+#!/usr/bin/env bash
+# Encerra qualquer instancia antiga do MonitorMac (incluindo modo widget em segundo plano)
+pkill -x MonitorMac 2>/dev/null || true
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  pgrep -x MonitorMac >/dev/null 2>&1 || break
+  sleep 0.2
+done
+pkill -9 -x MonitorMac 2>/dev/null || true
+# Remove a instalacao antiga em /Applications para garantir substituicao limpa
+rm -rf /Applications/MonitorMac.app
+exit 0
+EOF
+chmod +x "$PKG_SCRIPTS/preinstall"
+
 cat > "$PKG_SCRIPTS/postinstall" <<'EOF'
 #!/usr/bin/env bash
 if [ -d "/Applications/MonitorMac.app" ]; then
@@ -199,14 +214,47 @@ if [ -d "/Applications/MonitorMac.app" ]; then
       launchctl bootstrap system /Library/LaunchDaemons/com.monitormac.fanhelper.plist || true
     fi
   fi
+  if [ -n "$CONSOLE_USER" ] && [ "$CONSOLE_USER" != "root" ] && [ "$CONSOLE_USER" != "loginwindow" ]; then
+    CONSOLE_UID=$(/usr/bin/id -u "$CONSOLE_USER" 2>/dev/null || true)
+    if [ -n "$CONSOLE_UID" ]; then
+      /bin/launchctl asuser "$CONSOLE_UID" /usr/bin/open /Applications/MonitorMac.app 2>/dev/null || true
+    fi
+  fi
 fi
 exit 0
 EOF
 chmod +x "$PKG_SCRIPTS/postinstall"
 
+PKG_ROOT="$WORK/pkg-root"
+mkdir -p "$PKG_ROOT"
+ditto "$APP_PATH" "$PKG_ROOT/${APP_NAME}.app"
+
+COMPONENT_PLIST="$WORK/component.plist"
+cat > "$COMPONENT_PLIST" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<array>
+  <dict>
+    <key>BundleHasStrictIdentifier</key>
+    <true/>
+    <key>BundleIsRelocatable</key>
+    <false/>
+    <key>BundleIsVersionChecked</key>
+    <false/>
+    <key>BundleOverwriteAction</key>
+    <string>upgrade</string>
+    <key>RootRelativeBundlePath</key>
+    <string>MonitorMac.app</string>
+  </dict>
+</array>
+</plist>
+EOF
+
 COMPONENT_PKG="$WORK/${APP_NAME}-component.pkg"
 pkgbuild \
-  --component "$APP_PATH" \
+  --root "$PKG_ROOT" \
+  --component-plist "$COMPONENT_PLIST" \
   --install-location "/Applications" \
   --scripts "$PKG_SCRIPTS" \
   --identifier "com.monitormac.app" \
@@ -222,7 +270,7 @@ h1 { font-size: 18px; margin-bottom: 8px; }
 </style></head>
 <body>
 <h1>Bem-vindo ao MonitorMac ${VERSION}</h1>
-<p>Este instalador copiará o <strong>MonitorMac</strong> para a pasta <strong>Aplicativos</strong> e registrará automaticamente a extensão de widget nativo do macOS.</p>
+<p>Este instalador encerrará qualquer versão antiga aberta, substituirá completamente o app em <strong>/Applications/MonitorMac.app</strong> e registrará automaticamente o widget nativo do macOS.</p>
 <p>Recursos incluídos:</p>
 <ul>
   <li>Monitoramento de CPU por núcleo (Super e Performance)</li>
@@ -243,8 +291,7 @@ h1 { font-size: 18px; margin-bottom: 8px; }
 </style></head>
 <body>
 <h1>Instalação concluída!</h1>
-<p>O <strong>MonitorMac</strong> foi instalado em <strong>/Applications/MonitorMac.app</strong>.</p>
-<p>Você já pode abri-lo pelo Launchpad, Spotlight ou pasta Aplicativos.</p>
+<p>A versão anterior foi substituída e o novo <strong>MonitorMac</strong> foi instalado em <strong>/Applications/MonitorMac.app</strong> e será aberto automaticamente.</p>
 <p>Para usar o widget nativo, clique com o botão direito na Mesa → <em>Editar Widgets…</em> → pesquise por <strong>MonitorMac</strong>.</p>
 </body>
 </html>
