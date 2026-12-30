@@ -174,6 +174,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func reopenMainWindow() {
         wasQuitToWidgetOnly = false
         LaunchAtLoginManager.shared.refresh()
+        store.setMainWindowVisible(true)
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         if let mainWin = NSApp.windows.first(where: {
@@ -202,6 +203,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 window.orderOut(nil)
             }
             wasQuitToWidgetOnly = true
+            store.setMainWindowVisible(false)
             NSApp.setActivationPolicy(.accessory)
             return .terminateCancel
         }

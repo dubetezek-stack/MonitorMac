@@ -62,6 +62,10 @@ final class ThermalMonitor {
     private var sysPowerKey: CachedKey?
     private var cpuRailKey1: CachedKey?
     private var cpuRailKey2: CachedKey?
+    private var lastSlowSensorRead: TimeInterval = 0
+    private var cachedSSD: (avg: Double?, peak: Double?) = (nil, nil)
+    private var cachedBat: (avg: Double?, peak: Double?) = (nil, nil)
+    private var cachedChassis: (avg: Double?, peak: Double?) = (nil, nil)
 
     // IOHID fallback symbols
     private typealias IOHIDCreateFunc = @convention(c) (CFAllocator?) -> OpaquePointer?
@@ -210,6 +214,14 @@ final class ThermalMonitor {
             ssdKeys = fallbackNandKeys
         }
 
+        // Cap SMC key counts evenly to slash kernel SMC trap overhead while keeping accurate averages
+        cpuKeys = Self.downsampleKeys(cpuKeys, maxCount: 6)
+        gpuKeys = Self.downsampleKeys(gpuKeys, maxCount: 6)
+        socKeys = Self.downsampleKeys(socKeys, maxCount: 3)
+        ssdKeys = Self.downsampleKeys(ssdKeys, maxCount: 2)
+        batteryKeys = Self.downsampleKeys(batteryKeys, maxCount: 2)
+        chassisKeys = Self.downsampleKeys(chassisKeys, maxCount: 3)
+
         // Cache power rails (zero-sudo SMC readings on Apple Silicon)
         if let pstr = fetchKeyInfo("PSTR"), let v = readFloat(pstr), v.isFinite, v >= 0.1, v <= 400.0 {
             sysPowerKey = pstr
@@ -264,6 +276,19 @@ final class ThermalMonitor {
         self.hidCopyProp = unsafeBitCast(copyPropSym, to: IOHIDCopyPropFunc.self)
         self.hidCopyEvent = unsafeBitCast(copyEvtSym, to: IOHIDCopyEventFunc.self)
         self.hidGetFloat = unsafeBitCast(getFltSym, to: IOHIDGetFloatFunc.self)
+    }
+
+    private static func downsampleKeys(_ keys: [CachedKey], maxCount: Int) -> [CachedKey] {
+        guard keys.count > maxCount, maxCount > 0 else { return keys }
+        if maxCount == 1 { return [keys[keys.count / 2]] }
+        var out: [CachedKey] = []
+        out.reserveCapacity(maxCount)
+        let last = keys.count - 1
+        for i in 0..<maxCount {
+            let idx = (i * last) / (maxCount - 1)
+            out.append(keys[idx])
+        }
+        return out
     }
 
     private func statsForKeys(_ keys: [CachedKey]) -> (avg: Double?, peak: Double?) {
@@ -334,12 +359,19 @@ final class ThermalMonitor {
         let thermalState = ProcessInfo.processInfo.thermalState.rawValue
 
         if smcReady && (!cpuKeys.isEmpty || !gpuKeys.isEmpty || !fanSets.isEmpty) {
+            let now = ProcessInfo.processInfo.systemUptime
             let cpu = statsForKeys(cpuKeys)
             let gpu = statsForKeys(gpuKeys)
             let soc = statsForKeys(socKeys)
-            let ssd = statsForKeys(ssdKeys)
-            let bat = statsForKeys(batteryKeys)
-            let chassis = statsForKeys(chassisKeys)
+            if lastSlowSensorRead == 0 || (now - lastSlowSensorRead) >= 3.0 {
+                lastSlowSensorRead = now
+                cachedSSD = statsForKeys(ssdKeys)
+                cachedBat = statsForKeys(batteryKeys)
+                cachedChassis = statsForKeys(chassisKeys)
+            }
+            let ssd = cachedSSD
+            let bat = cachedBat
+            let chassis = cachedChassis
 
             var fans: [FanMetric] = []
             for fs in fanSets {

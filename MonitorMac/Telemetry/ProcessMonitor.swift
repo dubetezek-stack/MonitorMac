@@ -17,8 +17,15 @@ struct ProcessSnapshot: Sendable {
 }
 
 final class ProcessMonitor {
+    private struct CachedProcMeta {
+        let startSec: UInt64
+        let name: String
+        let path: String
+    }
+
     private let lock = NSLock()
     private var prevCPUNanos: [Int32: UInt64] = [:]
+    private var metaCache: [Int32: CachedProcMeta] = [:]
     private var prevTime: TimeInterval?
     private let timebaseNumer: UInt64
     private let timebaseDenom: UInt64
@@ -54,6 +61,8 @@ final class ProcessMonitor {
 
         var newCPUNanos: [Int32: UInt64] = [:]
         newCPUNanos.reserveCapacity(count)
+        var newMetaCache: [Int32: CachedProcMeta] = [:]
+        newMetaCache.reserveCapacity(count)
 
         var list: [ProcessMetric] = []
         list.reserveCapacity(count)
@@ -83,29 +92,40 @@ final class ProcessMonitor {
             }
 
             let mem = UInt64(taskAll.ptinfo.pti_resident_size)
+            let startSec = UInt64(taskAll.pbsd.pbi_start_tvsec)
 
-            var procName = ""
-            var procPath = ""
-            let pathLen = proc_pidpath(pid, &pathBuf, UInt32(pathBuf.count))
-            if pathLen > 0 {
-                procPath = String(cString: pathBuf)
-                procName = (procPath as NSString).lastPathComponent
-            }
-            if procName.isEmpty {
-                procName = withUnsafeBytes(of: taskAll.pbsd.pbi_name) { raw in
-                    let ptr = raw.baseAddress!.assumingMemoryBound(to: CChar.self)
-                    return String(cString: ptr)
+            let procName: String
+            let procPath: String
+            if let cached = metaCache[pid], cached.startSec == startSec {
+                procName = cached.name
+                procPath = cached.path
+            } else {
+                var resolvedName = ""
+                var resolvedPath = ""
+                let pathLen = proc_pidpath(pid, &pathBuf, UInt32(pathBuf.count))
+                if pathLen > 0 {
+                    resolvedPath = String(cString: pathBuf)
+                    resolvedName = (resolvedPath as NSString).lastPathComponent
                 }
-            }
-            if procName.isEmpty {
-                procName = withUnsafeBytes(of: taskAll.pbsd.pbi_comm) { raw in
-                    let ptr = raw.baseAddress!.assumingMemoryBound(to: CChar.self)
-                    return String(cString: ptr)
+                if resolvedName.isEmpty {
+                    resolvedName = withUnsafeBytes(of: taskAll.pbsd.pbi_name) { raw in
+                        let ptr = raw.baseAddress!.assumingMemoryBound(to: CChar.self)
+                        return String(cString: ptr)
+                    }
                 }
+                if resolvedName.isEmpty {
+                    resolvedName = withUnsafeBytes(of: taskAll.pbsd.pbi_comm) { raw in
+                        let ptr = raw.baseAddress!.assumingMemoryBound(to: CChar.self)
+                        return String(cString: ptr)
+                    }
+                }
+                if resolvedName.isEmpty {
+                    resolvedName = "pid \(pid)"
+                }
+                procName = resolvedName
+                procPath = resolvedPath
             }
-            if procName.isEmpty {
-                procName = "pid \(pid)"
-            }
+            newMetaCache[pid] = CachedProcMeta(startSec: startSec, name: procName, path: procPath)
 
             list.append(ProcessMetric(
                 id: pid,
@@ -118,6 +138,7 @@ final class ProcessMonitor {
         }
 
         prevCPUNanos = newCPUNanos
+        metaCache = newMetaCache
         prevTime = now
 
         let sorted = list.sorted { $0.cpuPercent > $1.cpuPercent }

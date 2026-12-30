@@ -222,6 +222,17 @@ struct MainWindowView: View {
         .sheet(isPresented: $showRemoteSettings) {
             RemoteSettingsView()
         }
+        .onAppear {
+            if !store.isRemote {
+                store.setMainWindowVisible(true)
+                store.setProcessesSectionVisible(section == .processos)
+            }
+        }
+        .onChange(of: section) { _, newSection in
+            if !store.isRemote {
+                store.setProcessesSectionVisible(newSection == .processos)
+            }
+        }
     }
 
     private var sidebar: some View {

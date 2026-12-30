@@ -62,6 +62,17 @@ final class RemoteTelemetryServer: ObservableObject {
     private var listener: NWListener?
     private let serverQueue = DispatchQueue(label: "com.monitormac.remote.server", qos: .userInitiated)
     private var recentClientTimestamps: [String: Date] = [:]
+    private let clientTimeLock = NSLock()
+    nonisolated(unsafe) private var lastClientUptime: TimeInterval = 0
+    nonisolated(unsafe) var isServerRunningFlag = false
+
+    nonisolated var hasActiveClients: Bool {
+        clientTimeLock.lock()
+        let last = lastClientUptime
+        clientTimeLock.unlock()
+        guard last > 0 else { return false }
+        return (ProcessInfo.processInfo.systemUptime - last) < 15.0
+    }
 
     private init() {
         self.hostDisplayName = Host.current().localizedName ?? ProcessInfo.processInfo.hostName
@@ -145,7 +156,7 @@ final class RemoteTelemetryServer: ObservableObject {
             params.allowLocalEndpointReuse = true
             let listener = try NWListener(using: params, on: nwPort)
 
-            let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.4.8"
+            let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.5.0"
             let chip = store?.snapshot?.chipName ?? "Apple Silicon"
             var txt = NWTXTRecord()
             txt["host"] = hostDisplayName
@@ -167,12 +178,15 @@ final class RemoteTelemetryServer: ObservableObject {
                     switch state {
                     case .ready:
                         self.isRunning = true
+                        self.isServerRunningFlag = true
                         self.lastError = nil
                     case .failed(let err):
                         self.isRunning = false
+                        self.isServerRunningFlag = false
                         self.lastError = err.localizedDescription
                     case .cancelled:
                         self.isRunning = false
+                        self.isServerRunningFlag = false
                     default:
                         break
                     }
@@ -195,6 +209,7 @@ final class RemoteTelemetryServer: ObservableObject {
         listener?.cancel()
         listener = nil
         isRunning = false
+        isServerRunningFlag = false
     }
 
     nonisolated private func handleConnection(_ conn: NWConnection) {
@@ -256,6 +271,9 @@ final class RemoteTelemetryServer: ObservableObject {
 
                 // Track active LAN clients (last 15s)
                 let now = Date()
+                self.clientTimeLock.lock()
+                self.lastClientUptime = ProcessInfo.processInfo.systemUptime
+                self.clientTimeLock.unlock()
                 self.recentClientTimestamps[remoteIP] = now
                 self.recentClientTimestamps = self.recentClientTimestamps.filter { now.timeIntervalSince($0.value) < 15 }
                 self.recentClientsCount = self.recentClientTimestamps.count
@@ -342,12 +360,15 @@ final class RemoteTelemetryServer: ObservableObject {
                     switch state {
                     case .ready:
                         self.isRunning = true
+                        self.isServerRunningFlag = true
                         self.lastError = nil
                     case .failed(let err):
                         self.isRunning = false
+                        self.isServerRunningFlag = false
                         self.lastError = err.localizedDescription
                     case .cancelled:
                         self.isRunning = false
+                        self.isServerRunningFlag = false
                     default:
                         break
                     }

@@ -17,37 +17,38 @@ final class SystemMonitorStore: ObservableObject {
     let remoteTarget: RemoteHostTarget?
     var isRemote: Bool { remoteTarget != nil }
 
-    @Published private(set) var snapshot: TelemetrySnapshot?
-    @Published private(set) var thermalDetail: ThermalSnapshot = ThermalSnapshot()
-    @Published private(set) var diskDetail: DiskSample?
-    @Published private(set) var netDetail: NetworkSample?
-    @Published private(set) var processes: [ProcessMetric] = []
+    // Batch-published per tick via single objectWillChange.send() to slash SwiftUI diff overhead
+    private(set) var snapshot: TelemetrySnapshot?
+    private(set) var thermalDetail: ThermalSnapshot = ThermalSnapshot()
+    private(set) var diskDetail: DiskSample?
+    private(set) var netDetail: NetworkSample?
+    private(set) var processes: [ProcessMetric] = []
     @Published private(set) var remoteState: RemoteConnectionState = .local
     @Published private(set) var remoteLatencyMs: Int?
     @Published private(set) var remoteAppVersion: String?
 
     // Ring buffers (60 points)
-    @Published private(set) var cpuTotalHistory: [Double] = Array(repeating: 0, count: historyLength)
-    @Published private(set) var cpuCoreHistory: [[Double]] = []
-    @Published private(set) var gpuDeviceHistory: [Double] = Array(repeating: 0, count: historyLength)
-    @Published private(set) var gpuRendererHistory: [Double] = Array(repeating: 0, count: historyLength)
-    @Published private(set) var gpuTilerHistory: [Double] = Array(repeating: 0, count: historyLength)
-    @Published private(set) var gpuMemoryHistory: [Double] = Array(repeating: 0, count: historyLength)
-    @Published private(set) var memoryHistory: [Double] = Array(repeating: 0, count: historyLength)
-    @Published private(set) var memoryPressureHistory: [MemoryPressurePoint] = Array(
+    private(set) var cpuTotalHistory: [Double] = Array(repeating: 0, count: historyLength)
+    private(set) var cpuCoreHistory: [[Double]] = []
+    private(set) var gpuDeviceHistory: [Double] = Array(repeating: 0, count: historyLength)
+    private(set) var gpuRendererHistory: [Double] = Array(repeating: 0, count: historyLength)
+    private(set) var gpuTilerHistory: [Double] = Array(repeating: 0, count: historyLength)
+    private(set) var gpuMemoryHistory: [Double] = Array(repeating: 0, count: historyLength)
+    private(set) var memoryHistory: [Double] = Array(repeating: 0, count: historyLength)
+    private(set) var memoryPressureHistory: [MemoryPressurePoint] = Array(
         repeating: MemoryPressurePoint(percent: 0, level: 1),
         count: historyLength
     )
-    @Published private(set) var cpuTempHistory: [Double] = Array(repeating: 0, count: historyLength)
-    @Published private(set) var gpuTempHistory: [Double] = Array(repeating: 0, count: historyLength)
-    @Published private(set) var cpuPowerHistory: [Double] = Array(repeating: 0, count: historyLength)
-    @Published private(set) var gpuPowerHistory: [Double] = Array(repeating: 0, count: historyLength)
-    @Published private(set) var systemPowerHistory: [Double] = Array(repeating: 0, count: historyLength)
-    @Published private(set) var diskReadHistory: [Double] = Array(repeating: 0, count: historyLength)
-    @Published private(set) var diskWriteHistory: [Double] = Array(repeating: 0, count: historyLength)
-    @Published private(set) var netDownHistory: [Double] = Array(repeating: 0, count: historyLength)
-    @Published private(set) var netUpHistory: [Double] = Array(repeating: 0, count: historyLength)
-    @Published private(set) var fanRPMHistory: [[Double]] = []
+    private(set) var cpuTempHistory: [Double] = Array(repeating: 0, count: historyLength)
+    private(set) var gpuTempHistory: [Double] = Array(repeating: 0, count: historyLength)
+    private(set) var cpuPowerHistory: [Double] = Array(repeating: 0, count: historyLength)
+    private(set) var gpuPowerHistory: [Double] = Array(repeating: 0, count: historyLength)
+    private(set) var systemPowerHistory: [Double] = Array(repeating: 0, count: historyLength)
+    private(set) var diskReadHistory: [Double] = Array(repeating: 0, count: historyLength)
+    private(set) var diskWriteHistory: [Double] = Array(repeating: 0, count: historyLength)
+    private(set) var netDownHistory: [Double] = Array(repeating: 0, count: historyLength)
+    private(set) var netUpHistory: [Double] = Array(repeating: 0, count: historyLength)
+    private(set) var fanRPMHistory: [[Double]] = []
 
     @Published var refreshInterval: TimeInterval = 1.0 {
         didSet {
@@ -76,9 +77,36 @@ final class SystemMonitorStore: ObservableObject {
     private var lastWidgetReloadTime: TimeInterval = 0
     private var hasStarted = false
 
-    // Thread-safe cached packet for RemoteTelemetryServer
+    // Thread-safe cached packet & adaptive polling state
     private let packetLock = NSLock()
     nonisolated(unsafe) private var latestPacket: RemoteTelemetryPacket?
+    private let stateFlagsLock = NSLock()
+    nonisolated(unsafe) private var mainWindowVisibleFlag = true
+    nonisolated(unsafe) private var processesVisibleFlag = false
+    nonisolated(unsafe) private var fanControlEnabledFlag = false
+    nonisolated(unsafe) private var lastProcSampleUptime: TimeInterval = 0
+    nonisolated(unsafe) private var lastDiskNetSampleUptime: TimeInterval = 0
+    nonisolated(unsafe) private var lastPowerClockSampleUptime: TimeInterval = 0
+    nonisolated(unsafe) private var cachedProcSnap = ProcessSnapshot(totalProcesses: 0, totalThreads: 0, processes: [])
+    nonisolated(unsafe) private var cachedDiskSample = DiskSample(readBytesPerSec: 0, writeBytesPerSec: 0, readIOPS: 0, writeIOPS: 0, totalBytes: 0, freeBytes: 0, usedBytes: 0, totalReadBytes: 0, totalWriteBytes: 0)
+    nonisolated(unsafe) private var cachedNetSample = NetworkSample(downBytesPerSec: 0, upBytesPerSec: 0, sessionDownBytes: 0, sessionUpBytes: 0, interfaceName: "—", displayName: "Rede", ipv4Address: "—")
+    nonisolated(unsafe) private var cachedPowerClock = PowerClockSample()
+
+    func setMainWindowVisible(_ visible: Bool) {
+        stateFlagsLock.lock()
+        mainWindowVisibleFlag = visible
+        stateFlagsLock.unlock()
+    }
+
+    func setProcessesSectionVisible(_ visible: Bool) {
+        stateFlagsLock.lock()
+        let becameVisible = visible && !processesVisibleFlag
+        processesVisibleFlag = visible
+        if becameVisible {
+            lastProcSampleUptime = 0
+        }
+        stateFlagsLock.unlock()
+    }
 
     init(remoteTarget: RemoteHostTarget? = nil) {
         self.remoteTarget = remoteTarget
@@ -246,6 +274,7 @@ final class SystemMonitorStore: ObservableObject {
     }
 
     private func applyRemotePacket(_ packet: RemoteTelemetryPacket, latencyMs: Int) {
+        self.objectWillChange.send()
         self.remoteState = .connected
         self.remoteLatencyMs = latencyMs
         if let v = packet.appVersion, !v.isEmpty {
@@ -336,14 +365,73 @@ final class SystemMonitorStore: ObservableObject {
 
     // MARK: - Local sampling
     nonisolated private func sampleOnce() {
+        let nowUptime = ProcessInfo.processInfo.systemUptime
+        stateFlagsLock.lock()
+        let uiVisible = mainWindowVisibleFlag
+        let procVisible = processesVisibleFlag
+        let fanCtrlActive = fanControlEnabledFlag
+        let prevProcT = lastProcSampleUptime
+        let prevIOT = lastDiskNetSampleUptime
+        let prevPCT = lastPowerClockSampleUptime
+        stateFlagsLock.unlock()
+
+        let remoteActive = RemoteTelemetryServer.shared.hasActiveClients
+        let serverRunning = RemoteTelemetryServer.shared.isServerRunningFlag
+
         let cpu = cpuMonitor.sample()
         let gpu = gpuMonitor.sample()
         let mem = memoryMonitor.sample()
         let thermal = thermalMonitor.sample()
-        let pc = powerClockMonitor.sample()
-        let disk = diskMonitor.sample()
-        let net = networkMonitor.sample()
-        let procSnap = processMonitor.sample(limit: 200)
+
+        // Adaptive polling for heavier monitors (massive CPU savings when idle or widget-only)
+        let pcInterval: TimeInterval = (uiVisible || remoteActive || fanCtrlActive) ? 0 : 4.0
+        let pc: PowerClockSample
+        if prevPCT == 0 || (nowUptime - prevPCT) >= pcInterval {
+            pc = powerClockMonitor.sample()
+            cachedPowerClock = pc
+            stateFlagsLock.lock()
+            lastPowerClockSampleUptime = nowUptime
+            stateFlagsLock.unlock()
+        } else {
+            pc = cachedPowerClock
+        }
+
+        let ioInterval: TimeInterval = (uiVisible || remoteActive) ? 0 : 4.0
+        let disk: DiskSample
+        let net: NetworkSample
+        if prevIOT == 0 || (nowUptime - prevIOT) >= ioInterval {
+            disk = diskMonitor.sample()
+            net = networkMonitor.sample()
+            cachedDiskSample = disk
+            cachedNetSample = net
+            stateFlagsLock.lock()
+            lastDiskNetSampleUptime = nowUptime
+            stateFlagsLock.unlock()
+        } else {
+            disk = cachedDiskSample
+            net = cachedNetSample
+        }
+
+        let procInterval: TimeInterval
+        if procVisible {
+            procInterval = 0
+        } else if remoteActive {
+            procInterval = 2.0
+        } else if uiVisible {
+            procInterval = 5.0
+        } else {
+            procInterval = 999_999
+        }
+        let procSnap: ProcessSnapshot
+        if prevProcT == 0 || (nowUptime - prevProcT) >= procInterval {
+            procSnap = processMonitor.sample(limit: 200)
+            cachedProcSnap = procSnap
+            stateFlagsLock.lock()
+            lastProcSampleUptime = nowUptime
+            stateFlagsLock.unlock()
+        } else {
+            procSnap = cachedProcSnap
+        }
 
         let cpuPowerW = pc.cpuPowerW ?? thermal.smcCpuPowerW
         let gpuPowerW = pc.gpuPowerW
@@ -426,12 +514,19 @@ final class SystemMonitorStore: ObservableObject {
         let now = ProcessInfo.processInfo.systemUptime
         Task { @MainActor [weak self] in
             guard let self else { return }
-            FanControlManager.shared.evaluate(snapshot: snap)
+            let fc = FanControlManager.shared
+            self.stateFlagsLock.lock()
+            self.fanControlEnabledFlag = fc.isEnabled
+            self.stateFlagsLock.unlock()
+            fc.evaluate(snapshot: snap)
             var enrichedSnap = snap
-            if FanControlManager.shared.isEnabled && FanControlManager.shared.mode != .auto {
-                enrichedSnap.fanControlMode = FanControlManager.shared.mode.title
-                enrichedSnap.fanTargetRPM = FanControlManager.shared.computedTargetRPM
+            if fc.isEnabled && fc.mode != .auto {
+                enrichedSnap.fanControlMode = fc.mode.title
+                enrichedSnap.fanTargetRPM = fc.computedTargetRPM
             }
+
+            // Single SwiftUI notification for the entire tick instead of 22+ separate @Published updates
+            self.objectWillChange.send()
             self.snapshot = enrichedSnap
             self.thermalDetail = thermal
             self.diskDetail = disk
@@ -486,66 +581,68 @@ final class SystemMonitorStore: ObservableObject {
                 }
             }
 
-            // Update cached remote telemetry packet
-            let remotePacket = RemoteTelemetryPacket(
-                protocolVersion: 1,
-                appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
-                snapshot: enrichedSnap,
-                diskDetail: RemoteDiskDetail(
-                    readBytesPerSec: disk.readBytesPerSec,
-                    writeBytesPerSec: disk.writeBytesPerSec,
-                    readIOPS: disk.readIOPS,
-                    writeIOPS: disk.writeIOPS,
-                    totalBytes: disk.totalBytes,
-                    freeBytes: disk.freeBytes,
-                    usedBytes: disk.usedBytes,
-                    totalReadBytes: disk.totalReadBytes,
-                    totalWriteBytes: disk.totalWriteBytes
-                ),
-                netDetail: RemoteNetworkDetail(
-                    downBytesPerSec: net.downBytesPerSec,
-                    upBytesPerSec: net.upBytesPerSec,
-                    sessionDownBytes: net.sessionDownBytes,
-                    sessionUpBytes: net.sessionUpBytes,
-                    interfaceName: net.interfaceName,
-                    displayName: net.displayName,
-                    ipv4Address: net.ipv4Address
-                ),
-                thermalSource: thermal.source,
-                processes: Array(procSnap.processes.prefix(100)).map {
-                    RemoteProcessMetric(
-                        id: $0.id,
-                        name: $0.name,
-                        path: $0.path,
-                        cpuPercent: $0.cpuPercent,
-                        memoryBytes: $0.memoryBytes,
-                        threads: $0.threads
+            // Only build remote JSON packet when remote server is actually running
+            if serverRunning || self.currentRemotePacket() == nil {
+                let remotePacket = RemoteTelemetryPacket(
+                    protocolVersion: 1,
+                    appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
+                    snapshot: enrichedSnap,
+                    diskDetail: RemoteDiskDetail(
+                        readBytesPerSec: disk.readBytesPerSec,
+                        writeBytesPerSec: disk.writeBytesPerSec,
+                        readIOPS: disk.readIOPS,
+                        writeIOPS: disk.writeIOPS,
+                        totalBytes: disk.totalBytes,
+                        freeBytes: disk.freeBytes,
+                        usedBytes: disk.usedBytes,
+                        totalReadBytes: disk.totalReadBytes,
+                        totalWriteBytes: disk.totalWriteBytes
+                    ),
+                    netDetail: RemoteNetworkDetail(
+                        downBytesPerSec: net.downBytesPerSec,
+                        upBytesPerSec: net.upBytesPerSec,
+                        sessionDownBytes: net.sessionDownBytes,
+                        sessionUpBytes: net.sessionUpBytes,
+                        interfaceName: net.interfaceName,
+                        displayName: net.displayName,
+                        ipv4Address: net.ipv4Address
+                    ),
+                    thermalSource: thermal.source,
+                    processes: Array(procSnap.processes.prefix(100)).map {
+                        RemoteProcessMetric(
+                            id: $0.id,
+                            name: $0.name,
+                            path: $0.path,
+                            cpuPercent: $0.cpuPercent,
+                            memoryBytes: $0.memoryBytes,
+                            threads: $0.threads
+                        )
+                    },
+                    history: RemoteHistoryBundle(
+                        cpuTotal: self.cpuTotalHistory,
+                        cpuCores: self.cpuCoreHistory,
+                        gpuDevice: self.gpuDeviceHistory,
+                        gpuRenderer: self.gpuRendererHistory,
+                        gpuTiler: self.gpuTilerHistory,
+                        gpuMemory: self.gpuMemoryHistory,
+                        memory: self.memoryHistory,
+                        memoryPressure: self.memoryPressureHistory,
+                        cpuTemp: self.cpuTempHistory,
+                        gpuTemp: self.gpuTempHistory,
+                        cpuPower: self.cpuPowerHistory,
+                        gpuPower: self.gpuPowerHistory,
+                        systemPower: self.systemPowerHistory,
+                        diskRead: self.diskReadHistory,
+                        diskWrite: self.diskWriteHistory,
+                        netDown: self.netDownHistory,
+                        netUp: self.netUpHistory,
+                        fanRPM: self.fanRPMHistory
                     )
-                },
-                history: RemoteHistoryBundle(
-                    cpuTotal: self.cpuTotalHistory,
-                    cpuCores: self.cpuCoreHistory,
-                    gpuDevice: self.gpuDeviceHistory,
-                    gpuRenderer: self.gpuRendererHistory,
-                    gpuTiler: self.gpuTilerHistory,
-                    gpuMemory: self.gpuMemoryHistory,
-                    memory: self.memoryHistory,
-                    memoryPressure: self.memoryPressureHistory,
-                    cpuTemp: self.cpuTempHistory,
-                    gpuTemp: self.gpuTempHistory,
-                    cpuPower: self.cpuPowerHistory,
-                    gpuPower: self.gpuPowerHistory,
-                    systemPower: self.systemPowerHistory,
-                    diskRead: self.diskReadHistory,
-                    diskWrite: self.diskWriteHistory,
-                    netDown: self.netDownHistory,
-                    netUp: self.netUpHistory,
-                    fanRPM: self.fanRPMHistory
                 )
-            )
-            self.packetLock.lock()
-            self.latestPacket = remotePacket
-            self.packetLock.unlock()
+                self.packetLock.lock()
+                self.latestPacket = remotePacket
+                self.packetLock.unlock()
+            }
 
             if now - self.lastSharedSaveTime >= 2.0 {
                 self.lastSharedSaveTime = now

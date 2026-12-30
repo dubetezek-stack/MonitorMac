@@ -196,6 +196,7 @@ final class FanControlManager: ObservableObject {
     private var lastAppliedByFan: [Int: Double] = [:]
     private var lastAutoByFan: [Int: Bool] = [:]
     private var lastCommandSentAt: Date = .distantPast
+    private var lastConflictCheckAt: Date = .distantPast
     private var installerPollTask: Task<Void, Never>?
     private let socketQueue = DispatchQueue(label: "com.monitormac.fancontrol.ipc", qos: .userInitiated)
 
@@ -374,7 +375,6 @@ final class FanControlManager: ObservableObject {
 
     // MARK: - Control Loop (called every 1s from SystemMonitorStore)
     func evaluate(snapshot: TelemetrySnapshot) {
-        checkMacsFanControlConflict()
         guard isEnabled, helperConnected, !snapshot.fans.isEmpty else {
             if !isEnabled {
                 activeReason = "Controle desativado (macOS gerenciando)"
@@ -382,6 +382,11 @@ final class FanControlManager: ObservableObject {
                 activeReason = "Aguardando autorização do helper"
             }
             return
+        }
+
+        if Date().timeIntervalSince(lastConflictCheckAt) >= 10.0 {
+            lastConflictCheckAt = Date()
+            checkMacsFanControlConflict()
         }
 
         if !independentControl && mode == .auto {

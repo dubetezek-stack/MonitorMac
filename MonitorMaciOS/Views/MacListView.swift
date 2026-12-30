@@ -2,13 +2,14 @@ import SwiftUI
 
 struct MacListView: View {
     @ObservedObject private var browser = IOSMacBrowser.shared
+    @ObservedObject private var localPhone = LocaliPhoneStore.shared
     @State private var showAddSheet = false
     @State private var selectedTarget: IOSMacTarget?
     @State private var pinPromptTarget: IOSMacTarget?
     @State private var pinInput = ""
 
     private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.4.8"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.5.0"
     }
 
     var body: some View {
@@ -78,6 +79,61 @@ struct MacListView: View {
                         .stroke(AppTheme.borderHairline, lineWidth: 1)
                 )
 
+                // Local iPhone monitoring section
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("ESTE IPHONE")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(AppTheme.textMuted)
+                        .tracking(0.8)
+
+                    NavigationLink {
+                        LocaliPhoneDashboardView()
+                    } label: {
+                        HStack(spacing: 12) {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                    .fill(AppTheme.cpuPerf.opacity(0.14))
+                                    .frame(width: 44, height: 44)
+                                Image(systemName: "iphone")
+                                    .font(.system(size: 19, weight: .semibold))
+                                    .foregroundStyle(AppTheme.cpuPerf)
+                            }
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 6) {
+                                    Circle().fill(AppTheme.gpuDevice).frame(width: 7, height: 7)
+                                    Text(localPhone.snapshot?.deviceName ?? UIDevice.current.name)
+                                        .font(.system(size: 15.5, weight: .semibold))
+                                        .foregroundStyle(AppTheme.textPrimary)
+                                        .lineLimit(1)
+                                }
+                                if let s = localPhone.snapshot {
+                                    Text("CPU \(Int(s.cpuTotalPercent.rounded()))% · RAM \(Int(s.memoryUsedPercent.rounded()))% · \(s.batteryPercent.map { "\(Int($0.rounded()))%" } ?? "—") · \(s.thermalStateLabel)")
+                                        .font(.system(size: 11.5).monospacedDigit())
+                                        .foregroundStyle(AppTheme.textSecondary)
+                                        .lineLimit(1)
+                                } else {
+                                    Text("Lendo sensores locais do iPhone…")
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(AppTheme.textSecondary)
+                                }
+                            }
+                            Spacer(minLength: 6)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(AppTheme.textMuted)
+                        }
+                        .padding(13)
+                        .background(AppTheme.bgCard)
+                        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                .stroke(AppTheme.cpuPerf.opacity(0.32), lineWidth: 1)
+                        )
+                        .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+
                 // Discovered Macs on LAN
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
@@ -128,6 +184,9 @@ struct MacListView: View {
                         .foregroundStyle(AppTheme.cpuPerf)
                 }
             }
+        }
+        .onAppear {
+            localPhone.start()
         }
         .refreshable {
             browser.restart()
