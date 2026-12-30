@@ -342,7 +342,7 @@ private final class SMCFanController {
             let tgType = fromFourCC(fan.targetKey.type).trimmingCharacters(in: .whitespaces)
             fanParts.append("F\(fan.index):md=\(mdName),tg=\(fan.targetKey.name)(\(tgType)),mode=\(modeVal),ac=\(acVal),rng=\(Int(fan.minRPM))..\(Int(fan.maxRPM))")
         }
-        return "v1.4.6 fans=\(fans.count) Ftst=\(ftstStr) FS!=\(fsStr) [\(fanParts.joined(separator: " | "))]"
+        return "v1.4.7 fans=\(fans.count) Ftst=\(ftstStr) FS!=\(fsStr) [\(fanParts.joined(separator: " | "))]"
     }
 
     func statusJSON() -> String {
@@ -365,7 +365,7 @@ private final class SMCFanController {
     }
 
     func printCheck() {
-        print("MonitorMacFanHelper v1.4.6 — SMC check (uid=\(getuid()))")
+        print("MonitorMacFanHelper v1.4.7 — SMC check (uid=\(getuid()))")
         print("Ftst key: \(ftstKey?.name ?? "none") | FS! present: \(fsForceKey != nil)")
         print("Fans detected: \(fans.count)")
         for fan in fans {
@@ -479,7 +479,7 @@ func handleCommand(_ line: String) -> String {
         stateLock.lock()
         lastKeepAlive = Date()
         stateLock.unlock()
-        return "OK v1.4.6 fans=\(controller.fans.count)"
+        return "OK v1.4.7 fans=\(controller.fans.count)"
 
     case "DIAG":
         return "OK \(controller.diagSummary())"

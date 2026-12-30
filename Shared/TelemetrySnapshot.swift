@@ -232,6 +232,7 @@ struct RemoteHistoryBundle: Codable, Sendable, Equatable {
     let diskWrite: [Double]
     let netDown: [Double]
     let netUp: [Double]
+    var fanRPM: [[Double]]? = nil
 }
 
 struct RemoteTelemetryPacket: Codable, Sendable, Equatable {

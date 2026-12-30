@@ -47,6 +47,7 @@ final class SystemMonitorStore: ObservableObject {
     @Published private(set) var diskWriteHistory: [Double] = Array(repeating: 0, count: historyLength)
     @Published private(set) var netDownHistory: [Double] = Array(repeating: 0, count: historyLength)
     @Published private(set) var netUpHistory: [Double] = Array(repeating: 0, count: historyLength)
+    @Published private(set) var fanRPMHistory: [[Double]] = []
 
     @Published var refreshInterval: TimeInterval = 1.0 {
         didSet {
@@ -312,6 +313,16 @@ final class SystemMonitorStore: ObservableObject {
         if let mp = h.memoryPressure {
             self.memoryPressureHistory = mp
         }
+        if let remoteFans = h.fanRPM, !remoteFans.isEmpty {
+            self.fanRPMHistory = remoteFans
+        } else if !packet.snapshot.fans.isEmpty {
+            if self.fanRPMHistory.count != packet.snapshot.fans.count {
+                self.fanRPMHistory = Array(repeating: Array(repeating: 0, count: Self.historyLength), count: packet.snapshot.fans.count)
+            }
+            for (idx, fan) in packet.snapshot.fans.enumerated() {
+                self.appendHistory(&self.fanRPMHistory[idx], value: fan.rpm)
+            }
+        }
         self.cpuTempHistory = h.cpuTemp
         self.gpuTempHistory = h.gpuTemp
         self.cpuPowerHistory = h.cpuPower
@@ -466,6 +477,14 @@ final class SystemMonitorStore: ObservableObject {
             self.appendHistory(&self.diskWriteHistory, value: snap.diskWriteBytesPerSec / 1_048_576.0)
             self.appendHistory(&self.netDownHistory, value: snap.netDownBytesPerSec * 8.0 / 1_000_000.0)
             self.appendHistory(&self.netUpHistory, value: snap.netUpBytesPerSec * 8.0 / 1_000_000.0)
+            if !snap.fans.isEmpty {
+                if self.fanRPMHistory.count != snap.fans.count {
+                    self.fanRPMHistory = Array(repeating: Array(repeating: 0, count: Self.historyLength), count: snap.fans.count)
+                }
+                for (idx, fan) in snap.fans.enumerated() {
+                    self.appendHistory(&self.fanRPMHistory[idx], value: fan.rpm)
+                }
+            }
 
             // Update cached remote telemetry packet
             let remotePacket = RemoteTelemetryPacket(
@@ -520,7 +539,8 @@ final class SystemMonitorStore: ObservableObject {
                     diskRead: self.diskReadHistory,
                     diskWrite: self.diskWriteHistory,
                     netDown: self.netDownHistory,
-                    netUp: self.netUpHistory
+                    netUp: self.netUpHistory,
+                    fanRPM: self.fanRPMHistory
                 )
             )
             self.packetLock.lock()

@@ -211,15 +211,55 @@ struct ThermalDetailView: View {
                             .font(.system(size: 12))
                             .foregroundStyle(AppTheme.textSecondary)
                     } else {
-                        HStack(spacing: 14) {
-                            ForEach(snap.fans) { fan in
-                                fanCard(fan)
+                        VStack(spacing: 10) {
+                            HStack(spacing: 14) {
+                                ForEach(snap.fans) { fan in
+                                    fanCard(fan)
+                                        .hoverHelp(
+                                            id: "fan-\(fan.id)",
+                                            title: fan.name,
+                                            detail: "Rotação real em RPM (rotações por minuto) lida da chave F\(fan.id)Ac do AppleSMC, comparada à faixa mínima e máxima da ventoinha.",
+                                            accent: AppTheme.gpuRenderer
+                                        )
+                                }
+                            }
+
+                            HStack(spacing: 14) {
+                                ForEach(Array(snap.fans.enumerated()), id: \.element.id) { idx, fan in
+                                    let accent: Color = idx == 0 ? AppTheme.gpuRenderer : (idx == 1 ? AppTheme.cpuPerf : AppTheme.netTeal)
+                                    let values: [Double] = idx < store.fanRPMHistory.count
+                                        ? store.fanRPMHistory[idx]
+                                        : Array(repeating: fan.rpm, count: SystemMonitorStore.historyLength)
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        HStack {
+                                            Text("\(fan.name) — 60s")
+                                                .font(.system(size: 11.5, weight: .semibold))
+                                                .foregroundStyle(AppTheme.textSecondary)
+                                            Spacer()
+                                            Text("\(Formatters.formatRPM(fan.rpm)) (\(Int(fan.percent.rounded()))%)")
+                                                .font(.system(size: 11.5, weight: .bold).monospacedDigit())
+                                                .foregroundStyle(accent)
+                                        }
+                                        TaskManagerChart(
+                                            values: values,
+                                            maxValue: max(fan.maxRPM, 1000),
+                                            minValue: 0,
+                                            accent: accent,
+                                            horizontalGridLines: 3,
+                                            verticalGridLines: 10,
+                                            topRightLabel: "\(Formatters.formatInt(Int(fan.maxRPM))) RPM",
+                                            lineWidth: 1.8
+                                        )
+                                        .frame(height: 112)
+                                    }
+                                    .frame(maxWidth: .infinity)
                                     .hoverHelp(
-                                        id: "fan-\(fan.id)",
-                                        title: fan.name,
-                                        detail: "Rotação real em RPM (rotações por minuto) lida da chave F\(fan.id)Ac do AppleSMC, comparada à faixa mínima e máxima da ventoinha.",
-                                        accent: AppTheme.gpuRenderer
+                                        id: "fan-chart-\(fan.id)",
+                                        title: "Histórico da \(fan.name)",
+                                        detail: "Variação da velocidade em RPM nos últimos 60 segundos (faixa \(Formatters.formatInt(Int(fan.minRPM)))–\(Formatters.formatInt(Int(fan.maxRPM))) RPM).",
+                                        accent: accent
                                     )
+                                }
                             }
                         }
                     }
