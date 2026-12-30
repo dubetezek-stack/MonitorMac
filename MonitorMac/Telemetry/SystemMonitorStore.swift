@@ -26,6 +26,8 @@ final class SystemMonitorStore: ObservableObject {
     @Published private(set) var remoteState: RemoteConnectionState = .local
     @Published private(set) var remoteLatencyMs: Int?
     @Published private(set) var remoteAppVersion: String?
+    @Published private(set) var remoteDeviceKind: String?
+    @Published private(set) var remoteDeviceModel: String?
 
     // Ring buffers (60 points)
     private(set) var cpuTotalHistory: [Double] = Array(repeating: 0, count: historyLength)
@@ -114,6 +116,8 @@ final class SystemMonitorStore: ObservableObject {
         if let remoteTarget {
             self.remoteState = .connecting
             self.remoteAppVersion = remoteTarget.appVersion
+            self.remoteDeviceKind = remoteTarget.deviceKind
+            self.remoteDeviceModel = remoteTarget.deviceModel
             self.cpuCoreHistory = []
         } else {
             self.remoteState = .local
@@ -268,7 +272,14 @@ final class SystemMonitorStore: ObservableObject {
             }
 
             await MainActor.run { [weak self] in
-                self?.remoteAppVersion = info.appVersion
+                guard let self else { return }
+                self.remoteAppVersion = info.appVersion
+                if let kind = info.deviceKind, !kind.isEmpty {
+                    self.remoteDeviceKind = kind
+                }
+                if let model = info.deviceModel, !model.isEmpty {
+                    self.remoteDeviceModel = model
+                }
             }
         }
     }
@@ -279,6 +290,12 @@ final class SystemMonitorStore: ObservableObject {
         self.remoteLatencyMs = latencyMs
         if let v = packet.appVersion, !v.isEmpty {
             self.remoteAppVersion = v
+        }
+        if let kind = packet.snapshot.deviceKind, !kind.isEmpty {
+            self.remoteDeviceKind = kind
+        }
+        if let model = packet.snapshot.deviceModel, !model.isEmpty {
+            self.remoteDeviceModel = model
         }
         self.snapshot = packet.snapshot
         self.thermalDetail = ThermalSnapshot(
@@ -448,6 +465,7 @@ final class SystemMonitorStore: ObservableObject {
             chipName: cpu.chipName,
             osVersion: cpu.osVersion,
             hostName: hostName,
+            deviceKind: "mac",
             cpuTotalPercent: cpu.totalPercent,
             cpuCores: cpu.cores,
             cpuTier0Name: cpu.tier0Name,

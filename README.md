@@ -32,8 +32,8 @@ Monitor de desempenho nativo para **macOS** (Swift + SwiftUI) inspirado no **Ger
 
 ### Opção 1: Instalador `.dmg` ou `.pkg`
 Baixe a versão mais recente na aba **Releases** do GitHub:
-- **`MonitorMac-1.5.0.dmg`**: arraste `MonitorMac.app` para `Applications`.
-- **`MonitorMac-1.5.0.pkg`**: assistente padrão do macOS (fecha a versão antiga, substitui `/Applications/MonitorMac.app`, aceita Touch ID e abre a nova versão automaticamente).
+- **`MonitorMac-1.6.0.dmg`**: arraste `MonitorMac.app` para `Applications`.
+- **`MonitorMac-1.6.0.pkg`**: assistente padrão do macOS (fecha a versão antiga, substitui `/Applications/MonitorMac.app`, aceita Touch ID e abre a nova versão automaticamente).
 
 > Como o app é assinado localmente (ad-hoc), na primeira abertura no macOS pode ser necessário clicar com o botão direito → **Abrir** (ou permitir em *Ajustes do Sistema → Privacidade e Segurança*).
 
@@ -51,11 +51,11 @@ open MonitorMac.xcodeproj
 
 # Gerar app Release + instaladores DMG e PKG em dist/
 chmod +x scripts/build_installer.sh
-./scripts/build_installer.sh 1.5.0
+./scripts/build_installer.sh 1.6.0
 ```
 
-### App para iPhone / iPad (`MonitorMac iOS`)
-O mesmo projeto `MonitorMac.xcodeproj` agora inclui o app nativo **MonitorMac iOS** (SwiftUI, modo escuro, português), que descobre automaticamente seus Macs na rede Wi-Fi via Bonjour (`_monitormac._tcp`) e também aceita IP/PIN manual.
+### App para iPhone / iPad (`iPhone Monitor`)
+O mesmo projeto `MonitorMac.xcodeproj` inclui o app nativo **iPhone Monitor** (SwiftUI, modo escuro, português), com monitoramento local do iPhone, modo remoto bidirecional (permite ver o iPhone pelo Mac e o Mac pelo iPhone via `_monitormac._tcp`) e verificador de updates `.ipa` via GitHub Releases.
 
 Para instalar no seu iPhone:
 1. Conecte o iPhone ao Mac por cabo (ou Wi-Fi pareado no Xcode).

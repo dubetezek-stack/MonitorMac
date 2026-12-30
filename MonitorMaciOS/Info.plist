@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>pt-BR</string>
 	<key>CFBundleDisplayName</key>
-	<string>MonitorMac</string>
+	<string>iPhone Monitor</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -17,9 +17,9 @@
 	<key>CFBundlePackageType</key>
 	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.5.0</string>
+	<string>1.6.0</string>
 	<key>CFBundleVersion</key>
-	<string>16</string>
+	<string>17</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIUserInterfaceStyle</key>
@@ -45,7 +45,7 @@
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>O MonitorMac usa a rede local para descobrir seus Macs e exibir CPU, GPU, Memória, Temperatura e Ventoinhas ao vivo.</string>
+	<string>O iPhone Monitor usa a rede local para descobrir seus Macs e compartilhar o desempenho deste iPhone ao vivo.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_monitormac._tcp</string>

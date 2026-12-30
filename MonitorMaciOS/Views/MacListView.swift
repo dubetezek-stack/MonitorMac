@@ -3,13 +3,15 @@ import SwiftUI
 struct MacListView: View {
     @ObservedObject private var browser = IOSMacBrowser.shared
     @ObservedObject private var localPhone = LocaliPhoneStore.shared
+    @ObservedObject private var remoteServer = IOSRemoteServer.shared
+    @ObservedObject private var updateManager = IOSUpdateManager.shared
     @State private var showAddSheet = false
     @State private var selectedTarget: IOSMacTarget?
     @State private var pinPromptTarget: IOSMacTarget?
     @State private var pinInput = ""
 
     private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.5.0"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.6.0"
     }
 
     var body: some View {
@@ -26,8 +28,8 @@ struct MacListView: View {
 
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
-                            Text("MonitorMac")
-                                .font(.system(size: 22, weight: .bold))
+                            Text("iPhone Monitor")
+                                .font(.system(size: 21, weight: .bold))
                                 .foregroundStyle(AppTheme.textPrimary)
                             Text("v\(appVersion)")
                                 .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
@@ -37,13 +39,28 @@ struct MacListView: View {
                                 .background(AppTheme.cpuPerf.opacity(0.14))
                                 .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
                         }
-                        Text("Monitoramento ao vivo pela rede local")
+                        Text("Monitoramento local e pela rede Wi-Fi")
                             .font(.system(size: 12.5))
                             .foregroundStyle(AppTheme.textSecondary)
                     }
                     Spacer()
+                    Button {
+                        updateManager.checkForUpdates(silent: false)
+                    } label: {
+                        Text(updateButtonTitle)
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(updateButtonColor)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .background(updateButtonColor.opacity(0.14))
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
                 }
                 .padding(.top, 4)
+
+                // GitHub Releases .ipa update banner
+                updateBannerView
 
                 // Live discovery indicator
                 HStack(spacing: 9) {
@@ -132,6 +149,8 @@ struct MacListView: View {
                         .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
                     }
                     .buttonStyle(.plain)
+
+                    remoteShareCard
                 }
 
                 // Discovered Macs on LAN
@@ -187,6 +206,7 @@ struct MacListView: View {
         }
         .onAppear {
             localPhone.start()
+            remoteServer.refreshIP()
         }
         .refreshable {
             browser.restart()
@@ -231,7 +251,7 @@ struct MacListView: View {
                     RoundedRectangle(cornerRadius: 11, style: .continuous)
                         .fill(AppTheme.netTeal.opacity(0.14))
                         .frame(width: 44, height: 44)
-                    Image(systemName: mac.displayName.lowercased().contains("mini") ? "macmini.fill" : "laptopcomputer")
+                    Image(systemName: deviceIcon(for: mac))
                         .font(.system(size: 19, weight: .semibold))
                         .foregroundStyle(AppTheme.netTeal)
                 }
@@ -339,6 +359,230 @@ struct MacListView: View {
                 .stroke(AppTheme.borderHairline, lineWidth: 1)
         )
     }
+
+    private func deviceIcon(for target: IOSMacTarget) -> String {
+        switch target.deviceKind?.lowercased() {
+        case "iphone": return "iphone"
+        case "ipad": return "ipad"
+        default:
+            return target.displayName.lowercased().contains("mini") ? "macmini.fill" : "laptopcomputer"
+        }
+    }
+
+    private var remoteShareCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Image(systemName: remoteServer.isRunning ? "antenna.radiowaves.left.and.right" : "network")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(remoteServer.isRunning ? AppTheme.netTeal : AppTheme.textMuted)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Modo Remoto (Ver no Mac)")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(AppTheme.textPrimary)
+                    Text(remoteServer.isRunning
+                         ? "Ativo em \(remoteServer.localIPAddress):\(String(remoteServer.port)) · \(remoteServer.recentClientsCount) conectado(s)"
+                         : "Permite abrir este iPhone no MonitorMac")
+                        .font(.system(size: 11).monospacedDigit())
+                        .foregroundStyle(remoteServer.isRunning ? AppTheme.netTeal : AppTheme.textSecondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                Toggle("", isOn: $remoteServer.isEnabled)
+                    .labelsHidden()
+                    .tint(AppTheme.netTeal)
+            }
+
+            if let err = remoteServer.lastError {
+                Text("Erro: \(err)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(AppTheme.thermalHot)
+            }
+
+            if remoteServer.isEnabled {
+                Divider().overlay(AppTheme.borderHairline)
+                HStack(spacing: 10) {
+                    Toggle("Exigir PIN", isOn: $remoteServer.requirePIN)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(AppTheme.textSecondary)
+                        .tint(AppTheme.cpuSuper)
+                }
+                if remoteServer.requirePIN {
+                    HStack(spacing: 8) {
+                        Image(systemName: "lock.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(AppTheme.cpuSuper)
+                        Text("PIN: \(remoteServer.pinCode)")
+                            .font(.system(size: 13, weight: .bold).monospacedDigit())
+                            .foregroundStyle(AppTheme.textPrimary)
+                        Spacer()
+                        Button {
+                            remoteServer.regeneratePIN()
+                        } label: {
+                            Label("Gerar novo", systemImage: "arrow.triangle.2.circlepath")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(AppTheme.cpuSuper)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(AppTheme.cpuSuper.opacity(0.10))
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
+                Text("Mantenha o app aberto na mesma rede Wi-Fi para o Mac receber os dados ao vivo (tela permanece ligada enquanto ativo).")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(AppTheme.textMuted)
+            }
+        }
+        .padding(12)
+        .background(AppTheme.bgCard)
+        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .stroke(remoteServer.isRunning ? AppTheme.netTeal.opacity(0.45) : AppTheme.borderHairline, lineWidth: 1)
+        )
+    }
+
+    private var updateButtonTitle: String {
+        switch updateManager.status {
+        case .checking: return "Verificando…"
+        case .upToDate: return "Atualizado ✓"
+        case .available(let r): return "Nova v\(r.version)"
+        case .downloading(let p): return "\(Int((p * 100).rounded()))%"
+        case .readyToShare: return "IPA pronto"
+        case .error: return "Tentar"
+        case .idle: return "Updates"
+        }
+    }
+
+    private var updateButtonColor: Color {
+        switch updateManager.status {
+        case .available, .readyToShare: return AppTheme.gpuDevice
+        case .upToDate: return AppTheme.gpuDevice
+        case .downloading: return AppTheme.cpuPerf
+        case .error: return AppTheme.thermalOrange
+        case .checking, .idle: return AppTheme.netTeal
+        }
+    }
+
+    @ViewBuilder
+    private var updateBannerView: some View {
+        switch updateManager.status {
+        case .available(let info):
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.down.circle.fill")
+                        .foregroundStyle(AppTheme.gpuDevice)
+                    Text("Nova versão disponível: **iPhone Monitor v\(info.version)**")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(AppTheme.textPrimary)
+                    Spacer()
+                }
+                Text("Pacote: \(info.ipaFileName) (GitHub Releases)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(AppTheme.textSecondary)
+                    .lineLimit(1)
+                HStack(spacing: 8) {
+                    Button {
+                        updateManager.downloadIPA(info)
+                    } label: {
+                        Label("Baixar .ipa", systemImage: "arrow.down.to.line")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+
+                    Link("Ver no GitHub", destination: info.htmlURL)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(AppTheme.cpuPerf)
+
+                    Spacer()
+                    Button("Depois") { updateManager.dismissBanner() }
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(AppTheme.textMuted)
+                }
+            }
+            .padding(12)
+            .background(AppTheme.gpuDevice.opacity(0.12))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(AppTheme.gpuDevice.opacity(0.35), lineWidth: 1))
+
+        case .downloading(let progress):
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    ProgressView(value: progress)
+                        .tint(AppTheme.cpuPerf)
+                    Text("\(Int((progress * 100).rounded()))%")
+                        .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(AppTheme.textPrimary)
+                }
+                Text("Baixando pacote .ipa do GitHub…")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(AppTheme.textSecondary)
+            }
+            .padding(12)
+            .background(AppTheme.cpuPerf.opacity(0.12))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(AppTheme.cpuPerf.opacity(0.32), lineWidth: 1))
+
+        case .readyToShare(let info, let ipaURL):
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(AppTheme.gpuDevice)
+                    Text("\(info.ipaFileName) pronto para instalar")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(AppTheme.textPrimary)
+                    Spacer()
+                }
+                Text("O iOS não permite autoinstalação silenciosa: compartilhe o .ipa com SideStore, AltStore, Arquivos ou Xcode.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(AppTheme.textSecondary)
+                HStack(spacing: 10) {
+                    ShareLink(item: ipaURL) {
+                        Label("Compartilhar .ipa", systemImage: "square.and.arrow.up")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+
+                    Link("GitHub", destination: info.htmlURL)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(AppTheme.cpuPerf)
+
+                    Spacer()
+                    Button("Fechar") { updateManager.dismissBanner() }
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(AppTheme.textMuted)
+                }
+            }
+            .padding(12)
+            .background(AppTheme.gpuDevice.opacity(0.12))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(AppTheme.gpuDevice.opacity(0.35), lineWidth: 1))
+
+        case .error(let msg):
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(AppTheme.thermalOrange)
+                Text(msg)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(AppTheme.textPrimary)
+                    .lineLimit(2)
+                Spacer()
+                Button("OK") { updateManager.dismissBanner() }
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(AppTheme.thermalOrange)
+            }
+            .padding(11)
+            .background(AppTheme.thermalOrange.opacity(0.14))
+            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(AppTheme.thermalOrange.opacity(0.35), lineWidth: 1))
+
+        default:
+            EmptyView()
+        }
+    }
 }
 
 private struct AddMacSheet: View {
@@ -432,7 +676,9 @@ private struct AddMacSheet: View {
                     pinRequired: info.pinRequired,
                     pin: cleanPIN.isEmpty ? nil : cleanPIN,
                     appVersion: info.appVersion,
-                    isManual: true
+                    isManual: true,
+                    deviceKind: info.deviceKind,
+                    deviceModel: info.deviceModel
                 )
                 dismiss()
                 onConnected(target)

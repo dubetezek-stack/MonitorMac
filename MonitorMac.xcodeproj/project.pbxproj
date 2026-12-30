@@ -72,6 +72,8 @@
 		I00000000000000000000014 /* MacDashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000084 /* MacDashboardView.swift */; };
 		I00000000000000000000015 /* LocaliPhoneMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000087 /* LocaliPhoneMonitor.swift */; };
 		I00000000000000000000016 /* LocaliPhoneDashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000088 /* LocaliPhoneDashboardView.swift */; };
+		I00000000000000000000017 /* IOSRemoteServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000089 /* IOSRemoteServer.swift */; };
+		I00000000000000000000018 /* IOSUpdateManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000008A /* IOSUpdateManager.swift */; };
 		I00000000000000000000020 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000085 /* Assets.xcassets */; };
 		I00000000000000000000030 /* Network.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FR0000000000000000000005 /* Network.framework */; };
 		I00000000000000000000031 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FR0000000000000000000002 /* Metal.framework */; };
@@ -187,6 +189,8 @@
 		F00000000000000000000086 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		F00000000000000000000087 /* LocaliPhoneMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocaliPhoneMonitor.swift; sourceTree = "<group>"; };
 		F00000000000000000000088 /* LocaliPhoneDashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocaliPhoneDashboardView.swift; sourceTree = "<group>"; };
+		F00000000000000000000089 /* IOSRemoteServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSRemoteServer.swift; sourceTree = "<group>"; };
+		F0000000000000000000008A /* IOSUpdateManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSUpdateManager.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -360,6 +364,7 @@
 				F00000000000000000000080 /* MonitorMaciOSApp.swift */,
 				G00000000000000000000016 /* Telemetry */,
 				G00000000000000000000014 /* Networking */,
+				G00000000000000000000017 /* Updates */,
 				G00000000000000000000015 /* Views */,
 				F00000000000000000000085 /* Assets.xcassets */,
 				F00000000000000000000086 /* Info.plist */,
@@ -380,8 +385,17 @@
 			children = (
 				F00000000000000000000081 /* IOSMacBrowser.swift */,
 				F00000000000000000000082 /* IOSRemoteStore.swift */,
+				F00000000000000000000089 /* IOSRemoteServer.swift */,
 			);
 			path = Networking;
+			sourceTree = "<group>";
+		};
+		G00000000000000000000017 /* Updates */ = {
+			isa = PBXGroup;
+			children = (
+				F0000000000000000000008A /* IOSUpdateManager.swift */,
+			);
+			path = Updates;
 			sourceTree = "<group>";
 		};
 		G00000000000000000000015 /* Views */ = {
@@ -619,6 +633,8 @@
 				I00000000000000000000014 /* MacDashboardView.swift in Sources */,
 				I00000000000000000000015 /* LocaliPhoneMonitor.swift in Sources */,
 				I00000000000000000000016 /* LocaliPhoneDashboardView.swift in Sources */,
+				I00000000000000000000017 /* IOSRemoteServer.swift in Sources */,
+				I00000000000000000000018 /* IOSUpdateManager.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -645,10 +661,10 @@
 				CLANG_ENABLE_MODULES = YES;
 				CLANG_ENABLE_OBJC_ARC = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 17;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.5.0;
+				MARKETING_VERSION = 1.6.0;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = macosx;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
@@ -663,10 +679,10 @@
 				CLANG_ENABLE_MODULES = YES;
 				CLANG_ENABLE_OBJC_ARC = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 17;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.5.0;
+				MARKETING_VERSION = 1.6.0;
 				SDKROOT = macosx;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";

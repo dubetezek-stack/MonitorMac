@@ -59,6 +59,8 @@ struct TelemetrySnapshot: Codable, Sendable, Equatable {
     let chipName: String
     let osVersion: String
     var hostName: String? = nil
+    var deviceKind: String? = nil     // "mac", "iphone", "ipad"
+    var deviceModel: String? = nil    // e.g. "iPhone 17 Pro Max"
 
     // CPU
     let cpuTotalPercent: Double
@@ -125,6 +127,8 @@ struct TelemetrySnapshot: Codable, Sendable, Equatable {
     let thermalStateLevel: Int
     var fanControlMode: String? = nil
     var fanTargetRPM: Double? = nil
+    var batteryPercent: Double? = nil
+    var batteryStateLabel: String? = nil
 
     // Disk
     let diskReadBytesPerSec: Double
@@ -181,6 +185,8 @@ struct RemoteHostInfo: Codable, Sendable, Equatable {
     let gpuCores: Int
     let memoryGB: Double
     let pinRequired: Bool
+    var deviceKind: String? = nil
+    var deviceModel: String? = nil
 }
 
 struct RemoteProcessMetric: Codable, Identifiable, Sendable, Equatable {

@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import UIKit
 import Darwin
 
 struct IOSMacTarget: Identifiable, Hashable, Codable, Sendable {
@@ -12,6 +13,8 @@ struct IOSMacTarget: Identifiable, Hashable, Codable, Sendable {
     var pin: String?
     var appVersion: String? = nil
     var isManual: Bool = false
+    var deviceKind: String? = nil
+    var deviceModel: String? = nil
 
     var hostPortKey: String { "\(host):\(port)" }
 }
@@ -135,6 +138,8 @@ final class IOSMacBrowser: ObservableObject {
             var txtIP: String?
             var txtPort: Int?
             var appVersion: String?
+            var deviceKind: String?
+            var deviceModel: String?
 
             if case let .bonjour(txt) = result.metadata {
                 if let c = txt.dictionary["chip"] { chip = c }
@@ -143,10 +148,18 @@ final class IOSMacBrowser: ObservableObject {
                 if let ip = txt.dictionary["ip"], Self.isValidIPv4(ip) { txtIP = ip }
                 if let portStr = txt.dictionary["port"], let parsed = Int(portStr), parsed > 0 { txtPort = parsed }
                 if let ver = txt.dictionary["ver"], !ver.isEmpty { appVersion = ver }
+                if let kind = txt.dictionary["kind"], !kind.isEmpty { deviceKind = kind }
+                if let model = txt.dictionary["model"], !model.isEmpty { deviceModel = model }
             }
 
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                // Skip this iPhone's own advertised remote service
+                if hostName == UIDevice.current.name && IOSRemoteServer.shared.isRunning {
+                    self.resolvedByEndpoint.removeValue(forKey: key)
+                    self.discoveredMacs = Array(self.resolvedByEndpoint.values).sorted { $0.displayName < $1.displayName }
+                    return
+                }
                 if let ipv4 = txtIP {
                     let portInt = txtPort ?? Self.defaultPort
                     let hostKey = "\(ipv4):\(portInt)"
@@ -159,7 +172,9 @@ final class IOSMacBrowser: ObservableObject {
                         pinRequired: pinRequired,
                         pin: self.savedPIN(forHostKey: hostKey),
                         appVersion: appVersion,
-                        isManual: false
+                        isManual: false,
+                        deviceKind: deviceKind,
+                        deviceModel: deviceModel
                     )
                     self.resolvedByEndpoint[key] = target
                     self.discoveredMacs = Array(self.resolvedByEndpoint.values).sorted { $0.displayName < $1.displayName }
@@ -170,7 +185,9 @@ final class IOSMacBrowser: ObservableObject {
                         displayName: hostName,
                         chip: chip,
                         pinRequired: pinRequired,
-                        appVersion: appVersion
+                        appVersion: appVersion,
+                        deviceKind: deviceKind,
+                        deviceModel: deviceModel
                     )
                 }
             }
@@ -196,7 +213,9 @@ final class IOSMacBrowser: ObservableObject {
         displayName: String,
         chip: String,
         pinRequired: Bool,
-        appVersion: String?
+        appVersion: String?,
+        deviceKind: String?,
+        deviceModel: String?
     ) {
         let params = NWParameters.tcp
         if let ipOpts = params.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options {
@@ -229,7 +248,9 @@ final class IOSMacBrowser: ObservableObject {
                             pinRequired: pinRequired,
                             pin: self.savedPIN(forHostKey: hostKey),
                             appVersion: appVersion,
-                            isManual: false
+                            isManual: false,
+                            deviceKind: deviceKind,
+                            deviceModel: deviceModel
                         )
                         self.resolvedByEndpoint[key] = target
                         self.discoveredMacs = Array(self.resolvedByEndpoint.values).sorted { $0.displayName < $1.displayName }

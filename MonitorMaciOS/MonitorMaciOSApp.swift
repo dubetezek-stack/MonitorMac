@@ -15,6 +15,7 @@ struct MonitorMaciOSApp: App {
                 switch phase {
                 case .active:
                     IOSMacBrowser.shared.start()
+                    IOSRemoteServer.shared.restoreIfEnabled()
                 case .background:
                     IOSMacBrowser.shared.stop()
                 default:
@@ -23,6 +24,8 @@ struct MonitorMaciOSApp: App {
             }
             .onAppear {
                 IOSMacBrowser.shared.start()
+                IOSRemoteServer.shared.restoreIfEnabled()
+                IOSUpdateManager.shared.startAutoCheck()
             }
         }
     }

@@ -236,27 +236,33 @@ struct MainWindowView: View {
     }
 
     private var sidebar: some View {
+        let remoteKind = (store.remoteDeviceKind ?? store.remoteTarget?.deviceKind)?.lowercased()
+        let isRemoteIOS = (remoteKind == "iphone" || remoteKind == "ipad")
+        let remoteModel = store.remoteDeviceModel ?? store.remoteTarget?.deviceModel
         let appBuild = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
         let remoteVer = store.remoteAppVersion ?? store.remoteTarget?.appVersion
         let badgeText: String = store.isRemote
             ? (remoteVer.map { "v\($0)" } ?? "Remoto")
             : "v\(updateManager.currentVersion)"
         let badgeColor: Color = store.isRemote ? AppTheme.netTeal : AppTheme.cpuPerf
+        let brandIcon: String = isRemoteIOS ? (remoteKind == "ipad" ? "ipad" : "iphone") : "waveform.path.ecg"
+        let brandTitle: String = isRemoteIOS ? "iPhone Monitor" : "MonitorMac"
         let brandHelpTitle: String = store.isRemote
-            ? "MonitorMac Remoto \(remoteVer.map { "v\($0)" } ?? "")".trimmingCharacters(in: .whitespaces)
+            ? "\(brandTitle) Remoto \(remoteVer.map { "v\($0)" } ?? "")".trimmingCharacters(in: .whitespaces)
             : "MonitorMac v\(updateManager.currentVersion)"
         let brandHelpDetail: String = store.isRemote
-            ? "\(store.snapshot?.chipName ?? "Apple Silicon") · \(store.snapshot?.osVersion ?? "macOS") · App local: v\(updateManager.currentVersion)"
+            ? "\(remoteModel.map { "\($0) · " } ?? "")\(store.snapshot?.chipName ?? "Apple Silicon") · \(store.snapshot?.osVersion ?? (isRemoteIOS ? "iOS" : "macOS")) · Local: v\(updateManager.currentVersion)"
             : "Build \(appBuild) · \(store.snapshot?.chipName ?? "Apple Silicon") · \(store.snapshot?.osVersion ?? "macOS")"
         return VStack(spacing: 11) {
-            // Brand header + visible version badge (remote version when connected to another Mac)
+            // Brand header + visible version badge (remote version when connected to another Mac or iPhone)
             HStack(spacing: 7) {
-                Image(systemName: "waveform.path.ecg")
+                Image(systemName: brandIcon)
                     .font(.system(size: 13.5, weight: .bold))
                     .foregroundStyle(badgeColor)
-                Text("MonitorMac")
+                Text(brandTitle)
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(AppTheme.textPrimary)
+                    .lineLimit(1)
                 Spacer()
                 Text(badgeText)
                     .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
@@ -406,12 +412,20 @@ struct MainWindowView: View {
                         .tracking(0.7)
                         .padding(.horizontal, 4)
 
-                    ForEach(remoteBrowser.discoveredMacs.prefix(3)) { mac in
+                    ForEach(remoteBrowser.discoveredMacs.prefix(4)) { mac in
+                        let kind = mac.deviceKind?.lowercased()
+                        let isIOS = (kind == "iphone" || kind == "ipad")
+                        let iconName = kind == "iphone" ? "iphone" : (kind == "ipad" ? "ipad" : "desktopcomputer")
+                        let appLabel = isIOS ? "iPhone Monitor" : "MonitorMac"
+                        let detailModel = mac.deviceModel.map { "\($0) · " } ?? ""
                         Button {
                             openWindow(id: "remote-monitor", value: mac)
                         } label: {
                             HStack(spacing: 6) {
                                 Circle().fill(AppTheme.netTeal).frame(width: 6, height: 6)
+                                Image(systemName: iconName)
+                                    .font(.system(size: 10.5, weight: .semibold))
+                                    .foregroundStyle(AppTheme.netTeal)
                                 Text(mac.displayName)
                                     .font(.system(size: 11.5, weight: .medium))
                                     .foregroundStyle(AppTheme.textPrimary)
@@ -436,8 +450,8 @@ struct MainWindowView: View {
                         .buttonStyle(.plain)
                         .hoverHelp(
                             id: "lan-mac-\(mac.id)",
-                            title: mac.appVersion.map { "\(mac.displayName) · v\($0)" } ?? mac.displayName,
-                            detail: "Clique para abrir uma janela de monitoramento ao vivo deste Mac na rede local (\(mac.host):\(String(mac.port))).",
+                            title: mac.appVersion.map { "\(mac.displayName) · \(appLabel) v\($0)" } ?? "\(mac.displayName) · \(appLabel)",
+                            detail: "\(detailModel)\(mac.chipName) — Clique para monitorar ao vivo (\(mac.host):\(String(mac.port))).",
                             accent: AppTheme.netTeal
                         )
                     }
@@ -701,9 +715,14 @@ struct MainWindowView: View {
 
             HoverHelpBarView(
                 versionLabel: store.isRemote
-                    ? ((store.remoteAppVersion ?? store.remoteTarget?.appVersion).map {
-                        "Remoto v\($0) · Local v\(updateManager.currentVersion)"
-                    } ?? "Remoto · Local v\(updateManager.currentVersion)")
+                    ? {
+                        let kind = (store.remoteDeviceKind ?? store.remoteTarget?.deviceKind)?.lowercased()
+                        let isIOS = (kind == "iphone" || kind == "ipad")
+                        let prefix = isIOS ? "iPhone Monitor" : "Remoto"
+                        return (store.remoteAppVersion ?? store.remoteTarget?.appVersion).map {
+                            "\(prefix) v\($0) · Local v\(updateManager.currentVersion)"
+                        } ?? "\(prefix) · Local v\(updateManager.currentVersion)"
+                    }()
                     : nil
             )
         }
@@ -736,12 +755,17 @@ struct MainWindowView: View {
             }
         }()
 
+        let remoteKind = (store.remoteDeviceKind ?? target.deviceKind)?.lowercased()
+        let remoteModel = store.remoteDeviceModel ?? target.deviceModel
+        let bannerIcon = remoteKind == "iphone" ? "iphone" : (remoteKind == "ipad" ? "ipad" : "desktopcomputer")
+        let bannerLabel = remoteModel.map { "Remoto (\($0)): \(target.displayName)" } ?? "Remoto: \(target.displayName)"
+
         return HStack(spacing: 10) {
             Circle().fill(dotColor).frame(width: 8, height: 8)
-            Image(systemName: "desktopcomputer")
+            Image(systemName: bannerIcon)
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(AppTheme.netTeal)
-            Text("Remoto: \(target.displayName) (\(target.host):\(String(target.port)))")
+            Text("\(bannerLabel) (\(target.host):\(String(target.port)))")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(AppTheme.textPrimary)
             if let remoteVer = store.remoteAppVersion ?? target.appVersion, !remoteVer.isEmpty {

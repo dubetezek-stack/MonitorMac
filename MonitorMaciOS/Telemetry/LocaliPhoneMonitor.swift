@@ -3,10 +3,87 @@ import UIKit
 import Metal
 import Darwin
 
+struct LocaliPhoneHardwareSpecs: Sendable {
+    let modelIdentifier: String
+    let modelName: String
+    let cpuModelName: String
+    let gpuModelName: String
+    let gpuCoreCount: Int
+}
+
+enum LocaliPhoneHardware {
+    static let current: LocaliPhoneHardwareSpecs = {
+        var size = 0
+        sysctlbyname("hw.machine", nil, &size, nil, 0)
+        var modelID = "iPhone"
+        if size > 0 {
+            var buf = [CChar](repeating: 0, count: size)
+            sysctlbyname("hw.machine", &buf, &size, nil, 0)
+            modelID = String(cString: buf)
+        }
+        return specs(for: modelID, metalName: MTLCreateSystemDefaultDevice()?.name)
+    }()
+
+    static func specs(for identifier: String, metalName: String? = nil) -> LocaliPhoneHardwareSpecs {
+        let table: [String: (model: String, cpu: String, gpu: String, gpuCores: Int)] = [
+            // iPhone 17 / Air
+            "iPhone18,1": ("iPhone 17 Pro", "Apple A19 Pro", "Apple A19 Pro GPU", 6),
+            "iPhone18,2": ("iPhone 17 Pro Max", "Apple A19 Pro", "Apple A19 Pro GPU", 6),
+            "iPhone18,3": ("iPhone 17", "Apple A19", "Apple A19 GPU", 5),
+            "iPhone18,4": ("iPhone Air", "Apple A19 Pro", "Apple A19 Pro GPU", 5),
+            // iPhone 16
+            "iPhone17,1": ("iPhone 16 Pro", "Apple A18 Pro", "Apple A18 Pro GPU", 6),
+            "iPhone17,2": ("iPhone 16 Pro Max", "Apple A18 Pro", "Apple A18 Pro GPU", 6),
+            "iPhone17,3": ("iPhone 16", "Apple A18", "Apple A18 GPU", 5),
+            "iPhone17,4": ("iPhone 16 Plus", "Apple A18", "Apple A18 GPU", 5),
+            "iPhone17,5": ("iPhone 16e", "Apple A18", "Apple A18 GPU", 4),
+            // iPhone 15
+            "iPhone16,1": ("iPhone 15 Pro", "Apple A17 Pro", "Apple A17 Pro GPU", 6),
+            "iPhone16,2": ("iPhone 15 Pro Max", "Apple A17 Pro", "Apple A17 Pro GPU", 6),
+            "iPhone15,4": ("iPhone 15", "Apple A16 Bionic", "Apple A16 Bionic GPU", 5),
+            "iPhone15,5": ("iPhone 15 Plus", "Apple A16 Bionic", "Apple A16 Bionic GPU", 5),
+            // iPhone 14
+            "iPhone15,2": ("iPhone 14 Pro", "Apple A16 Bionic", "Apple A16 Bionic GPU", 5),
+            "iPhone15,3": ("iPhone 14 Pro Max", "Apple A16 Bionic", "Apple A16 Bionic GPU", 5),
+            "iPhone14,7": ("iPhone 14", "Apple A15 Bionic", "Apple A15 Bionic GPU", 5),
+            "iPhone14,8": ("iPhone 14 Plus", "Apple A15 Bionic", "Apple A15 Bionic GPU", 5),
+            // iPhone 13 / SE 3
+            "iPhone14,2": ("iPhone 13 Pro", "Apple A15 Bionic", "Apple A15 Bionic GPU", 5),
+            "iPhone14,3": ("iPhone 13 Pro Max", "Apple A15 Bionic", "Apple A15 Bionic GPU", 5),
+            "iPhone14,4": ("iPhone 13 mini", "Apple A15 Bionic", "Apple A15 Bionic GPU", 4),
+            "iPhone14,5": ("iPhone 13", "Apple A15 Bionic", "Apple A15 Bionic GPU", 4),
+            "iPhone14,6": ("iPhone SE (3ª ger.)", "Apple A15 Bionic", "Apple A15 Bionic GPU", 4),
+        ]
+        if let entry = table[identifier] {
+            return LocaliPhoneHardwareSpecs(
+                modelIdentifier: identifier,
+                modelName: entry.model,
+                cpuModelName: entry.cpu,
+                gpuModelName: entry.gpu,
+                gpuCoreCount: entry.gpuCores
+            )
+        }
+        let fallbackGPU = (metalName?.isEmpty == false) ? metalName! : "Apple GPU"
+        let fallbackCPU = (metalName?.isEmpty == false)
+            ? metalName!.replacingOccurrences(of: " GPU", with: "")
+            : "Apple Silicon"
+        return LocaliPhoneHardwareSpecs(
+            modelIdentifier: identifier,
+            modelName: identifier,
+            cpuModelName: fallbackCPU,
+            gpuModelName: fallbackGPU,
+            gpuCoreCount: 0
+        )
+    }
+}
+
 struct LocaliPhoneSnapshot: Sendable {
     let timestamp: Date
     let deviceName: String
     let modelIdentifier: String
+    let modelName: String
+    let cpuModelName: String
+    let deviceKind: String
     let osVersion: String
     let uptimeSeconds: TimeInterval
     let maxFPS: Int
@@ -36,6 +113,7 @@ struct LocaliPhoneSnapshot: Sendable {
 
     // GPU / Metal
     let gpuName: String
+    let gpuCoreCount: Int
     let gpuRecommendedMaxBytes: UInt64
     let gpuAllocatedBytes: UInt64
     let gpuHasUnifiedMemory: Bool
@@ -84,6 +162,7 @@ private final class LocaliPhoneMonitor {
     private let perfCount: Int
     private let effCount: Int
     private let modelID: String
+    private let hardwareSpecs: LocaliPhoneHardwareSpecs
     private let metalDevice: MTLDevice?
 
     init() {
@@ -105,17 +184,11 @@ private final class LocaliPhoneMonitor {
             self.effCount = max(0, total - self.perfCount)
         }
 
-        var size = 0
-        sysctlbyname("hw.machine", nil, &size, nil, 0)
-        if size > 0 {
-            var buf = [CChar](repeating: 0, count: size)
-            sysctlbyname("hw.machine", &buf, &size, nil, 0)
-            self.modelID = String(cString: buf)
-        } else {
-            self.modelID = "iPhone"
-        }
-
-        self.metalDevice = MTLCreateSystemDefaultDevice()
+        let metal = MTLCreateSystemDefaultDevice()
+        self.metalDevice = metal
+        let specs = LocaliPhoneHardware.current
+        self.modelID = specs.modelIdentifier
+        self.hardwareSpecs = specs
     }
 
     private static func sysctlInt(_ name: String) -> Int {
@@ -161,15 +234,21 @@ private final class LocaliPhoneMonitor {
             }
         }()
 
-        let gpuName = metalDevice?.name ?? "Apple GPU"
+        let gpuName = (hardwareSpecs.gpuModelName.isEmpty == false)
+            ? hardwareSpecs.gpuModelName
+            : (metalDevice?.name ?? "Apple GPU")
         let recMax = metalDevice.map { UInt64($0.recommendedMaxWorkingSetSize) } ?? 0
         let curAlloc = metalDevice.map { UInt64($0.currentAllocatedSize) } ?? 0
         let unified = metalDevice?.hasUnifiedMemory ?? true
+        let kind = device.userInterfaceIdiom == .pad ? "ipad" : "iphone"
 
         return LocaliPhoneSnapshot(
             timestamp: Date(),
             deviceName: deviceName,
             modelIdentifier: modelID,
+            modelName: hardwareSpecs.modelName,
+            cpuModelName: hardwareSpecs.cpuModelName,
+            deviceKind: kind,
             osVersion: osVer,
             uptimeSeconds: pi.systemUptime,
             maxFPS: maxFPS,
@@ -193,6 +272,7 @@ private final class LocaliPhoneMonitor {
             memoryPressureLevel: mem.pressureLevel,
             memoryPressurePercent: mem.pressurePercent,
             gpuName: gpuName,
+            gpuCoreCount: hardwareSpecs.gpuCoreCount,
             gpuRecommendedMaxBytes: recMax,
             gpuAllocatedBytes: curAlloc,
             gpuHasUnifiedMemory: unified,
@@ -438,8 +518,36 @@ final class LocaliPhoneStore: ObservableObject {
 
     private let monitor = LocaliPhoneMonitor()
     private var timerTask: Task<Void, Never>?
+    private let packetLock = NSLock()
+    nonisolated(unsafe) private var latestPacket: RemoteTelemetryPacket?
 
     private init() {}
+
+    nonisolated func currentRemotePacket() -> RemoteTelemetryPacket? {
+        packetLock.lock()
+        defer { packetLock.unlock() }
+        return latestPacket
+    }
+
+    func currentHostInfo(port: UInt16, pinRequired: Bool) -> RemoteHostInfo {
+        let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.6.0"
+        let specs = LocaliPhoneHardware.current
+        let snap = snapshot
+        let kind = snap?.deviceKind ?? (UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone")
+        return RemoteHostInfo(
+            protocolVersion: 1,
+            hostName: snap?.deviceName ?? UIDevice.current.name,
+            chipName: snap?.cpuModelName ?? specs.cpuModelName,
+            osVersion: snap?.osVersion ?? "iOS \(UIDevice.current.systemVersion)",
+            appVersion: appVersion,
+            cpuCores: snap?.cpuCores.count ?? ProcessInfo.processInfo.processorCount,
+            gpuCores: snap?.gpuCoreCount ?? specs.gpuCoreCount,
+            memoryGB: Double(snap?.memoryTotalBytes ?? ProcessInfo.processInfo.physicalMemory) / 1_073_741_824.0,
+            pinRequired: pinRequired,
+            deviceKind: kind,
+            deviceModel: snap?.modelName ?? specs.modelName
+        )
+    }
 
     func start() {
         guard timerTask == nil else { return }
@@ -497,5 +605,123 @@ final class LocaliPhoneStore: ObservableObject {
         }
         append(&netDownHistory, s.netDownBytesPerSec * 8.0 / 1_000_000.0)
         append(&netUpHistory, s.netUpBytesPerSec * 8.0 / 1_000_000.0)
+
+        packetLock.lock()
+        let needsFirstPacket = (latestPacket == nil)
+        packetLock.unlock()
+
+        if IOSRemoteServer.shared.isServerRunningFlag || needsFirstPacket {
+            let appVer = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.6.0"
+            let telSnap = TelemetrySnapshot(
+                timestamp: s.timestamp,
+                chipName: s.cpuModelName,
+                osVersion: s.osVersion,
+                hostName: s.deviceName,
+                deviceKind: s.deviceKind,
+                deviceModel: s.modelName,
+                cpuTotalPercent: s.cpuTotalPercent,
+                cpuCores: s.cpuCores,
+                cpuTier0Name: s.tier0Name,
+                cpuTier1Name: s.tier1Name,
+                cpuTier0Count: s.tier0Count,
+                cpuTier1Count: s.tier1Count,
+                uptimeSeconds: s.uptimeSeconds,
+                loadAverage1: s.loadAverage1,
+                loadAverage5: s.loadAverage5,
+                loadAverage15: s.loadAverage15,
+                processCount: 0,
+                threadCount: 0,
+                gpuName: s.gpuName,
+                gpuCoreCount: s.gpuCoreCount,
+                gpuMetalLabel: "Metal",
+                gpuDevicePercent: 0,
+                gpuRendererPercent: 0,
+                gpuTilerPercent: 0,
+                gpuMemoryUsedBytes: s.gpuAllocatedBytes,
+                gpuMemoryAllocBytes: s.gpuRecommendedMaxBytes,
+                memoryTotalBytes: s.memoryTotalBytes,
+                memoryUsedBytes: s.memoryUsedBytes,
+                memoryAppBytes: s.memoryAppBytes,
+                memoryWiredBytes: s.memoryWiredBytes,
+                memoryCompressedBytes: s.memoryCompressedBytes,
+                memoryCachedBytes: s.memoryCachedBytes,
+                memoryFreeBytes: s.memoryFreeBytes,
+                swapUsedBytes: 0,
+                swapTotalBytes: 0,
+                memoryPressureLevel: s.memoryPressureLevel,
+                memoryPressurePercent: s.memoryPressurePercent,
+                cpuTempC: nil,
+                cpuPeakTempC: nil,
+                gpuTempC: nil,
+                gpuPeakTempC: nil,
+                socTempC: nil,
+                ssdTempC: nil,
+                batteryTempC: nil,
+                chassisTempC: nil,
+                fans: [],
+                thermalStateLevel: s.thermalStateLevel,
+                batteryPercent: s.batteryPercent,
+                batteryStateLabel: s.batteryStateLabel,
+                diskReadBytesPerSec: 0,
+                diskWriteBytesPerSec: 0,
+                diskTotalBytes: s.diskTotalBytes,
+                diskFreeBytes: s.diskFreeBytes,
+                netDownBytesPerSec: s.netDownBytesPerSec,
+                netUpBytesPerSec: s.netUpBytesPerSec,
+                netInterfaceName: s.netInterfaceName
+            )
+
+            let zeros = Array(repeating: 0.0, count: Self.historyLength)
+            let packet = RemoteTelemetryPacket(
+                protocolVersion: 1,
+                appVersion: appVer,
+                snapshot: telSnap,
+                diskDetail: RemoteDiskDetail(
+                    readBytesPerSec: 0,
+                    writeBytesPerSec: 0,
+                    readIOPS: 0,
+                    writeIOPS: 0,
+                    totalBytes: s.diskTotalBytes,
+                    freeBytes: s.diskFreeBytes,
+                    usedBytes: s.diskUsedBytes,
+                    totalReadBytes: 0,
+                    totalWriteBytes: 0
+                ),
+                netDetail: RemoteNetworkDetail(
+                    downBytesPerSec: s.netDownBytesPerSec,
+                    upBytesPerSec: s.netUpBytesPerSec,
+                    sessionDownBytes: s.sessionDownBytes,
+                    sessionUpBytes: s.sessionUpBytes,
+                    interfaceName: s.netInterfaceName,
+                    displayName: s.netInterfaceName,
+                    ipv4Address: s.ipv4Address
+                ),
+                thermalSource: "iOS thermalState (\(s.thermalStateLabel))",
+                processes: [],
+                history: RemoteHistoryBundle(
+                    cpuTotal: cpuTotalHistory,
+                    cpuCores: cpuCoreHistory,
+                    gpuDevice: zeros,
+                    gpuRenderer: zeros,
+                    gpuTiler: zeros,
+                    gpuMemory: zeros,
+                    memory: memoryHistory,
+                    memoryPressure: memoryPressureHistory,
+                    cpuTemp: zeros,
+                    gpuTemp: zeros,
+                    cpuPower: zeros,
+                    gpuPower: zeros,
+                    systemPower: zeros,
+                    diskRead: zeros,
+                    diskWrite: zeros,
+                    netDown: netDownHistory,
+                    netUp: netUpHistory,
+                    fanRPM: []
+                )
+            )
+            packetLock.lock()
+            latestPacket = packet
+            packetLock.unlock()
+        }
     }
 }

@@ -156,7 +156,7 @@ final class RemoteTelemetryServer: ObservableObject {
             params.allowLocalEndpointReuse = true
             let listener = try NWListener(using: params, on: nwPort)
 
-            let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.5.0"
+            let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.6.0"
             let chip = store?.snapshot?.chipName ?? "Apple Silicon"
             var txt = NWTXTRecord()
             txt["host"] = hostDisplayName
@@ -165,6 +165,7 @@ final class RemoteTelemetryServer: ObservableObject {
             txt["pin"] = requirePIN ? "1" : "0"
             txt["ip"] = localIPAddress
             txt["port"] = "\(port)"
+            txt["kind"] = "mac"
 
             listener.service = NWListener.Service(
                 name: hostDisplayName,
@@ -280,7 +281,7 @@ final class RemoteTelemetryServer: ObservableObject {
 
                 if path == "/api/v1/info" {
                     let snap = self.store?.snapshot
-                    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.2.0"
+                    let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.6.0"
                     let info = RemoteHostInfo(
                         protocolVersion: 1,
                         hostName: self.hostDisplayName,
@@ -290,7 +291,8 @@ final class RemoteTelemetryServer: ObservableObject {
                         cpuCores: snap?.cpuCores.count ?? ProcessInfo.processInfo.processorCount,
                         gpuCores: snap?.gpuCoreCount ?? 0,
                         memoryGB: Double(snap?.memoryTotalBytes ?? ProcessInfo.processInfo.physicalMemory) / 1_073_741_824.0,
-                        pinRequired: self.requirePIN
+                        pinRequired: self.requirePIN,
+                        deviceKind: "mac"
                     )
                     let data = (try? JSONEncoder().encode(info)) ?? Data()
                     self.sendHTTP(conn: conn, status: "200 OK", body: data)

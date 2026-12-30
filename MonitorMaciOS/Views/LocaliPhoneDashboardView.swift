@@ -89,22 +89,26 @@ struct LocaliPhoneDashboardView: View {
         }
         .onAppear { store.start() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { store.start() }
-            else if phase == .background { store.stop() }
+            if phase == .active {
+                store.start()
+            } else if phase == .background && !IOSRemoteServer.shared.isEnabled {
+                store.stop()
+            }
         }
     }
 
     private var statusHeader: some View {
         HStack(spacing: 8) {
             Circle().fill(AppTheme.gpuDevice).frame(width: 7, height: 7)
-            Text("Local · Ao vivo")
+            Text(IOSRemoteServer.shared.isRunning ? "Local · Remoto Ativo" : "Local · Ao vivo")
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(AppTheme.textSecondary)
             Spacer()
             if let s = store.snapshot {
-                Text("\(s.modelIdentifier) · \(s.osVersion)")
+                Text("\(s.modelName) · \(s.osVersion)")
                     .font(.system(size: 11).monospacedDigit())
                     .foregroundStyle(AppTheme.textMuted)
+                    .lineLimit(1)
             }
         }
         .padding(.horizontal, 14)
@@ -240,6 +244,26 @@ struct LocaliPhoneDashboardView: View {
     private func cpuSection(_ s: LocaliPhoneSnapshot) -> some View {
         let cols = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
         return VStack(spacing: 12) {
+            cardContainer {
+                HStack(spacing: 10) {
+                    Image(systemName: "cpu")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(AppTheme.cpuPerf)
+                        .frame(width: 36, height: 36)
+                        .background(AppTheme.cpuPerf.opacity(0.14))
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(s.cpuModelName)
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(AppTheme.textPrimary)
+                        Text("\(s.cpuCores.count) Núcleos (\(s.tier0Count)P + \(s.tier1Count)E) · \(s.modelName)")
+                            .font(.system(size: 11.5).monospacedDigit())
+                            .foregroundStyle(AppTheme.textSecondary)
+                    }
+                    Spacer()
+                }
+            }
+
             Picker("", selection: $cpuPerCore) {
                 Text("Por Núcleo").tag(true)
                 Text("Geral").tag(false)
@@ -400,7 +424,7 @@ struct LocaliPhoneDashboardView: View {
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(AppTheme.gpuDevice)
                     Spacer()
-                    Text("Metal")
+                    Text(s.gpuCoreCount > 0 ? "\(s.gpuCoreCount) Núcleos · Metal" : "Metal")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(AppTheme.gpuRenderer)
                         .padding(.horizontal, 7)
@@ -408,7 +432,7 @@ struct LocaliPhoneDashboardView: View {
                         .background(AppTheme.gpuRenderer.opacity(0.14))
                         .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
                 }
-                Text("Memória Unificada: \(s.gpuHasUnifiedMemory ? "Sim" : "Não")")
+                Text("\(s.modelName) · Memória Unificada: \(s.gpuHasUnifiedMemory ? "Sim" : "Não")")
                     .font(.system(size: 12))
                     .foregroundStyle(AppTheme.textSecondary)
             }
