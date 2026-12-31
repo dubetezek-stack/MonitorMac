@@ -96,6 +96,8 @@ struct MacListView: View {
                         .stroke(AppTheme.borderHairline, lineWidth: 1)
                 )
 
+                PhoneTasksView()
+
                 // Local iPhone monitoring section
                 VStack(alignment: .leading, spacing: 10) {
                     Text("ESTE IPHONE")

@@ -14,15 +14,18 @@ struct MonitorMaciOSApp: App {
             .onChange(of: scenePhase) { _, phase in
                 switch phase {
                 case .active:
+                    PhoneTasks.shared.active()
                     IOSMacBrowser.shared.start()
                     IOSRemoteServer.shared.restoreIfEnabled()
                 case .background:
+                    PhoneTasks.shared.background()
                     IOSMacBrowser.shared.stop()
                 default:
                     break
                 }
             }
             .onAppear {
+                PhoneTasks.shared.active()
                 IOSMacBrowser.shared.start()
                 IOSRemoteServer.shared.restoreIfEnabled()
                 IOSUpdateManager.shared.startAutoCheck()

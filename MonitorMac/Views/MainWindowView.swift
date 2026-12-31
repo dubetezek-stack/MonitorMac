@@ -117,6 +117,7 @@ private struct MainWindowConfigurator: NSViewRepresentable {
 enum MainSection: String, CaseIterable {
     case desempenho = "Desempenho"
     case processos = "Processos"
+    case tarefas = "Tarefas"
 }
 
 enum PerformanceTab: String, CaseIterable, Identifiable {
@@ -287,7 +288,7 @@ struct MainWindowView: View {
 
             // Top segmented switcher
             HStack(spacing: 3) {
-                ForEach(MainSection.allCases, id: \.self) { item in
+                ForEach(MainSection.allCases.filter { !store.isRemote || $0 != .tarefas }, id: \.self) { item in
                     Button {
                         section = item
                     } label: {
@@ -304,7 +305,9 @@ struct MainWindowView: View {
                     .hoverHelp(
                         id: "nav-\(item.rawValue)",
                         title: item.rawValue,
-                        detail: item == .desempenho
+                        detail: item == .tarefas
+                            ? "Divide Blender, vídeos, fotos, transcrição e IA entre os seus Macs e junta tudo em uma pasta só."
+                            : item == .desempenho
                             ? "Mostra os gráficos em tempo real de CPU, GPU, Memória, Temperatura, Disco e Rede."
                             : "Lista todos os processos abertos no macOS com uso de CPU, RAM e threads.",
                         accent: AppTheme.cpuPerf
@@ -694,6 +697,8 @@ struct MainWindowView: View {
             Group {
                 if section == .processos {
                     ProcessesView()
+                } else if section == .tarefas {
+                    TasksView()
                 } else {
                     switch selectedTab {
                     case .cpu:

@@ -32,6 +32,21 @@
 		B00000000000000000000034 /* MemoryDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000034 /* MemoryDetailView.swift */; };
 		B00000000000000000000035 /* ThermalDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000035 /* ThermalDetailView.swift */; };
 		B00000000000000000000036 /* DiskDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000036 /* DiskDetailView.swift */; };
+		B000000000000000000000E0 /* TaskLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000E0 /* TaskLink.swift */; };
+		B000000000000000000000E1 /* TaskPeers.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000E1 /* TaskPeers.swift */; };
+		B000000000000000000000E2 /* BlenderRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000E2 /* BlenderRunner.swift */; };
+		B000000000000000000000E3 /* TaskWorker.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000E3 /* TaskWorker.swift */; };
+		B000000000000000000000E4 /* TaskQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000E4 /* TaskQueue.swift */; };
+		B000000000000000000000E5 /* TasksSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000E5 /* TasksSelfTest.swift */; };
+		B000000000000000000000E6 /* TasksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000E6 /* TasksView.swift */; };
+		B000000000000000000000E7 /* TaskWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000E7 /* TaskWire.swift */; };
+		B000000000000000000000E8 /* FileRunners.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000E8 /* FileRunners.swift */; };
+		B000000000000000000000E9 /* LaneGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000E9 /* LaneGate.swift */; };
+		B000000000000000000000EA /* TaskCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000EA /* TaskCenter.swift */; };
+		I000000000000000000000E0 /* TaskLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000E0 /* TaskLink.swift */; };
+		I000000000000000000000E1 /* TaskPeers.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000E1 /* TaskPeers.swift */; };
+		I000000000000000000000E7 /* TaskWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000E7 /* TaskWire.swift */; };
+		I000000000000000000000EB /* PhoneTasksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000EB /* PhoneTasksView.swift */; };
 		B00000000000000000000037 /* NetworkDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000037 /* NetworkDetailView.swift */; };
 		B00000000000000000000038 /* ProcessesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000038 /* ProcessesView.swift */; };
 		B00000000000000000000039 /* MenuBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000039 /* MenuBarView.swift */; };
@@ -166,6 +181,18 @@
 		F00000000000000000000034 /* MemoryDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryDetailView.swift; sourceTree = "<group>"; };
 		F00000000000000000000035 /* ThermalDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThermalDetailView.swift; sourceTree = "<group>"; };
 		F00000000000000000000036 /* DiskDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiskDetailView.swift; sourceTree = "<group>"; };
+		F000000000000000000000E0 /* TaskLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskLink.swift; sourceTree = "<group>"; };
+		F000000000000000000000E1 /* TaskPeers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskPeers.swift; sourceTree = "<group>"; };
+		F000000000000000000000E2 /* BlenderRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlenderRunner.swift; sourceTree = "<group>"; };
+		F000000000000000000000E3 /* TaskWorker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskWorker.swift; sourceTree = "<group>"; };
+		F000000000000000000000E4 /* TaskQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskQueue.swift; sourceTree = "<group>"; };
+		F000000000000000000000E5 /* TasksSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TasksSelfTest.swift; sourceTree = "<group>"; };
+		F000000000000000000000E6 /* TasksView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TasksView.swift; sourceTree = "<group>"; };
+		F000000000000000000000E7 /* TaskWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskWire.swift; sourceTree = "<group>"; };
+		F000000000000000000000E8 /* FileRunners.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileRunners.swift; sourceTree = "<group>"; };
+		F000000000000000000000E9 /* LaneGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaneGate.swift; sourceTree = "<group>"; };
+		F000000000000000000000EA /* TaskCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskCenter.swift; sourceTree = "<group>"; };
+		F000000000000000000000EB /* PhoneTasksView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneTasksView.swift; sourceTree = "<group>"; };
 		F00000000000000000000037 /* NetworkDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkDetailView.swift; sourceTree = "<group>"; };
 		F00000000000000000000038 /* ProcessesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessesView.swift; sourceTree = "<group>"; };
 		F00000000000000000000039 /* MenuBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarView.swift; sourceTree = "<group>"; };
@@ -271,6 +298,7 @@
 				F00000000000000000000014 /* DockIconManager.swift */,
 				G00000000000000000000004 /* Telemetry */,
 				G00000000000000000000010 /* Networking */,
+				G000000000000000000000E0 /* Tasks */,
 				G00000000000000000000011 /* Updates */,
 				G00000000000000000000005 /* Views */,
 				F00000000000000000000011 /* Assets.xcassets */,
@@ -291,6 +319,23 @@
 				F00000000000000000000026 /* FanControlManager.swift */,
 			);
 			path = Telemetry;
+			sourceTree = "<group>";
+		};
+		G000000000000000000000E0 /* Tasks */ = {
+			isa = PBXGroup;
+			children = (
+				F000000000000000000000E0 /* TaskLink.swift */,
+				F000000000000000000000E1 /* TaskPeers.swift */,
+				F000000000000000000000E2 /* BlenderRunner.swift */,
+				F000000000000000000000E3 /* TaskWorker.swift */,
+				F000000000000000000000E4 /* TaskQueue.swift */,
+				F000000000000000000000E5 /* TasksSelfTest.swift */,
+				F000000000000000000000E7 /* TaskWire.swift */,
+				F000000000000000000000E8 /* FileRunners.swift */,
+				F000000000000000000000E9 /* LaneGate.swift */,
+				F000000000000000000000EA /* TaskCenter.swift */,
+			);
+			path = Tasks;
 			sourceTree = "<group>";
 		};
 		G00000000000000000000010 /* Networking */ = {
@@ -322,6 +367,7 @@
 				F00000000000000000000034 /* MemoryDetailView.swift */,
 				F00000000000000000000035 /* ThermalDetailView.swift */,
 				F00000000000000000000036 /* DiskDetailView.swift */,
+				F000000000000000000000E6 /* TasksView.swift */,
 				F00000000000000000000037 /* NetworkDetailView.swift */,
 				F00000000000000000000038 /* ProcessesView.swift */,
 				F00000000000000000000039 /* MenuBarView.swift */,
@@ -405,6 +451,7 @@
 			isa = PBXGroup;
 			children = (
 				F00000000000000000000083 /* MacListView.swift */,
+				F000000000000000000000EB /* PhoneTasksView.swift */,
 				F00000000000000000000084 /* MacDashboardView.swift */,
 				F00000000000000000000088 /* LocaliPhoneDashboardView.swift */,
 			);
@@ -589,6 +636,17 @@
 				B00000000000000000000034 /* MemoryDetailView.swift in Sources */,
 				B00000000000000000000035 /* ThermalDetailView.swift in Sources */,
 				B00000000000000000000036 /* DiskDetailView.swift in Sources */,
+				B000000000000000000000E0 /* TaskLink.swift in Sources */,
+				B000000000000000000000E1 /* TaskPeers.swift in Sources */,
+				B000000000000000000000E2 /* BlenderRunner.swift in Sources */,
+				B000000000000000000000E3 /* TaskWorker.swift in Sources */,
+				B000000000000000000000E4 /* TaskQueue.swift in Sources */,
+				B000000000000000000000E5 /* TasksSelfTest.swift in Sources */,
+				B000000000000000000000E6 /* TasksView.swift in Sources */,
+				B000000000000000000000E7 /* TaskWire.swift in Sources */,
+				B000000000000000000000E8 /* FileRunners.swift in Sources */,
+				B000000000000000000000E9 /* LaneGate.swift in Sources */,
+				B000000000000000000000EA /* TaskCenter.swift in Sources */,
 				B00000000000000000000037 /* NetworkDetailView.swift in Sources */,
 				B00000000000000000000038 /* ProcessesView.swift in Sources */,
 				B00000000000000000000039 /* MenuBarView.swift in Sources */,
@@ -634,6 +692,10 @@
 				I00000000000000000000011 /* IOSMacBrowser.swift in Sources */,
 				I00000000000000000000012 /* IOSRemoteStore.swift in Sources */,
 				I00000000000000000000013 /* MacListView.swift in Sources */,
+				I000000000000000000000E0 /* TaskLink.swift in Sources */,
+				I000000000000000000000E1 /* TaskPeers.swift in Sources */,
+				I000000000000000000000E7 /* TaskWire.swift in Sources */,
+				I000000000000000000000EB /* PhoneTasksView.swift in Sources */,
 				I00000000000000000000014 /* MacDashboardView.swift in Sources */,
 				I00000000000000000000015 /* LocaliPhoneMonitor.swift in Sources */,
 				I00000000000000000000016 /* LocaliPhoneDashboardView.swift in Sources */,
@@ -668,7 +730,7 @@
 				CURRENT_PROJECT_VERSION = 18;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.6.1;
+				MARKETING_VERSION = 2.0.0;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = macosx;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
@@ -686,7 +748,7 @@
 				CURRENT_PROJECT_VERSION = 18;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.6.1;
+				MARKETING_VERSION = 2.0.0;
 				SDKROOT = macosx;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";

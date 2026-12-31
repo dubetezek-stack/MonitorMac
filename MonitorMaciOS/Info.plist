@@ -17,9 +17,9 @@
 	<key>CFBundlePackageType</key>
 	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.6.1</string>
+	<string>2.0.0</string>
 	<key>CFBundleVersion</key>
-	<string>18</string>
+	<string>20</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIUserInterfaceStyle</key>
@@ -49,6 +49,8 @@
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_monitormac._tcp</string>
+		<string>_mmtarefa._tcp</string>
+		<string>_mmparear._tcp</string>
 	</array>
 </dict>
 </plist>

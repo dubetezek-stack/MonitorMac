@@ -20,6 +20,15 @@ Monitor de desempenho nativo para **macOS** (Swift + SwiftUI) inspirado no **Ger
   - Ative **"Acesso Remoto"** no rodapé da barra lateral do Mac A.
   - Descobre automaticamente outros Macs via **Bonjour (`_monitormac._tcp`)** e serve JSON ao vivo em `/api/v1/info` e `/api/v1/telemetry` (com PIN opcional de 6 dígitos).
   - No Mac B, clique no Mac encontrado para abrir uma **janela completa idêntica** mostrando todos os dados do Mac A em tempo real.
+- **Tarefas: os Macs trabalhando juntos (aba Tarefas):**
+  - **Cinco tipos de trabalho:** fotos e animações do **Blender** (GPU), conversão de **vídeos** (chip de vídeo), **fotos** em lote para JPEG, HEIC, AVIF ou PNG (CPU), **transcrição** de áudio e vídeo com legenda e **IA em textos** (chip de IA, sem internet). Os dois últimos precisam do macOS 26.
+  - **Uma fila para cada parte do Mac:** Blender, vídeos, fotos e transcrição andam ao mesmo tempo. Trabalhos da mesma parte esperam a vez.
+  - **Rede automática:** usa o caminho mais rápido que existir, na ordem Thunderbolt, cabo e Wi-Fi. Se um cair, passa para o próximo. *Testar rede* mostra a velocidade real. Mac dormindo: o app tenta acordar pela rede.
+  - **Divisão:** cada Mac pega o próximo item quando termina o dele; um Mac lento não pega os últimos se os outros terminariam antes. Se um Mac cair, o item volta para a fila. Dá para pausar, cancelar e retomar depois de fechar o app.
+  - **Este Mac:** escolha se os outros podem usar GPU, CPU, chip de vídeo e chip de IA, se só ajuda quando ninguém está usando, e em que temperatura pausa para esfriar.
+  - **iPhone:** acompanha, pausa, continua e cancela, na mesma rede. O aviso na hora só chega com o app aberto; com ele fechado, vem um aviso no horário previsto.
+  - **Autorização uma vez por aparelho**, com código de 6 números igual nas duas telas. A conexão é cifrada, o iPhone não consegue mandar trabalho e só existem as tarefas da lista, nunca comandos livres.
+  - O Blender roda isolado: não usa a rede, não lê a pasta pessoal e só grava na pasta da tarefa. Precisa da mesma versão (ex.: 5.2) em todos os Macs. Texturas vão junto; vídeos, sequências de imagens e simulações externas não.
 - **Atualização Automática via GitHub Releases (com Touch ID):** verifica novas versões automaticamente em segundo plano, exibe banner com progresso real (0–100%) e botão **"Atualizar Agora"**, confirma com **Touch ID (`LocalAuthentication`)** e atualiza o app sozinho de forma atômica (ou abre o `.pkg` no Instalador nativo do macOS com suporte a Touch ID caso o bundle não seja gravável).
 - **Disco (SSD) e Rede:** leitura/gravação (MB/s), IOPS, espaço livre, download/upload (Mbps), interface ativa, IPv4 e total da sessão.
 - **Processos:** busca por nome ou PID, ordenação por coluna e opção de finalizar processo (`SIGTERM`).
@@ -32,8 +41,8 @@ Monitor de desempenho nativo para **macOS** (Swift + SwiftUI) inspirado no **Ger
 
 ### Opção 1: Instalador `.dmg` ou `.pkg`
 Baixe a versão mais recente na aba **Releases** do GitHub:
-- **`MonitorMac-1.6.1.dmg`**: arraste `MonitorMac.app` para `Applications`.
-- **`MonitorMac-1.6.1.pkg`**: assistente padrão do macOS (fecha a versão antiga, substitui `/Applications/MonitorMac.app`, aceita Touch ID e abre a nova versão automaticamente).
+- **`MonitorMac-2.0.0.dmg`**: arraste `MonitorMac.app` para `Applications`.
+- **`MonitorMac-2.0.0.pkg`**: assistente padrão do macOS (fecha a versão antiga, substitui `/Applications/MonitorMac.app`, aceita Touch ID e abre a nova versão automaticamente).
 
 > Como o app é assinado localmente (ad-hoc), na primeira abertura no macOS pode ser necessário clicar com o botão direito → **Abrir** (ou permitir em *Ajustes do Sistema → Privacidade e Segurança*).
 
@@ -51,7 +60,7 @@ open MonitorMac.xcodeproj
 
 # Gerar app Release + instaladores DMG e PKG em dist/
 chmod +x scripts/build_installer.sh
-./scripts/build_installer.sh 1.6.1
+./scripts/build_installer.sh 2.0.0
 ```
 
 ### App para iPhone / iPad (`iPhone Monitor`)
@@ -71,5 +80,6 @@ Abas incluídas no iPhone/iPad: **Resumo**, **CPU** (Geral e Por Núcleo), **GPU
 - `Shared/` — modelos e monitores compartilhados entre o app e a extensão WidgetKit (`CPUMonitor`, `GPUMonitor`, `MemoryMonitor`, `TelemetrySnapshot`).
 - `MonitorMac/Telemetry/` — `ThermalMonitor` (AppleSMC + fallback IOHID), `DiskMonitor`, `NetworkMonitor`, `ProcessMonitor` e `SystemMonitorStore`.
 - `MonitorMac/Views/` — interface SwiftUI em modo escuro, `MenuBarView` e `FloatingWidgetView` (widget estilo Apple).
+- `MonitorMac/Tasks/` — fila de tarefas, autorização entre Macs e execução do Blender. Testes: compilar em Debug com `SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG` e abrir com `--tasks-test cena.blend pasta`.
 - `MonitorMacWidget/` — extensão nativa **WidgetKit** (tamanhos Small, Medium e Large).
 - `scripts/build_installer.sh` — script automatizado para compilar e gerar `.dmg` e `.pkg`.
