@@ -150,11 +150,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Tarefas: filas por parte do Mac, ajuda para outros Macs, iPhone e trabalhos interrompidos
         LaneGate.shared.temperature = { [store] in [store.snapshot?.gpuTempC, store.snapshot?.cpuTempC].compactMap { $0 }.max() }
         TaskWorker.shared.onPrompt = { [weak self] in self?.reopenMainWindow(); NSApp.requestUserAttention(.criticalRequest) }
+        TaskWorker.shared.brain = .shared
         TaskWorker.shared.state = { TaskCenter.shared.state }
         TaskWorker.shared.command = { TaskCenter.shared.command($0, $1) }
         TaskCenter.shared.notify = true
         TaskCenter.shared.restore()
-        TaskWorker.shared.restore()
+        ClusterPicks.restore(); TaskWorker.shared.restore()
 
         // Start remote server (if previously enabled), LAN discovery, and GitHub auto-updater
         RemoteTelemetryServer.shared.configure(store: store)

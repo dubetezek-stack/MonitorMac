@@ -20,12 +20,12 @@ function fit(messages, context) {
 const SYSTEM = 'Você é o MacClusterIA, um assistente de programação que roda nos Macs da própria pessoa, sem internet. Responda em português do Brasil, a menos que peçam outra língua. Coloque código em blocos com ```. Se não souber, diga.';
 
 /** Resposta aos poucos. Devolve { promise, stop }. */
-function chat(messages, { think = false, system = SYSTEM, onText = () => {}, onThought = () => {} } = {}) {
+function chat(messages, { think = false, system = SYSTEM, onText = () => {}, onThought = () => {}, onPace = () => {} } = {}) {
   const i = info(); let req, stopped = false;
   const promise = new Promise((ok, no) => {
-    if (!i) return no(new Error('O modelo está desligado. Abra o MonitorMac, aba IA, e clique em Ligar.'));
-    const body = JSON.stringify({ stream: true, messages: [{ role: 'system', content: system }, ...fit(messages, i.context || 8192)], ...(think ? {} : { chat_template_kwargs: i.quick || {} }) });
-    const u = new URL(i.url + '/chat/completions'); let text = '', speed = 0, rest = '', bad = '';
+    if (!i) return no(new Error('O modelo está desligado. Abra o MonitorMac, aba IA Chat, e clique em Ligar.'));
+    const body = JSON.stringify({ stream: true, timings_per_token: true, messages: [{ role: 'system', content: system }, ...fit(messages, i.context || 8192)], ...(think ? {} : { chat_template_kwargs: i.quick || {} }) });
+    const u = new URL(i.url + '/chat/completions'); let text = '', speed = 0, tokens = 0, rest = '', bad = '';
     req = http.request({ host: u.hostname, port: u.port, path: u.pathname, method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), Authorization: 'Bearer ' + i.key } }, res => {
       res.setEncoding('utf8');
       res.on('data', d => {
@@ -38,19 +38,22 @@ function chat(messages, { think = false, system = SYSTEM, onText = () => {}, onT
           const c = k.choices && k.choices[0] && k.choices[0].delta || {};
           if (c.reasoning_content) onThought(c.reasoning_content);
           if (c.content) { text += c.content; onText(c.content); }
-          if (k.timings) speed = k.timings.predicted_per_second || 0;
+          const t = k.timings; if (t && t.predicted_n > 2 && t.predicted_per_second) { speed = t.predicted_per_second; tokens = t.predicted_n; onPace(pace({ speed, tokens })); } // os dois primeiros não medem nada
         }
       });
-      res.on('end', () => bad ? no(new Error(res.statusCode === 400 ? 'O texto não coube na conversa máxima do modelo.' : 'O modelo respondeu com erro. ' + bad.slice(0, 160))) : ok({ text, speed, stopped }));
-      res.on('error', e => stopped ? ok({ text, speed, stopped }) : no(e));
+      res.on('end', () => bad ? no(new Error(res.statusCode === 400 ? 'O texto não coube na conversa máxima do modelo.' : 'O modelo respondeu com erro. ' + bad.slice(0, 160))) : ok({ text, speed, tokens, stopped }));
+      res.on('error', e => stopped ? ok({ text, speed, tokens, stopped }) : no(e));
     });
-    req.on('error', e => stopped ? ok({ text, speed, stopped }) : no(new Error('Não consegui falar com o MonitorMac. O modelo ainda está ligado?')));
+    req.on('error', e => stopped ? ok({ text, speed, tokens, stopped }) : no(new Error('Não consegui falar com o MonitorMac. O modelo ainda está ligado?')));
     req.end(body);
   });
   return { promise, stop() { stopped = true; if (req) req.destroy(); } };
 }
 
+/** "17,6 tokens/s, 312 tokens em 17,7 s" */
+function pace({ speed, tokens }) { const n = v => v.toFixed(1).replace('.', ','); return speed ? `${n(speed)} tokens/s, ${tokens} tokens em ${n(tokens / speed)} s` : ''; }
+
 /** Código do primeiro bloco, ou o texto todo quando não há bloco. */
 function code(text) { const m = text.match(/```[^\n]*\n([\s\S]*?)\n?```/); return m ? m[1] : text.trim(); }
 
-module.exports = { info, fit, chat, code, FILE };
+module.exports = { info, fit, chat, code, pace, FILE };

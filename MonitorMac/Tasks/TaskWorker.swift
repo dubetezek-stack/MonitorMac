@@ -30,6 +30,10 @@ final class TaskWorker: ObservableObject {
     var onPrompt: () -> Void = {}
     var state: () -> CenterState = { CenterState(name: "", jobs: []) }
     var command: (String, String) -> Void = { _, _ in }
+    var brain: AICluster? // o modelo que este Mac pode oferecer
+    var shares: () -> Bool = { AICluster.shares }
+    private var chats = 0
+    private var offer: AIShare? { shares() ? brain?.share : nil }
 
     private var pairListener: NWListener?
     private var taskListener: NWListener?
@@ -60,7 +64,7 @@ final class TaskWorker: ObservableObject {
     func stopCurrent() { runners.values.forEach { $0.stop() }; ai.close() }
 
     func revoke(_ id: String) {
-        peers.leave(id); stopCurrent(); dropLinks()
+        peers.leave(id); if remembers { ClusterPicks.remove(id) }; stopCurrent(); dropLinks()
         if taskListener != nil { listenTasks() }
     }
 
@@ -89,7 +93,7 @@ final class TaskWorker: ObservableObject {
     private func advertise() {
         for (l, type, port) in [(pairListener, TaskWire.pairService, pairPort), (taskListener, TaskWire.taskService, taskPort)] {
             guard let l, let port else { continue }
-            var t = NWTXTRecord(); t["id"] = peers.myID; t["name"] = peers.myName; t["help"] = helps ? "1" : "0"; t["phone"] = phone || visible ? "1" : "0"; t["add"] = visible || helps ? "1" : "0"; t["port"] = "\(port)"; t["ips"] = LocalNet.advertise(LocalNet.all())
+            var t = NWTXTRecord(); t["id"] = peers.myID; t["name"] = peers.myName; t["help"] = helps ? "1" : "0"; t["phone"] = phone || visible ? "1" : "0"; t["add"] = visible || helps ? "1" : "0"; t["port"] = "\(port)"; let nets = LocalNet.all(); t["ips"] = LocalNet.advertise(nets); t["mbps"] = LocalNet.speeds(nets)
             l.service = .init(name: peers.myID, type: type, txtRecord: t)
         }
     }
@@ -143,7 +147,7 @@ final class TaskWorker: ObservableObject {
             let ok = await withCheckedContinuation { decision = $0; prompt = ask; onPrompt() }
             try await link.send(json: TaskPairing.Verdict(ok: ok))
             guard ok, try await link.receive(TaskPairing.Verdict.self, timeout: 120).ok else { return }
-            if isPhone { peers.add(id: r.id, name: r.name, secret: r.secret, inbound: true, role: r.role) } else { peers.join(id: r.id, name: r.name, secret: r.secret) }
+            if isPhone { peers.add(id: r.id, name: r.name, secret: r.secret, inbound: true, role: r.role) } else { peers.join(id: r.id, name: r.name, secret: r.secret); if remembers { ClusterPicks.add(r.id) } }
             listenTasks(); if isPhone { set(phone: true, remember: remembers) } else { set(help: true, remember: remembers) }
         } catch { answer(false) }
     }
@@ -163,7 +167,8 @@ final class TaskWorker: ObservableObject {
         let version = await Task.detached { BlenderRunner.locate().flatMap(BlenderRunner.version) }.value
         let free = (try? peers.folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage ?? 0
         return WorkerInfo(name: peers.myName, chip: AppDelegate.shared?.store.snapshot?.chipName ?? "", blender: version, freeBytes: free, slots: gate.slots,
-                          macs: LocalNet.all().filter { $0.kind != .thunderbolt }.compactMap(\.mac), system: ProcessInfo.processInfo.operatingSystemVersion.majorVersion, temp: gate.temperature(), gpuBytes: gate.settings.gpu ? AIFiles.gpuBytes : 0, room: AIFiles.room(), engine: AIFiles.engineVersion)
+                          macs: LocalNet.all().filter { $0.kind != .thunderbolt }.compactMap(\.mac), system: ProcessInfo.processInfo.operatingSystemVersion.majorVersion, temp: gate.temperature(), gpuBytes: gate.settings.gpu ? AIFiles.gpuBytes : 0, room: AIFiles.room(), engine: AIFiles.engineVersion,
+                          members: Dictionary(peers.list.filter { !$0.isPhone && $0.outboundSecret != nil }.map { ($0.id, $0.name) }) { a, _ in a }, load: MacTools.load(MacTools.mine))
     }
 
     private func space(for size: Int64) throws {
@@ -183,7 +188,18 @@ final class TaskWorker: ObservableObject {
             guard let peer = peers.list.first(where: { $0.id == q.from }), let secret = peer.inboundSecret, q.isSigned(by: secret) else { throw TaskError(.worker, "Pedido sem autorização") }
             switch q.op {
             case "estado" where phone && peer.isPhone:
-                try await link.send(json: TaskWire.Reply(state: state()))
+                var s = state(); s.ai = offer; try await link.send(json: TaskWire.Reply(state: s))
+            // O chat vale para todo o cluster e para o iPhone, mesmo sem emprestar o Mac para tarefas.
+            case "chat-estado" where !peer.isPhone || phone: try await link.send(json: TaskWire.Reply(ai: offer))
+            case "chat-relatorio" where !peer.isPhone || phone:
+                guard offer != nil, let brain else { throw TaskError(.refused, "Nenhum modelo ligado aqui") }
+                try await link.send(json: TaskWire.Reply(text: await brain.report()))
+            case "chat" where !peer.isPhone || phone:
+                do {
+                    guard offer != nil, let brain else { throw TaskError(.refused, "O modelo foi desligado neste Mac") }
+                    guard chats < 6 else { throw TaskError(.refused, "Muitas conversas ao mesmo tempo. Tente daqui a pouco.") }
+                    chats += 1; defer { chats -= 1 }; try await brain.serve(link)
+                } catch { try? await link.send(json: ChatLine(error: error.localizedDescription)) }
             case "comando" where phone && peer.isPhone:
                 command(q.job ?? "", q.command ?? ""); try await link.send(json: TaskWire.Reply(state: state()))
             case _ where peer.isPhone || !helps: throw TaskError(.worker, "Este Mac não está ajudando agora")

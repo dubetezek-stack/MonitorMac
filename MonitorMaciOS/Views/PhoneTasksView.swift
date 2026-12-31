@@ -72,10 +72,10 @@ final class PhoneTasks: ObservableObject {
             do {
                 try await l.open(timeout: 3); try await l.send(json: q); let r = try await l.receive(TaskWire.Reply.self, timeout: 8)
                 guard r.ok, let s = r.state else { throw TaskError(.refused, r.error ?? "Sem resposta") }
-                note(s); states[p.id] = s; errors[p.id] = nil; return
+                note(s); states[p.id] = s; errors[p.id] = nil; RemoteAI.shared.set(p.id, s.ai); return
             } catch { last = error.localizedDescription }
         }
-        states[p.id] = nil; errors[p.id] = last
+        states[p.id] = nil; errors[p.id] = last; RemoteAI.shared.set(p.id, nil)
     }
 
     private func note(_ s: CenterState) {
@@ -115,7 +115,7 @@ final class PhoneTasks: ObservableObject {
     }
     func confirm(_ ok: Bool) { answer?.resume(returning: ok); answer = nil }
     func close() { confirm(false); link?.close(); asking = nil; code = nil; message = nil }
-    func forget(_ id: String) { peers.remove(id, inbound: false); states[id] = nil; errors[id] = nil }
+    func forget(_ id: String) { peers.remove(id, inbound: false); states[id] = nil; errors[id] = nil; RemoteAI.shared.set(id, nil) }
 }
 
 /// Parte "Tarefas" da tela inicial.

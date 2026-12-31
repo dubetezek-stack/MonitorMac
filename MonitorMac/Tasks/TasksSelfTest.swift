@@ -26,7 +26,7 @@ enum TasksSelfTest {
 
     nonisolated static func runIfAsked() {
         let a = CommandLine.arguments
-        guard let i = a.firstIndex(where: { $0.hasPrefix("--tasks-") || $0 == "--ia-test" || $0 == "--ia-baixa" }) else { return }
+        guard let i = a.firstIndex(where: { $0.hasPrefix("--tasks-") || $0 == "--ia-test" || $0 == "--ia-mac" || $0 == "--ia-rede" || $0 == "--ia-baixa" }) else { return }
         let mode = a[i], rest = Array(a[(i + 1)...])
         Task { @MainActor in
             switch mode {
@@ -35,6 +35,8 @@ enum TasksSelfTest {
             case "--tasks-network": await network(URL(fileURLWithPath: rest[0]), URL(fileURLWithPath: rest[1]), rest.dropFirst(2).map { URL(fileURLWithPath: $0) })
             case "--tasks-preview": await preview(URL(fileURLWithPath: rest[0]), rest.count > 1 ? URL(fileURLWithPath: rest[1]) : nil)
             case "--ia-test": await ai(rest)
+            case "--ia-mac": await macTools(rest.first)
+            case "--ia-rede": await sharedChat(rest[0])
             case "--ia-baixa": await fetch(rest[0])
             case "--tasks-phone": await phoneHost(URL(fileURLWithPath: rest[0]), URL(fileURLWithPath: rest[1]))
             default: say("modo desconhecido")
@@ -95,6 +97,11 @@ enum TasksSelfTest {
         let mine = [net(.wifi, "10.0.2.15"), net(.thunderbolt, "10.0.5.2"), net(.cable, "10.0.2.16")], r = LocalNet.routes("t10.0.5.1,c10.0.2.45,w10.0.2.81,c10.9.9.9,x", port: 5000, mine: mine)
         check(r.map(\.kind) == [.thunderbolt, .cable, .wifi], "ordem dos caminhos: \(r.map(\.kind.name))")
         check(LocalNet.routes("w10.0.2.81", port: 5000, mine: [mine[0]]).map(\.kind) == [.wifi], "funciona só com Wi-Fi")
+        func cable(_ ip: String, _ mbps: Int) -> LocalNet { var n = net(.cable, ip); n.linkMbps = mbps; return n }
+        let two = LocalNet.routes("c10.0.2.45,c10.0.3.45,w10.0.4.45", port: 5000, mine: [cable("10.0.2.9", 1000), cable("10.0.3.9", 2500), net(.wifi, "10.0.4.9")], speeds: "1000,2500,300").map { "\($0.endpoint)" }
+        check(two == ["10.0.3.45:5000", "10.0.2.45:5000", "10.0.4.45:5000"], "cabo de 2,5 Gb/s antes do de 1 Gb/s: \(two)")
+        check(LocalNet.routes("c10.0.2.45,w10.0.4.45", port: 5000, mine: [cable("10.0.2.9", 100), net(.wifi, "10.0.4.9")], speeds: "100,300").map(\.kind) == [.wifi, .cable], "Wi-Fi antes de cabo de 100 Mb/s")
+        say("      redes daqui: " + LocalNet.all().map { "\($0.name) \($0.kind.name) \($0.speed)" }.joined(separator: ", "))
         check(TaskWire.safeExt("../x") == nil && TaskWire.safeExt("MP4") == "mp4", "extensão segura")
         check(SpeechRunner.stamp(3661.5) == "01:01:01,500" && SpeechRunner.subtitles([(0, 1, "Oi."), (1, 2, " Tudo"), (2, 3, " bem?")]).count == 2, "legenda no formato certo")
         let long = String(repeating: "palavra ", count: 3000), c = AIRunner.chunks(long); check(c.allSatisfy { $0.count <= 4500 } && c.joined().count >= long.count - 5, "texto longo em \(c.count) partes, sem perder nada")
@@ -191,7 +198,7 @@ enum TasksSelfTest {
 
     /// --ia-test pasta modelo.gguf [segundos]   liga o modelo com os ajudantes da rede (MACS=n), conversa e derruba um
     static func ai(_ a: [String]) async {
-        let base = URL(fileURLWithPath: a[0]), want = Int(ProcessInfo.processInfo.environment["MACS"] ?? "0") ?? 0, b = TaskBrowser.shared, p = TaskPeers(folder: dir(base, "ia"))
+        let base = URL(fileURLWithPath: a[0]), want = Int(ProcessInfo.processInfo.environment["MACS"] ?? "0") ?? 0, b = TaskBrowser.shared, p = TaskPeers(folder: dir(base, "ia")), real = Set(TaskPeers.shared.list.map(\.id)) // os apps de verdade ficam fora do teste
         check(AICluster.choose(need: 10, mine: AICluster.margin + 20, others: [("a", AICluster.margin + 5)], all: false) == [], "cabe em um: usa um"); check(AICluster.choose(need: 24, mine: AICluster.margin + 20, others: [("a", AICluster.margin + 3), ("b", AICluster.margin + 5)], all: false) == ["b"], "usa só o necessário"); check(AICluster.choose(need: 99, mine: AICluster.margin + 20, others: [], all: false) == nil, "não cabe: avisa")
         check(ChatStore.window([.init(role: "user", text: "a"), .init(role: "assistant", text: String(repeating: "x", count: 900)), .init(role: "user", text: "b")], context: 100).map(\.text) == ["b"], "conversa longa corta o começo")
         let bl = MessageView.blocks("oi\n```swift\nlet a = 1\n```\nfim"); check(bl.map(\.code) == [false, true, false] && bl[1].text == "let a = 1", "separa os blocos de código")
@@ -199,13 +206,16 @@ enum TasksSelfTest {
         say("      \(m.name) \(Formatters.gb(m.bytes)) família \(m.arch), motor \(AIFiles.engineVersion ?? "faltando")")
         var ids: [String] = []
         if want > 0 {
-            b.start(); check(await wait(20) { b.macs.filter { $0.pairEndpoint != nil && $0.joins }.count >= want }, "Macs na rede: \(b.macs.map(\.name))")
-            do { for x in b.macs where x.pairEndpoint != nil && x.joins {
+            b.start(); check(await wait(20) { b.macs.filter { $0.pairEndpoint != nil && $0.joins && !real.contains($0.id) }.count >= want }, "Macs na rede: \(b.macs.map(\.name))")
+            do { for x in b.macs where x.pairEndpoint != nil && x.joins && !real.contains(x.id) {
                 let l = TaskLink(NWConnection(to: x.pairEndpoint!, using: TaskLink.plain())); try await l.open(); let r = try await TaskPairing.ask(l, id: p.myID, name: p.myName); guard try await l.receive(TaskPairing.Verdict.self).ok else { continue }
                 p.join(id: r.id, name: r.name, secret: r.secret); try await l.send(json: TaskPairing.Verdict(ok: true)); try? await Task.sleep(for: .milliseconds(500)); l.close(); _ = await wait(12) { b.macs.contains { $0.id == r.id && $0.taskEndpoint != nil && $0.helps } }; ids.append(r.id)
             } } catch { check(false, error.localizedDescription) }
         }
-        let c = AICluster(peers: p, gate: LaneGate(), api: base.appendingPathComponent("api.json")), t = Date(); c.useAll = want > 0; c.start(m, with: ids)
+        let c = AICluster(peers: p, gate: LaneGate(), api: base.appendingPathComponent("api.json")), t = Date(); c.useAll = want > 0
+        // LIMITE=6,8,9: GB para este Mac e para cada um dos outros
+        let lim = (ProcessInfo.processInfo.environment["LIMITE"] ?? "").split(separator: ",").compactMap { Int64($0) }; for (i, id) in ([TaskQueue.localID] + ids).enumerated() where i < lim.count { c.limit(id, lim[i] * 1_000_000_000) }
+        c.start(m, with: ids)
         var last = ""; _ = await wait(Double(a.count > 2 ? a[2] : "100") ?? 100) { if case .starting(let s) = c.state, s != last, Int.random(in: 0..<12) == 0 { last = s; say("      \(Int(Date().timeIntervalSince(t))) s: \(s)") }; if case .failed = c.state { return true }; return c.isOn }
         check(c.isOn, "ligou em \(Int(Date().timeIntervalSince(t))) s: \(c.state)"); for l in c.engineLog where l.contains("buffer size") { say("      motor: " + l.suffix(90)) }; for x in c.parts { say("      \(x.name) [\(x.route?.name ?? "local")] \(Formatters.gb(x.bytes))") }
         guard c.isOn else { for l in c.engineLog.suffix(45) { say("      motor: " + l.prefix(200)) }; c.stop(); return }
@@ -224,6 +234,68 @@ enum TasksSelfTest {
         }
         s.send("Conte de 1 até 300 por extenso."); _ = await wait(8) { (s.conversation?.messages.last?.text.count ?? 0) > 30 }; s.stop(); check(!s.writing, "parou no meio")
         c.stop(); check(await wait(8) { !AIFiles.isOpen(18765) } && !FileManager.default.fileExists(atPath: c.apiFile.path), "desligou e apagou a chave")
+    }
+
+    /// Ferramentas do Mac. Com um modelo, conversa de verdade.
+    static func macTools(_ model: String?) async {
+        let lc = AICluster(peers: TaskPeers(folder: dir(FileManager.default.temporaryDirectory, "ia-lim")), gate: LaneGate(), api: FileManager.default.temporaryDirectory.appendingPathComponent("ia-lim.json")), here = TaskQueue.localID
+        check(lc.most(here) == AIFiles.gpuBytes && lc.most("x") == nil, "memória no automático"); lc.limit(here, 8_000_000_000); check(lc.most(here) == 8_000_000_000, "memória escolhida à mão"); lc.limit(here, 1); check(lc.most(here) == AICluster.least, "respeita o mínimo"); lc.limit(here, .max); check(lc.most(here) == AIFiles.gpuBytes, "respeita o máximo do Mac")
+        if let model, let m = AIModels.look([URL(fileURLWithPath: model).deletingLastPathComponent()]).first(where: { $0.file.path == model }) {
+            lc.limit(here, AICluster.least); lc.start(m, with: []); _ = await wait(10) { if case .failed = lc.state { return true }; return lc.isOn }
+            var why = ""; if case .failed(let s) = lc.state { why = s }; check(why.contains("Aumente a memória"), "limite baixo não liga: \(why)"); lc.stop()
+        }
+        lc.limit(here, nil); check(lc.limits.isEmpty, "volta ao automático")
+        check(MacTools.refusal("ls -la\npwd") == nil && MacTools.refusal("ls \u{202E}fr mr") != nil && MacTools.refusal("ls\u{200B}") != nil && MacTools.refusal("a\rb") != nil && MacTools.refusal(" ") != nil, "comando com letra invisível é recusado")
+        check(MacTools.written("```json\n{\"name\": \"terminal\", \"arguments\": {\"comando\": \"df -h\"}}\n```")?.command == "df -h" && MacTools.written("{\"name\": \"outra\"}") == nil && MacTools.written("Use df -h") == nil, "pedido escrito como texto")
+        let long = MacTools.cut(String(repeating: "a", count: 9000) + "fim", 3000); check(long.count < 3100 && long.hasSuffix("fim"), "resultado longo cortado")
+        let a = await ShellRun().run("echo oi; echo erro >&2; exit 3"); check(a.text.contains("oi") && a.text.contains("erro") && a.code == 3, "roda e lê o código \(a.code)")
+        let t = Date(), b = await ShellRun().run("sleep 77 & sleep 77", seconds: 1); check(Date().timeIntervalSince(t) < 5 && b.text.contains("parou depois"), "tempo máximo")
+        let c = ShellRun(), t2 = Date(); Task { try? await Task.sleep(for: .milliseconds(500)); c.stop() }; _ = await c.run("sleep 78 | cat"); check(Date().timeIntervalSince(t2) < 4, "parar encerra")
+        try? await Task.sleep(for: .seconds(2)); let left = await ShellRun().run("pgrep -f '^sleep 7[78]' | wc -l"); check(left.text.trimmingCharacters(in: .whitespacesAndNewlines) == "0", "nada ficou rodando: \(left.text)")
+        let read = await ShellRun().run("read x; echo fim"); check(read.text.contains("fim"), "comando que pede teclado não trava"); let big = await ShellRun().run("yes | head -c 3000000; echo ultimo"); check(big.text.count < 650_000 && big.text.contains("ultimo"), "saída enorme não enche a memória")
+        guard let model, let m = AIModels.look([URL(fileURLWithPath: model).deletingLastPathComponent()]).first(where: { $0.file.path == model }) else { return }
+        let d = dir(FileManager.default.temporaryDirectory, "ia-mac"), k = AICluster(peers: TaskPeers(folder: d), gate: LaneGate(), api: d.appendingPathComponent("api.json")), s = ChatStore(cluster: k, file: d.appendingPathComponent("c.json")); s.useMac = true
+        k.start(m, with: []); check(await wait(100) { k.isOn }, "ligou \(m.name): \(k.state)"); guard k.isOn else { return }
+        func last() -> ChatMessage? { s.conversation?.messages.last }
+        func show(_ n: String) { say("      \(n): " + (last()?.steps ?? []).map { "\($0.name) \($0.command) → \($0.state)" }.joined(separator: "; ") + " | \(last()?.text.prefix(260) ?? "") | \(last()?.note ?? "")") }
+        s.send("Quanta memória este Mac tem no total e qual modelo de IA está em uso?"); check(await wait(80) { !s.writing } && last()?.steps?.first?.name == MacTools.status && last()?.text.isEmpty == false, "viu o estado sozinho"); show("estado")
+        let probe = d.appendingPathComponent("prova.txt"); try? FileManager.default.removeItem(at: probe)
+        s.send("Use o terminal para criar o arquivo \(probe.path) com a palavra azul dentro."); check(await wait(60) { s.asking != nil }, "pediu antes de rodar"); check(!FileManager.default.fileExists(atPath: probe.path), "nada rodou sem autorização"); s.decide(false)
+        check(await wait(60) { !s.writing || s.asking != nil }, "seguiu depois do não"); if s.asking != nil { s.decide(false); _ = await wait(40) { !s.writing || s.asking != nil } }; s.stop(); check(!FileManager.default.fileExists(atPath: probe.path), "recusado não roda"); show("não")
+        s.new(); s.send("Rode no terminal: sw_vers -productVersion"); check(await wait(60) { s.asking != nil }, "pediu de novo"); s.decide(true); check(await wait(80) { !s.writing || s.asking != nil }, "terminou"); let v = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+        check(last()?.steps?.first?.state == .done && last()?.text.contains("\(v)") == true, "leu o resultado do comando"); check(last()?.note?.contains("tokens/s") == true, "mostra tokens por segundo"); show("sim"); s.stop()
+        s.send("Rode no terminal: sleep 79"); if await wait(60, { s.asking != nil }) { s.decide(true); try? await Task.sleep(for: .seconds(1)); s.stop(); try? await Task.sleep(for: .seconds(2)); let z = await ShellRun().run("pgrep -f '^sleep 79' | wc -l"); check(z.text.trimmingCharacters(in: .whitespacesAndNewlines) == "0", "Parar encerra o comando") } else { check(false, "não pediu o sleep") }
+        s.useMac = false; s.new(); s.send("Oi, tudo bem?"); check(await wait(60) { !s.writing } && last()?.steps == nil, "desligado não usa o Mac"); k.stop(); _ = await wait(8) { !AIFiles.isOpen(18765) }
+    }
+
+    /// Um "Mac" liga o modelo; outro "Mac" e um "iPhone" conversam com ele pela conexão cifrada.
+    static func sharedChat(_ model: String) async {
+        guard let m = AIModels.look([URL(fileURLWithPath: model).deletingLastPathComponent()]).first(where: { $0.file.path == model }) else { check(false, "modelo não achado"); return }
+        let d = dir(FileManager.default.temporaryDirectory, "ia-rede"), ph = TaskPeers(folder: dir(d, "dono"), name: "Dono"), pa = TaskPeers(folder: dir(d, "outro"), name: "Outro"), pf = TaskPeers(folder: dir(d, "fone"), name: "iPhone")
+        for p in [ph, pa, pf] { p.list.map(\.id).forEach(p.leave) }
+        let k = AICluster(peers: ph, gate: LaneGate(), api: d.appendingPathComponent("api.json")), w = TaskWorker(peers: ph, gate: LaneGate()); var share = true
+        w.remembers = false; w.brain = k; w.shares = { share }; w.set(visible: true, remember: false); _ = await wait(8) { w.pairPort != nil }
+        func at(_ p: UInt16?) -> NWEndpoint { .hostPort(host: "127.0.0.1", port: .init(rawValue: p ?? 1)!) }
+        do { _ = try await pair(pa, w, at(w.pairPort)); _ = await wait(6) { w.taskPort != nil }; _ = try await pair(pf, w, at(w.pairPort), role: "fone"); _ = await wait(6) { w.taskPort != nil } } catch { check(false, "autorizar: \(error.localizedDescription)"); return }
+        let way: @MainActor (String) -> [TaskRoute] = { _ in [TaskRoute(endpoint: at(w.taskPort), kind: .cable)] }, ra = RemoteAI(peers: pa, routes: way), rf = RemoteAI(peers: pf, routes: way)
+        await ra.refresh(); check(ra.offers.isEmpty, "modelo desligado não aparece"); k.start(m, with: []); check(await wait(60) { k.isOn }, "ligou: \(k.state)"); guard k.isOn else { return }
+        await ra.refresh(); await rf.refresh(); check(ra.offers[ph.myID]?.model == m.name && rf.offers.count == 1, "os dois veem \(m.name)")
+        let off = AICluster(peers: pa, gate: LaneGate(), api: d.appendingPathComponent("api2.json")), a = ChatStore(cluster: off, file: d.appendingPathComponent("a.json"), remote: ra), f = ChatStore(cluster: AICluster(peers: pf, gate: LaneGate(), api: d.appendingPathComponent("api3.json")), file: d.appendingPathComponent("f.json"), remote: rf); a.new(); f.new(); a.useMac = false; f.useMac = false
+        a.send("Quanto é 12 vezes 12? Só o número."); f.send("Escreva uma frase curta sobre o mar."); check(a.writing && f.writing && !a.queued, "os dois conversando ao mesmo tempo"); check(await wait(60) { !a.writing && !f.writing }, "os dois terminaram")
+        let ta = a.conversation?.messages.last, tf = f.conversation?.messages.last; check(ta?.text.contains("144") == true, "outro Mac: \(ta?.text.prefix(80) ?? "") | \(ta?.note ?? "")"); check((tf?.text.count ?? 0) > 10 && tf?.note?.contains("tokens/s") == true, "iPhone: \(tf?.text.prefix(120) ?? "") | \(tf?.note ?? "")")
+        let rep = try? await rf.call(ph.myID, "chat-relatorio"); check(rep?.text?.contains(m.name) == true, "iPhone lê o estado dos Macs: \(rep?.text?.prefix(200) ?? "")")
+        // acentos partidos e texto grande
+        a.send("Resuma em uma frase.", file: "a.txt", attached: String(repeating: "A concretagem da laje ficou para terça-feira. ", count: 200)); check(await wait(60) { !a.writing } && (a.conversation?.messages.last?.text.count ?? 0) > 10, "arquivo anexado: \(a.conversation?.messages.last?.text.prefix(120) ?? "")")
+        // parar de um lado para o motor do outro
+        f.send("Conte de 1 até 500 por extenso, sem pular nenhum."); _ = await wait(20) { (f.conversation?.messages.last?.text.count ?? 0) > 40 }; f.stop()
+        func busy() async -> Int { var r = URLRequest(url: URL(string: "http://127.0.0.1:\(k.port)/slots")!); r.setValue("Bearer \(k.key)", forHTTPHeaderField: "Authorization"); guard let (b, _) = try? await URLSession.shared.data(for: r), let s = try? JSONSerialization.jsonObject(with: b) as? [[String: Any]] else { return -1 }; return s.filter { $0["is_processing"] as? Bool == true }.count }
+        var n = 9; for _ in 0..<30 { n = await busy(); if n == 0 { break }; try? await Task.sleep(for: .milliseconds(200)) }; check(n == 0, "Parar no iPhone libera o modelo (\(n) ocupados)")
+        // o que não pode
+        do { let l = try await rf.open(ph.myID, "chat"); try await l.send(json: ChatAsk(body: Data("{\"prompt\":\"x\"}".utf8))); let r = try await l.receive(ChatLine.self, timeout: 5); check(r.error == "Pedido inválido", "pedido estranho é recusado"); l.close() } catch { check(false, "pedido estranho: \(error.localizedDescription)") }
+        let r1 = try? await rf.call(ph.myID, "ia"), r2 = try? await rf.call(ph.myID, "info"); check(r1 == nil && r2 == nil, "iPhone continua sem mandar trabalho")
+        w.set(phone: false, remember: false); check((try? await rf.call(ph.myID, "chat-estado")) == nil, "controle pelo iPhone desligado bloqueia o chat"); await ra.refresh(); check(ra.offers.count == 1, "e o outro Mac continua"); w.set(phone: true, remember: false)
+        share = false; await ra.refresh(); check(ra.offers.isEmpty, "sem compartilhar, some"); a.new(); a.send("oi"); check(a.queued, "e a mensagem espera"); a.stop(); share = true; await ra.refresh()
+        a.new(); a.send("Conte de 1 até 500 por extenso."); _ = await wait(20) { (a.conversation?.messages.last?.text.count ?? 0) > 40 }; k.stop(); check(await wait(10) { !a.writing } && a.conversation?.messages.last?.note != nil, "modelo desligado no meio: \(a.conversation?.messages.last?.note ?? "")"); a.stop(); f.stop()
     }
 
     /// Procura, baixa com pausa no meio, confere e apaga um modelo pequeno.
@@ -278,9 +350,11 @@ enum TasksSelfTest {
             if let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) { v.cacheDisplay(in: v.bounds, to: r); try? r.representation(using: .png, properties: [:])?.write(to: out.appendingPathComponent(name)) }
         }
         let c = TaskCenter.shared, d = TaskDraft.shared
-        TaskBrowser.shared.start(); try? await Task.sleep(for: .seconds(4)); await shot("ia.png", height: 1500, AnyView(AIView()))
-        let f = out.appendingPathComponent("conversa_exemplo.json"), talk = Conversation(messages: [.init(role: "user", text: "Some os números pares de uma lista em Swift.", file: "lista.swift", attached: "x"), .init(role: "assistant", text: "Use `filter` e **reduce**:\n```swift\nfunc somaDosPares(_ n: [Int]) -> Int {\n    n.filter { $0 % 2 == 0 }.reduce(0, +)\n}\n```\nCom a lista vazia, o resultado é zero.", thinking: "Pedido simples.", note: "17,6 pedaços de palavra por segundo")])
-        try? JSONEncoder().encode([talk]).write(to: f); let cs = ChatStore(cluster: .shared, file: f); await shot("chat_novo.png", height: 760, AnyView(AIChatView(chat: cs))); cs.current = talk.id; await shot("chat.png", height: 760, AnyView(AIChatView(chat: cs)))
+        TaskBrowser.shared.start(); try? await Task.sleep(for: .seconds(4)); await shot("ia.png", height: 1750, AnyView(AIView())); let mc = AICluster(peers: .shared, gate: LaneGate(), api: out.appendingPathComponent("api-mem.json")); mc.refresh(); try? await Task.sleep(for: .seconds(4)); mc.limit(TaskQueue.localID, 12_000_000_000); let mids = TaskPeers.shared.list.filter { !$0.isPhone && $0.outboundSecret != nil }.map(\.id); if let f = mids.first { mc.limit(f, 8_500_000_000) }; await shot("memoria.png", height: 460, AnyView(MemoryCard(cluster: mc, ids: mids).padding(20))); if let p = TaskPeers.shared.list.last(where: { !$0.isPhone }) { PairAsker.shared.added = p.id; await shot("adicionado.png", height: 420, AnyView(AskSheet())); PairAsker.shared.close() }
+        let f = out.appendingPathComponent("conversa_exemplo.json"), talk = Conversation(messages: [.init(role: "user", text: "Some os números pares de uma lista em Swift.", file: "lista.swift", attached: "x"), .init(role: "assistant", text: "Use `filter` e **reduce**:\n```swift\nfunc somaDosPares(_ n: [Int]) -> Int {\n    n.filter { $0 % 2 == 0 }.reduce(0, +)\n}\n```\nCom a lista vazia, o resultado é zero.", thinking: "Pedido simples.", note: "17,6 tokens/s, 312 tokens em 17,7 s")])
+        try? JSONEncoder().encode([talk]).write(to: f); let cs = ChatStore(cluster: .shared, file: f); await shot("chat_novo.png", height: 760, AnyView(AIChatView(chat: cs))); cs.current = talk.id; AICluster.shared.pace = ChatPace(perSecond: 17.6, tokens: 312); await shot("chat.png", height: 760, AnyView(AIChatView(chat: cs)))
+        let st = [ToolStep(name: MacTools.status, args: "{}", output: "Macs", state: .done), ToolStep(id: "x", name: MacTools.terminal, args: "{\"comando\":\"du -sh ~/Downloads/* | sort -h | tail -5\"}", state: .asking)]
+        await shot("pedido.png", height: 420, AnyView(VStack { MessageView(m: .init(role: "assistant", text: "", steps: st), writing: true, asking: "x"); Spacer() }.padding(24).frame(width: 800)))
         let usb = devices(); let store = SystemMonitorStore(); store.start(); try? await Task.sleep(for: .seconds(8))
         say("      discos \(store.disks.map { "\($0.id) \($0.title) \($0.bus) \($0.parts.count) partes" })"); say("      redes \(store.networks.map { "\($0.id) \($0.name) \($0.kind) \($0.linkLabel ?? "")" })")
         for (n, v) in [("janela.png", MainWindowView()), ("janela_disco.png", MainWindowView(tab: .disk)), ("janela_rede.png", MainWindowView(tab: .network)), ("janela_ia.png", MainWindowView(section: .ia))] { await shot(n, height: 900, AnyView(v.environmentObject(store))) }

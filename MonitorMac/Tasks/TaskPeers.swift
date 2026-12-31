@@ -25,6 +25,8 @@ final class TaskPeers: ObservableObject {
     let myID: String
     let myName: String
     @Published private(set) var list: [TaskPeer] = []
+    /// Quando cada um entrou, só enquanto o app está aberto
+    private(set) var joined: [String: Date] = [:]
     private var file: URL { folder.appendingPathComponent("autorizados.json") }
 
     init(folder: URL, name: String? = nil) {
@@ -50,7 +52,7 @@ final class TaskPeers: ObservableObject {
     }
 
     /// Mac do cluster: um pode usar o outro, nos dois sentidos.
-    func join(id: String, name: String, secret: Data) { add(id: id, name: name, secret: secret, inbound: true); add(id: id, name: name, secret: secret, inbound: false) }
+    func join(id: String, name: String, secret: Data) { joined[id] = Date(); add(id: id, name: name, secret: secret, inbound: true); add(id: id, name: name, secret: secret, inbound: false) }
 
     func leave(_ id: String) { list.removeAll { $0.id == id }; save() }
 

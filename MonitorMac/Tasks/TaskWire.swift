@@ -40,6 +40,9 @@ struct TaskSpec: Codable, Equatable, Sendable {
     var hands: Int { kind == .photos && preset == "avif" ? 1 : 8 }
 }
 
+/// Uso de um Mac agora
+struct MacLoad: Codable, Equatable, Sendable { var memTotal: Int64, memUsed: Int64, swap: Int64, pressure: Double?, level: Int, cpu: Double, gpu: Double, diskFree: Int64 }
+
 struct WorkerInfo: Codable, Equatable, Sendable {
     var name: String
     var chip: String
@@ -53,6 +56,9 @@ struct WorkerInfo: Codable, Equatable, Sendable {
     var gpuBytes: Int64?
     var room: Int64? // livres para IA agora
     var engine: String?
+    /// Os Macs do cluster de quem responde: identificação e nome, sem chaves
+    var members: [String: String]?
+    var load: MacLoad?
 }
 
 /// Retrato das tarefas para o iPhone.
@@ -61,6 +67,7 @@ struct CenterState: Codable, Equatable, Sendable {
     struct Job: Codable, Equatable, Identifiable, Sendable { var id: String; var name: String; var kind: TaskKind; var phase: String; var text: String; var done: Int; var failed: Int; var total: Int; var remaining: Double?; var cards: [Card] }
     var name: String
     var jobs: [Job]
+    var ai: AIShare? // modelo ligado neste Mac, para o chat do iPhone
 }
 
 enum TaskWire {
@@ -68,7 +75,7 @@ enum TaskWire {
     static let pairService = "_mmparear._tcp"
 
     struct Request: Codable, Sendable {
-        var op: String // info, cena, limpar, fazer, vigia, velocidade, ia, tunel, estado, comando
+        var op: String // info, cena, limpar, fazer, vigia, velocidade, ia, tunel, estado, comando, chat, chat-estado, chat-relatorio
         var from: String
         var nonce = UUID().uuidString
         var proof = Data()
@@ -99,6 +106,8 @@ enum TaskWire {
         var temp: Double?
         var outputs: [Output]?
         var state: CenterState?
+        var ai: AIShare?
+        var text: String?
     }
 
     static func safeExt(_ s: String?) -> String? {
@@ -123,6 +132,10 @@ struct LocalNet: Equatable, Sendable {
     let ip: UInt32
     let mask: UInt32
     let mac: String?
+    var linkMbps = 0 // o que a placa informa; 0 quando não informa
+    /// Velocidade para comparar caminhos. A do Wi-Fi é só no papel, então vale um número prudente.
+    var speed: Int { Self.speed(kind, linkMbps) }
+    static func speed(_ k: TaskRoute.Kind, _ mbps: Int) -> Int { k == .thunderbolt ? 10_000 : k == .wifi ? 300 : mbps > 0 ? mbps : 1000 }
     var text: String { "\(ip >> 24).\(ip >> 16 & 255).\(ip >> 8 & 255).\(ip & 255)" }
     var broadcast: UInt32 { ip | ~mask }
 
@@ -143,7 +156,7 @@ struct LocalNet: Equatable, Sendable {
         kinds["en0"] = .wifi
         #endif
         var first: UnsafeMutablePointer<ifaddrs>?; guard getifaddrs(&first) == 0 else { return [] }; defer { freeifaddrs(first) }
-        var macs: [String: String] = [:], found: [(String, UInt32, UInt32)] = []
+        var macs: [String: String] = [:], speeds: [String: Int] = [:], found: [(String, UInt32, UInt32)] = []
         var p = first
         while let i = p?.pointee { defer { p = i.ifa_next }
             let n = String(cString: i.ifa_name); guard let a = i.ifa_addr, Int32(i.ifa_flags) & (IFF_UP | IFF_RUNNING) == (IFF_UP | IFF_RUNNING), Int32(i.ifa_flags) & IFF_LOOPBACK == 0 else { continue }
@@ -154,6 +167,7 @@ struct LocalNet: Equatable, Sendable {
             }
             #if os(macOS)
             if a.pointee.sa_family == UInt8(AF_LINK) {
+                if let d = i.ifa_data { let b = d.assumingMemoryBound(to: if_data.self).pointee.ifi_baudrate; speeds[n] = b >= 4_200_000_000 ? 10_000 : Int(b / 1_000_000) } // o contador só vai até 4,2 Gb/s
                 a.withMemoryRebound(to: sockaddr_dl.self, capacity: 1) { d in
                     guard d.pointee.sdl_alen == 6 else { return }
                     let off = MemoryLayout<sockaddr_dl>.offset(of: \.sdl_data)! + Int(d.pointee.sdl_nlen)
@@ -165,25 +179,31 @@ struct LocalNet: Equatable, Sendable {
         return found.compactMap { n, ip, mask in
             guard ip >> 16 != 0xA9FE else { return nil } // 169.254: porta sem rede de verdade
             guard let k = kinds[n] ?? (n.hasPrefix("bridge0") ? .thunderbolt : n.hasPrefix("en") ? .cable : nil) else { return nil } // VPN e redes virtuais ficam de fora
-            return LocalNet(name: n, kind: k, ip: ip, mask: mask, mac: macs[n])
+            return LocalNet(name: n, kind: k, ip: ip, mask: mask, mac: macs[n], linkMbps: speeds[n] ?? 0)
         }
     }
 
     /// "t10.0.5.1,c10.0.2.45,w10.0.2.81"
     static func advertise(_ nets: [LocalNet]) -> String {
-        nets.sorted { $0.kind.rawValue < $1.kind.rawValue }.prefix(6).map { (($0.kind == .thunderbolt ? "t" : $0.kind == .wifi ? "w" : "c") + $0.text) }.joined(separator: ",")
+        order(nets).map { (($0.kind == .thunderbolt ? "t" : $0.kind == .wifi ? "w" : "c") + $0.text) }.joined(separator: ",")
     }
 
+    /// Na mesma ordem dos endereços; vai à parte para as versões antigas continuarem entendendo.
+    static func speeds(_ nets: [LocalNet]) -> String { order(nets).map { "\($0.speed)" }.joined(separator: ",") }
+    private static func order(_ nets: [LocalNet]) -> [LocalNet] { Array(nets.sorted { ($1.speed, $0.kind.rawValue, $0.ip) < ($0.speed, $1.kind.rawValue, $1.ip) }.prefix(6)) }
+
     /// Só os endereços da mesma rede que este aparelho, do mais rápido para o mais lento.
-    static func routes(_ advertised: String, port: UInt16, mine: [LocalNet]) -> [TaskRoute] {
+    static func routes(_ advertised: String, port: UInt16, mine: [LocalNet], speeds: String = "") -> [TaskRoute] {
         guard let port = NWEndpoint.Port(rawValue: port) else { return [] }
-        return advertised.split(separator: ",").prefix(8).compactMap { item -> TaskRoute? in
+        let fast = speeds.split(separator: ",").map { Int($0) ?? 0 }
+        return advertised.split(separator: ",").prefix(8).enumerated().compactMap { i, item -> (TaskRoute, Int)? in
             guard let ip = parse(item.dropFirst()) else { return nil }
             let theirs: TaskRoute.Kind = item.first == "t" ? .thunderbolt : item.first == "w" ? .wifi : .cable
-            guard let best = mine.filter({ $0.ip & $0.mask == ip & $0.mask && $0.ip != ip }).map(\.kind).min(by: { $0.rawValue < $1.rawValue }) else { return nil }
-            let kind = TaskRoute.Kind(rawValue: max(best.rawValue, theirs.rawValue))!
-            return TaskRoute(endpoint: .hostPort(host: .init(String(item.dropFirst())), port: port), kind: kind)
-        }.sorted { $0.kind.rawValue < $1.kind.rawValue }
+            guard let best = mine.filter({ $0.ip & $0.mask == ip & $0.mask && $0.ip != ip }).max(by: { $0.speed < $1.speed }) else { return nil }
+            let kind = TaskRoute.Kind(rawValue: max(best.kind.rawValue, theirs.rawValue))!
+            // o caminho vale o lado mais lento
+            return (TaskRoute(endpoint: .hostPort(host: .init(String(item.dropFirst())), port: port), kind: kind), min(best.speed, i < fast.count && fast[i] > 0 ? fast[i] : speed(theirs, 0)))
+        }.sorted { ($1.1, $0.0.kind.rawValue) < ($0.1, $1.0.kind.rawValue) }.map(\.0)
     }
 
     /// Pacote que acorda um Mac dormindo.
@@ -212,6 +232,7 @@ struct FoundMac: Identifiable, Equatable {
     var phone = false
     var joins = false
     var addresses = ""
+    var speeds = ""
     var port: UInt16 = 0
 }
 
@@ -239,7 +260,7 @@ final class TaskBrowser: ObservableObject {
                     guard case let .service(id, _, _, _) = r.endpoint, UUID(uuidString: id) != nil else { continue }
                     var m = FoundMac(id: id, name: "Mac")
                     if case let .bonjour(t) = r.metadata {
-                        let d = t.dictionary; m.name = TaskPairing.clean(d["name"] ?? "Mac"); m.helps = d["help"] == "1"; m.phone = d["phone"] == "1"; m.joins = d["add"] == "1"; m.addresses = d["ips"] ?? ""; m.port = UInt16(d["port"] ?? "") ?? 0
+                        let d = t.dictionary; m.name = TaskPairing.clean(d["name"] ?? "Mac"); m.helps = d["help"] == "1"; m.phone = d["phone"] == "1"; m.joins = d["add"] == "1"; m.addresses = d["ips"] ?? ""; m.speeds = d["mbps"] ?? ""; m.port = UInt16(d["port"] ?? "") ?? 0
                     }
                     if type == TaskWire.pairService { m.pairEndpoint = r.endpoint } else { m.taskEndpoint = r.endpoint }
                     found[id] = m
@@ -262,7 +283,7 @@ final class TaskBrowser: ObservableObject {
 
     func routes(_ id: String) -> [TaskRoute] {
         guard let m = macs.first(where: { $0.id == id }), let e = m.taskEndpoint else { return [] }
-        return LocalNet.routes(m.addresses, port: m.port, mine: nets) + [TaskRoute(endpoint: e, kind: .auto)]
+        return LocalNet.routes(m.addresses, port: m.port, mine: nets, speeds: m.speeds) + [TaskRoute(endpoint: e, kind: .auto)]
     }
     func best(_ id: String) -> TaskRoute.Kind? { routes(id).first?.kind }
 }

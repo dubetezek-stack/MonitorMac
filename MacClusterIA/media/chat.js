@@ -25,10 +25,11 @@ window.addEventListener('message', ({ data: m }) => {
   if (m.type === 'tudo') { list.replaceChildren(); last = null; work(false); m.messages.forEach(x => add(x.role, x.text)); }
   if (m.type === 'nova') { add(m.role, m.text); if (m.role === 'assistant') { work(true); last.wait = el('p', 'nota', 'Escrevendo'); last.box.append(last.wait); } }
   if (m.type === 'ideia' && last) { if (!last.mind) { const d = el('details'); d.append(el('summary', '', 'Ver o que pensou')); last.mind = el('div', 'ideia'); d.append(last.mind); last.box.insertBefore(d, last.body); } last.mind.append(m.text); }
+  if (m.type === 'ritmo' && last && last.wait) last.wait.textContent = 'Escrevendo: ' + m.text;
   if (m.type === 'mais' && last) { last.text += m.text; soon(); }
   if (m.type === 'fim') { work(false); if (last) { if (last.wait) last.wait.remove(); draw(last); if (m.note) last.box.append(el('p', m.bad ? 'erro' : 'nota', m.note)); down(); } }
   if (m.type === 'estado') {
-    const h = $('estado'); h.replaceChildren(el('span', m.on ? 'ligado' : 'desligado', m.on ? `${m.model} em ${m.macs.length} ${m.macs.length === 1 ? 'Mac' : 'Macs'}` : 'Modelo desligado. Ligue no MonitorMac, aba IA.'));
+    const h = $('estado'); h.replaceChildren(el('span', m.on ? 'ligado' : 'desligado', m.on ? `${m.model} em ${m.macs.length} ${m.macs.length === 1 ? 'Mac' : 'Macs'}` : 'Modelo desligado. Ligue no MonitorMac, aba IA Chat.'));
     if (!m.on) { const b = el('button', 'leve', 'Abrir o MonitorMac'); b.onclick = () => vs.postMessage({ type: 'abrir' }); h.append(b); }
     $('nome').textContent = m.file ? (m.selection ? `Usar a seleção de ${m.file}` : `Usar o arquivo ${m.file}`) : 'Nenhum arquivo aberto'; $('arquivo').disabled = !m.file;
   }

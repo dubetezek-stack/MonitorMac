@@ -129,7 +129,7 @@ struct NetUnitView: View {
                     MetricStatItem(label: "Enviado (Sessão)", value: Formatters.formatBytes(net.sessionUpBytes))
                     MetricStatItem(label: "Endereço IPv4", value: net.ip)
                 }
-                if net.kind == "thunderbolt" { Text("É a rede mais rápida entre os Macs. O Cluster MAC e o IA Cluster escolhem este caminho sozinhos.").font(.system(size: 12)).foregroundStyle(AppTheme.textSecondary) }
+                if net.kind == "thunderbolt" { Text("É a rede mais rápida entre os Macs. O Cluster MAC e a IA escolhem este caminho sozinhos.").font(.system(size: 12)).foregroundStyle(AppTheme.textSecondary) }
             }.padding(22)
         }
     }

@@ -2,7 +2,7 @@
   "name": "macclusteria",
   "displayName": "MacClusterIA",
   "description": "Converse no editor com a IA que roda nos seus próprios Macs, sem internet.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "publisher": "monitormac",
   "license": "MIT",
   "icon": "media/icone.png",

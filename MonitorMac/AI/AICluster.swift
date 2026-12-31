@@ -16,9 +16,15 @@ final class AICluster: ObservableObject {
     @Published private(set) var parts: [Part] = []
     @Published private(set) var model: AIModel?
     @Published private(set) var memory: [String: Int64] = [:] // memória que cada Mac do cluster pode dar à IA
-    private var rooms: [String: Int64] = [:] // quanto está livre agora
+    @Published private(set) var rooms: [String: Int64] = [:] // quanto está livre agora
+    /// Memória escolhida à mão, por Mac. Quem não está aqui fica no automático.
+    @Published private(set) var limits: [String: Int64] { didSet { if apiFile == AIFiles.api { UserDefaults.standard.set(limits.mapValues { Int($0) }, forKey: "MonitorMac.AILimits") } } }
+    static let least: Int64 = 2_000_000_000
     @Published private(set) var problems: [String: String] = [:]
     @Published private(set) var sent: Int64 = 0
+    @Published private(set) var rosters: [String: [String: String]] = [:] // quem está no cluster de cada Mac
+    /// Ritmo da resposta que está saindo ou da última
+    @Published var pace: ChatPace?
     @Published var context: Int { didSet { if apiFile == AIFiles.api { UserDefaults.standard.set(context, forKey: "MonitorMac.AIContext") } } }
     @Published var useAll: Bool { didSet { if apiFile == AIFiles.api { UserDefaults.standard.set(useAll, forKey: "MonitorMac.AIUseAll") } } }
     private(set) var port: UInt16 = 0
@@ -38,10 +44,20 @@ final class AICluster: ObservableObject {
         self.peers = peers; apiFile = api
         dialer = TaskQueue(job: TaskJob(name: "IA", spec: TaskSpec(), output: "", workers: [], items: []), peers: peers, gate: gate, base: peers.folder)
         let c = UserDefaults.standard.integer(forKey: "MonitorMac.AIContext"); context = c > 0 ? c : 16384; useAll = UserDefaults.standard.bool(forKey: "MonitorMac.AIUseAll")
+        limits = api == AIFiles.api ? (UserDefaults.standard.dictionary(forKey: "MonitorMac.AILimits") as? [String: Int] ?? [:]).mapValues { Int64($0) } : [:]
     }
 
     var isOn: Bool { state == .on }
     var isBusy: Bool { if case .starting = state { return true }; return state == .on }
+
+    // MARK: - Memória de cada Mac
+
+    /// O máximo que o Mac aguenta, sem olhar a escolha da pessoa.
+    func ceiling(_ id: String) -> Int64? { id == TaskQueue.localID ? AIFiles.gpuBytes : memory[id] }
+    /// O máximo que a IA pode usar nele, já com a escolha da pessoa.
+    func most(_ id: String) -> Int64? { ceiling(id).map { top in limits[id].map { min(top, $0) } ?? top } }
+    /// `nil` volta ao automático.
+    func limit(_ id: String, _ bytes: Int64?) { let v = bytes.map { max(Self.least, min(ceiling(id) ?? $0, $0)) }; if limits[id] != v { limits[id] = v } }
 
     // MARK: - Quem entra
 
@@ -49,11 +65,19 @@ final class AICluster: ObservableObject {
 
     private func ask(_ id: String) async {
         do {
-            let i = try await dialer.info(id); peers.remember(id, macs: i.macs)
+            let i = try await dialer.info(id); peers.remember(id, macs: i.macs); if rosters[id] != i.members { rosters[id] = i.members }
             guard let g = i.gpuBytes, let v = i.engine else { memory[id] = nil; problems[id] = "Precisa atualizar o MonitorMac lá"; return }
             guard v == AIFiles.engineVersion else { memory[id] = nil; problems[id] = "Versão diferente do MonitorMac lá"; return }
             memory[id] = g; rooms[id] = min(g, i.room ?? g); problems[id] = nil
         } catch { memory[id] = nil; problems[id] = error.localizedDescription }
+    }
+
+    /// Como está outro Mac agora, com espera curta e sem mexer no cluster.
+    func look(_ id: String) async -> WorkerInfo? {
+        await withTaskGroup(of: WorkerInfo?.self) { g in
+            g.addTask { try? await self.dialer.info(id) }; g.addTask { try? await Task.sleep(for: .seconds(7)); return nil }
+            let r = await g.next() ?? nil; g.cancelAll(); return r
+        }
     }
 
     /// Memória que o modelo pede: ele mesmo mais o espaço da conversa.
@@ -83,11 +107,11 @@ final class AICluster: ObservableObject {
                     missing = missing.filter { id in memory[id] == nil && !(problems[id] ?? "").contains("MonitorMac lá") && peers.list.contains { $0.id == id && $0.macs != nil } }
                 } while !missing.isEmpty && Date().timeIntervalSince(t0) < 45
                 guard run == me else { return }
-                let others = ids.compactMap { id in memory[id].map { (id: id, bytes: $0) } }, need = Self.need(m, context: context), mine = AIFiles.gpuBytes, free = AIFiles.room()
-                // Primeiro com o que está livre agora; se faltar, conta com o máximo de todos e o macOS abre espaço.
-                let easy = Self.choose(need: need, mine: free, others: others.map { ($0.id, rooms[$0.id] ?? $0.bytes) }, all: useAll)
+                let here = TaskQueue.localID, others = ids.compactMap { id in most(id).map { (id: id, bytes: $0) } }, need = Self.need(m, context: context), mine = most(here) ?? 0, free = limits[here] == nil ? AIFiles.room() : mine
+                // Quem tem valor escolhido à mão entra com ele. Nos outros, primeiro com o que está livre agora; se faltar, conta com o máximo de todos e o macOS abre espaço.
+                let easy = Self.choose(need: need, mine: free, others: others.map { ($0.id, limits[$0.id] == nil ? rooms[$0.id] ?? $0.bytes : $0.bytes) }, all: useAll)
                 guard let use = easy ?? Self.choose(need: need, mine: mine, others: others, all: true) else {
-                    throw TaskError(.refused, "\(m.name) pede \(Formatters.gb(need)) e os Macs disponíveis somam \(Formatters.gb(others.reduce(mine - Self.margin) { $0 + $1.bytes - Self.margin })). Escolha um modelo menor ou adicione outro Mac.")
+                    throw TaskError(.refused, "\(m.name) pede \(Formatters.gb(need)) e os Macs disponíveis somam \(Formatters.gb(others.reduce(mine - Self.margin) { $0 + $1.bytes - Self.margin })). \(limits[here] != nil || others.contains { limits[$0.id] != nil } ? "Aumente a memória em IA Config, escolha um modelo menor" : "Escolha um modelo menor") ou adicione outro Mac.")
                 }
                 var rpc: [String] = []; parts = [Part(id: TaskQueue.localID, name: peers.myName, bytes: easy == nil ? mine : free)]
                 for id in use {
@@ -97,7 +121,7 @@ final class AICluster: ObservableObject {
                     do { (link, _) = try await dialer.dial(id, .init("ia", from: peers.myID)) } catch { throw TaskError(.lost, "\(name): \(error.localizedDescription)") }
                     guard run == me else { link.close(); return }
                     leases[id] = link; link.conn.receive(minimumIncompleteLength: 1, maximumLength: 1) { [weak self] _, _, _, _ in Task { @MainActor in self?.lost(id, name, me) } }
-                    rpc.append("127.0.0.1:\(try await door(id))"); parts.append(Part(id: id, name: name, bytes: (easy == nil ? memory[id] : rooms[id]) ?? 0, route: dialer.via[id]))
+                    rpc.append("127.0.0.1:\(try await door(id))"); parts.append(Part(id: id, name: name, bytes: (easy == nil || limits[id] != nil ? most(id) : rooms[id]) ?? 0, route: dialer.via[id]))
                 }
                 guard run == me else { return }
                 try await launch(m, rpc, me)
@@ -111,7 +135,7 @@ final class AICluster: ObservableObject {
 
     private func clear() {
         if let a = awake { ProcessInfo.processInfo.endActivity(a); awake = nil }
-        if let l = server?.log { lastLog = l }; server?.stop(); server = nil; listeners.forEach { $0.cancel() }; listeners = []; leases.values.forEach { $0.close() }; leases = [:]; parts = []; port = 0
+        if let l = server?.log { lastLog = l }; server?.stop(); server = nil; listeners.forEach { $0.cancel() }; listeners = []; leases.values.forEach { $0.close() }; leases = [:]; parts = []; port = 0; pace = nil
         try? FileManager.default.removeItem(at: apiFile)
     }
 

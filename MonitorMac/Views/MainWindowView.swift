@@ -118,8 +118,8 @@ enum MainSection: String, CaseIterable {
     case desempenho = "Desempenho"
     case processos = "Processos"
     case cluster = "Cluster MAC"
-    case ia = "IA"
-    case iaCluster = "IA Cluster"
+    case ia = "IA Chat"
+    case iaCluster = "IA Config"
 
     var icon: String {
         switch self { case .desempenho: return "waveform.path.ecg"; case .processos: return "list.bullet"; case .cluster: return "square.stack.3d.up"; case .ia: return "bubble.left.and.text.bubble.right"; case .iaCluster: return "point.3.connected.trianglepath.dotted" }
@@ -130,7 +130,7 @@ enum MainSection: String, CaseIterable {
         case .processos: return "Lista todos os processos abertos no macOS com uso de CPU, RAM e threads."
         case .cluster: return "Divide Blender, vídeos, fotos, transcrição e IA em textos entre os seus Macs e junta tudo em uma pasta só."
         case .ia: return "Converse com um modelo de IA que roda nos seus Macs, sem internet."
-        case .iaCluster: return "Junta a memória dos Macs para rodar modelos grandes, e baixa modelos novos."
+        case .iaCluster: return "Escolha os Macs, a memória de cada um e o modelo, e baixe modelos novos."
         }
     }
 }

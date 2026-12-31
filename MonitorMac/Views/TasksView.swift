@@ -2,6 +2,25 @@ import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 
+/// Os Macs marcados nas duas abas. Quem entra no cluster já fica marcado, dos dois lados.
+@MainActor
+enum ClusterPicks {
+    static let aiKey = "MonitorMac.AIMembers", tasksKey = "MonitorMac.TaskMembers"
+    /// Os testes não mexem nos ajustes de verdade.
+    static let testing = CommandLine.arguments.contains { $0.hasPrefix("--tasks-") || $0.hasPrefix("--ia-") }
+    private static var known: [String] { TaskPeers.shared.list.filter { $0.outboundSecret != nil && !$0.isPhone }.map(\.id) }
+    private static var ai: Set<String> {
+        get { Set((UserDefaults.standard.string(forKey: aiKey) ?? "").split(separator: ",").map(String.init)) }
+        set { if !testing { UserDefaults.standard.set(newValue.sorted().joined(separator: ","), forKey: aiKey) } }
+    }
+    static var tasks: Set<String> { UserDefaults.standard.stringArray(forKey: tasksKey).map(Set.init) ?? Set(known + [TaskQueue.localID]) }
+    static func keep(_ s: Set<String>) { if !testing { UserDefaults.standard.set(s.sorted(), forKey: tasksKey) } }
+    /// Quem já estava no cluster antes desta versão também começa marcado.
+    static func restore() { if UserDefaults.standard.object(forKey: aiKey) == nil, !known.isEmpty { ai = Set(known) } }
+    static func add(_ id: String) { ai.insert(id); TaskDraft.shared.workers.insert(id) }
+    static func remove(_ id: String) { ai.remove(id); TaskDraft.shared.workers.remove(id) }
+}
+
 /// Rascunho do próximo trabalho.
 @MainActor
 final class TaskDraft: ObservableObject {
@@ -26,7 +45,7 @@ final class TaskDraft: ObservableObject {
     @Published var language = "pt_BR"
     @Published var prompt = ""
     @Published var output: URL = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask)[0]
-    @Published var workers: Set<String> = [TaskQueue.localID]
+    @Published var workers: Set<String> = ClusterPicks.tasks { didSet { if workers != oldValue { ClusterPicks.keep(workers) } } }
 
     var presets: [(id: String, name: String)] {
         switch kind { case .video: return VideoRunner.presets; case .photos: return PhotoRunner.formats; case .speech: return SpeechRunner.languages; case .ai: return AIRunner.actions; case .blender: return [] }
@@ -93,13 +112,13 @@ final class PairAsker: ObservableObject {
     @Published var name: String?
     @Published var code: String?
     @Published var message: String?
-    @Published private(set) var added: String?
+    @Published var added: String? // entrou: a janela mostra como ficou o cluster
     private var answer: CheckedContinuation<Bool, Never>?
     private var link: TaskLink?
 
     func ask(_ mac: FoundMac) {
         guard name == nil, let e = mac.pairEndpoint else { return }
-        name = mac.name; code = nil; message = nil
+        name = mac.name; code = nil; message = nil; added = nil
         Task {
             let l = TaskLink(.init(to: e, using: TaskLink.plain())); link = l; defer { l.close(); link = nil }
             do {
@@ -114,12 +133,12 @@ final class PairAsker: ObservableObject {
                 guard try await verdict.ok else { throw TaskError(.refused, "\(mac.name) recusou") }
                 TaskPeers.shared.join(id: r.id, name: r.name, secret: r.secret)
                 try await l.send(json: TaskPairing.Verdict(ok: true)); try? await Task.sleep(for: .milliseconds(300))
-                TaskWorker.shared.set(help: true); TaskDraft.shared.workers.insert(r.id); added = r.id; try? await Task.sleep(for: .milliseconds(100)); close()
+                TaskWorker.shared.set(help: true); ClusterPicks.add(r.id); code = nil; message = nil; added = r.id
             } catch { answer = nil; code = nil; message = error.localizedDescription }
         }
     }
     func confirm(_ ok: Bool) { answer?.resume(returning: ok); answer = nil }
-    func close() { confirm(false); link?.close(); name = nil; code = nil; message = nil }
+    func close() { confirm(false); link?.close(); name = nil; code = nil; message = nil; added = nil }
 }
 
 struct TasksView: View {
@@ -295,12 +314,6 @@ struct TaskCard<C: View>: View {
             .font(.system(size: 12.5)).foregroundStyle(AppTheme.textPrimary).frame(maxWidth: .infinity, alignment: .leading).padding(16).background(AppTheme.bgCard)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous)).overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(AppTheme.borderHairline, lineWidth: 1))
     }
-}
-
-struct TaskNote: View {
-    let text: String, color: Color
-    init(_ t: String, _ c: Color) { text = t; color = c }
-    var body: some View { Text(text).font(.system(size: 11.5)).foregroundStyle(color).fixedSize(horizontal: false, vertical: true) }
 }
 
 struct RouteTag: View {

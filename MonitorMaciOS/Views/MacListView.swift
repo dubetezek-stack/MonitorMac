@@ -96,6 +96,7 @@ struct MacListView: View {
                         .stroke(AppTheme.borderHairline, lineWidth: 1)
                 )
 
+                PhoneChatCard()
                 PhoneTasksView()
 
                 // Local iPhone monitoring section

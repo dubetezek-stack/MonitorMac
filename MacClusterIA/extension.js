@@ -56,11 +56,11 @@ class Chat {
     const i = api.info(), src = file ? Chat.source((i ? i.context : 8192) * 1.5) : null;
     const content = src ? `${text}\n\nArquivo ${src.name}${src.cut ? ' (só o começo)' : ''}:\n\`\`\`${src.lang}\n${src.text}\n\`\`\`` : text, show = src ? `${text}\n(com ${src.name})` : text;
     this.messages.push({ role: 'user', content, show }); this.post({ type: 'nova', role: 'user', text: show }); this.post({ type: 'nova', role: 'assistant', text: '' });
-    this.running = api.chat(this.messages.map(({ role, content }) => ({ role, content })), { think, onText: t => this.post({ type: 'mais', text: t }), onThought: t => this.post({ type: 'ideia', text: t }) });
+    this.running = api.chat(this.messages.map(({ role, content }) => ({ role, content })), { think, onText: t => this.post({ type: 'mais', text: t }), onThought: t => this.post({ type: 'ideia', text: t }), onPace: t => this.post({ type: 'ritmo', text: t }) });
     try {
       const r = await this.running.promise;
       if (r.text) this.messages.push({ role: 'assistant', content: r.text }); else this.messages.pop();
-      this.post({ type: 'fim', note: r.stopped ? 'Interrompido' : r.speed ? `${r.speed.toFixed(1).replace('.', ',')} pedaços de palavra por segundo` : '' });
+      this.post({ type: 'fim', note: [r.stopped && 'Interrompido', api.pace(r)].filter(Boolean).join('. ') });
     } catch (e) { this.messages.pop(); this.post({ type: 'fim', note: e.message, bad: true }); }
     this.running = null; this.save(); this.refresh();
   }
@@ -92,7 +92,7 @@ function activate(ctx) {
   const chat = new Chat(ctx), texts = new Map(), bar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 90);
   const preview = { put(p, t) { texts.set('/' + p, t); return vscode.Uri.from({ scheme: 'macclusteria', path: '/' + p }); } };
   bar.command = 'macclusteria.abrir';
-  const status = () => { const i = api.info(); bar.text = i ? '$(sparkle) MacClusterIA' : '$(circle-slash) MacClusterIA'; bar.tooltip = i ? `${i.model} em ${i.macs.length} ${i.macs.length === 1 ? 'Mac' : 'Macs'}` : 'Modelo desligado. Ligue no MonitorMac, aba IA.'; bar.show(); chat.refresh(); };
+  const status = () => { const i = api.info(); bar.text = i ? '$(sparkle) MacClusterIA' : '$(circle-slash) MacClusterIA'; bar.tooltip = i ? `${i.model} em ${i.macs.length} ${i.macs.length === 1 ? 'Mac' : 'Macs'}` : 'Modelo desligado. Ligue no MonitorMac, aba IA Chat.'; bar.show(); chat.refresh(); };
   fs.watchFile(api.FILE, { interval: 3000 }, status);
   const cmd = (n, f) => vscode.commands.registerCommand('macclusteria.' + n, f);
   ctx.subscriptions.push(bar, { dispose: () => fs.unwatchFile(api.FILE, status) },
