@@ -117,13 +117,29 @@ private struct MainWindowConfigurator: NSViewRepresentable {
 enum MainSection: String, CaseIterable {
     case desempenho = "Desempenho"
     case processos = "Processos"
-    case tarefas = "Tarefas"
+    case cluster = "Cluster MAC"
+    case ia = "IA"
+    case iaCluster = "IA Cluster"
+
+    var icon: String {
+        switch self { case .desempenho: return "waveform.path.ecg"; case .processos: return "list.bullet"; case .cluster: return "square.stack.3d.up"; case .ia: return "bubble.left.and.text.bubble.right"; case .iaCluster: return "point.3.connected.trianglepath.dotted" }
+    }
+    var help: String {
+        switch self {
+        case .desempenho: return "Mostra os gráficos em tempo real de CPU, GPU, Memória, Temperatura, Discos e Redes."
+        case .processos: return "Lista todos os processos abertos no macOS com uso de CPU, RAM e threads."
+        case .cluster: return "Divide Blender, vídeos, fotos, transcrição e IA em textos entre os seus Macs e junta tudo em uma pasta só."
+        case .ia: return "Converse com um modelo de IA que roda nos seus Macs, sem internet."
+        case .iaCluster: return "Junta a memória dos Macs para rodar modelos grandes, e baixa modelos novos."
+        }
+    }
 }
 
 enum PerformanceTab: String, CaseIterable, Identifiable {
     case cpu
     case gpu
     case memory
+    case pressure
     case thermal
     case disk
     case network
@@ -205,6 +221,8 @@ struct MainWindowView: View {
     @StateObject private var hoverHelp = HoverHelpStore()
     @State private var section: MainSection = .desempenho
     @State private var selectedTab: PerformanceTab = .cpu
+    /// Disco ou rede extra aberto (disk4, en8). Vale mais que selectedTab.
+    @State private var selectedUnit: String?
     @State private var showRemoteSettings = false
 
     var body: some View {
@@ -234,6 +252,51 @@ struct MainWindowView: View {
                 store.setProcessesSectionVisible(newSection == .processos)
             }
         }
+    }
+
+    init(section: MainSection = .desempenho, unit: String? = nil, tab: PerformanceTab = .cpu) { _section = State(initialValue: section); _selectedUnit = State(initialValue: unit); _selectedTab = State(initialValue: tab) }
+
+    private var extraDisks: [DiskUnit] { let main = store.disks.first(where: \.isInternal)?.id ?? store.disks.first?.id; return store.disks.filter { $0.id != main } }
+
+    private var navigation: some View {
+        let items = MainSection.allCases.filter { !store.isRemote || $0 == .desempenho || $0 == .processos }
+        return VStack(spacing: 3) {
+            HStack(spacing: 3) { ForEach(items.prefix(2), id: \.self) { navButton($0) } }
+            if items.count > 2 { HStack(spacing: 3) { ForEach(items.dropFirst(2), id: \.self) { navButton($0) } } }
+        }
+        .padding(3)
+        .background(Color(hex: 0x14161B))
+        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(AppTheme.borderHairline, lineWidth: 1))
+        .padding(.top, 2)
+    }
+
+    private func navButton(_ item: MainSection) -> some View {
+        Button { section = item } label: {
+            VStack(spacing: 3) {
+                Image(systemName: item.icon).font(.system(size: 13, weight: .medium)).frame(height: 15).foregroundStyle(section == item ? AppTheme.cpuPerf : AppTheme.textMuted)
+                Text(item.rawValue).font(.system(size: 11, weight: section == item ? .semibold : .medium)).foregroundStyle(section == item ? AppTheme.textPrimary : AppTheme.textSecondary).lineLimit(1).fixedSize()
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+            .background(section == item ? Color(hex: 0x2B303A) : Color.white.opacity(0.001))
+            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .hoverHelp(id: "nav-\(item.rawValue)", title: item.rawValue, detail: item.help, accent: AppTheme.cpuPerf)
+    }
+
+    private func unitCard(_ id: String, title: String, subtitle: String, floor: Double, accent: Color, help: String) -> some View {
+        let h = store.unitHistory[id], v = h.map { zip($0.a, $0.b).map { $0 + $1 } } ?? []
+        return SidebarTabButton(title: title, subtitle: subtitle, values: v, maxValue: max(v.max() ?? floor, floor), minValue: 0, accent: accent, isSelected: selectedUnit == id) { selectedUnit = id }
+            .hoverHelp(id: "sidebar-unit-\(id)", title: title, detail: help, accent: accent)
+    }
+
+    private var pressureCard: some View {
+        let pct = store.snapshot.map { $0.memoryPressurePercent ?? $0.memoryUsedPercent } ?? 0, level = store.snapshot?.memoryPressureLevel ?? 1, c = AppTheme.pressureColor(level)
+        return SidebarTabButton(title: "Pressão de memória", subtitle: "\(Int(pct.rounded()))% · \(level >= 4 ? "Crítica" : level == 2 ? "Atenção" : "Normal")", values: store.memoryPressureHistory.map(\.percent), maxValue: 100, minValue: 0, accent: c, isSelected: selectedUnit == nil && selectedTab == .pressure) { selectedTab = .pressure; selectedUnit = nil }
+            .hoverHelp(id: "sidebar-pressure", title: "Pressão de memória", detail: "O quanto o macOS está apertado de memória. Verde é folga, amarelo é atenção e vermelho pede fechar programas.", accent: c)
     }
 
     private var sidebar: some View {
@@ -286,42 +349,7 @@ struct MainWindowView: View {
                 accent: badgeColor
             )
 
-            // Top segmented switcher
-            HStack(spacing: 3) {
-                ForEach(MainSection.allCases.filter { !store.isRemote || $0 != .tarefas }, id: \.self) { item in
-                    Button {
-                        section = item
-                    } label: {
-                        Text(item.rawValue)
-                            .font(.system(size: 12, weight: section == item ? .semibold : .medium))
-                            .foregroundStyle(section == item ? AppTheme.textPrimary : AppTheme.textSecondary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
-                            .background(section == item ? Color(hex: 0x2B303A) : Color.white.opacity(0.001))
-                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .hoverHelp(
-                        id: "nav-\(item.rawValue)",
-                        title: item.rawValue,
-                        detail: item == .tarefas
-                            ? "Divide Blender, vídeos, fotos, transcrição e IA entre os seus Macs e junta tudo em uma pasta só."
-                            : item == .desempenho
-                            ? "Mostra os gráficos em tempo real de CPU, GPU, Memória, Temperatura, Disco e Rede."
-                            : "Lista todos os processos abertos no macOS com uso de CPU, RAM e threads.",
-                        accent: AppTheme.cpuPerf
-                    )
-                }
-            }
-            .padding(3)
-            .background(Color(hex: 0x14161B))
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(AppTheme.borderHairline, lineWidth: 1)
-            )
-            .padding(.top, 2)
+            navigation
 
             if section == .desempenho {
                 ScrollView(.vertical, showsIndicators: false) {
@@ -353,6 +381,7 @@ struct MainWindowView: View {
                             accent: AppTheme.memoryPurple,
                             helpDetail: "Memória RAM unificada compartilhada entre CPU e GPU: Apps + Sistema (Wired) + Comprimida."
                         )
+                        pressureCard
                         sidebarCard(
                             tab: .thermal,
                             title: "Energia & Temp.",
@@ -372,15 +401,23 @@ struct MainWindowView: View {
                             accent: AppTheme.diskAmber,
                             helpDetail: "Taxa de leitura/gravação, IOPS, espaço livre e temperatura do SSD NVMe."
                         )
+                        ForEach(extraDisks) { d in
+                            unitCard(d.id, title: d.title, subtitle: "\(d.bus) · \(Formatters.formatSpeedMBs(d.readBytesPerSec + d.writeBytesPerSec))", floor: 20, accent: AppTheme.diskAmber, help: "\(d.name), \(Formatters.gb(Int64(d.bytes))). Clique para ver partições, espaço e velocidade.")
+                        }
                         sidebarCard(
                             tab: .network,
-                            title: "Rede",
+                            title: store.networks.count > 1 ? "Rede (total)" : "Rede",
                             subtitle: netSubtitle,
                             values: netCombinedHistory,
                             maxValue: max(netCombinedHistory.max() ?? 50, 20),
                             accent: AppTheme.netTeal,
-                            helpDetail: "Tráfego de download e upload em Mbps na interface ativa (Wi-Fi / Ethernet)."
+                            helpDetail: "Tráfego de download e upload em Mbps somando Wi-Fi, cabo e USB."
                         )
+                        if store.networks.count > 1 {
+                            ForEach(store.networks) { n in
+                                unitCard(n.id, title: n.name, subtitle: "\(n.ip) · \(Formatters.formatMbps(n.downBytesPerSec + n.upBytesPerSec))", floor: 20, accent: AppTheme.netTeal, help: "\(n.name) (\(n.id))\(n.linkLabel.map { ", ligação de \($0)" } ?? ""). Clique para ver os gráficos.")
+                            }
+                        }
                     }
                 }
             } else {
@@ -397,6 +434,7 @@ struct MainWindowView: View {
                         quickMiniRow(label: "Threads", value: Formatters.formatInt(snap.threadCount), accent: AppTheme.cpuPerf)
                         quickMiniRow(label: "CPU Total", value: Formatters.formatPercent(snap.cpuTotalPercent), accent: AppTheme.cpuPerf)
                         quickMiniRow(label: "Memória", value: Formatters.formatPercent(snap.memoryUsedPercent), accent: AppTheme.memoryPurple)
+                        quickMiniRow(label: "Pressão de memória", value: Formatters.formatPercent(snap.memoryPressurePercent ?? snap.memoryUsedPercent), accent: AppTheme.pressureColor(snap.memoryPressureLevel))
                         quickMiniRow(label: "Temp. CPU", value: Formatters.formatTemp(snap.cpuTempC, decimals: 0), accent: AppTheme.temperatureColor(snap.cpuTempC))
                         quickMiniRow(label: "Temp. GPU", value: Formatters.formatTemp(snap.gpuTempC, decimals: 0), accent: AppTheme.temperatureColor(snap.gpuTempC))
                     }
@@ -642,7 +680,7 @@ struct MainWindowView: View {
         .padding(.horizontal, 12)
         .padding(.top, 38)
         .padding(.bottom, 12)
-        .frame(width: 244)
+        .frame(width: 262)
         .background(AppTheme.bgSidebar)
     }
 
@@ -663,9 +701,10 @@ struct MainWindowView: View {
             maxValue: maxValue,
             minValue: minValue,
             accent: accent,
-            isSelected: selectedTab == tab
+            isSelected: selectedUnit == nil && selectedTab == tab
         ) {
             selectedTab = tab
+            selectedUnit = nil
         }
         .hoverHelp(id: "sidebar-\(tab.rawValue)", title: title, detail: helpDetail, accent: accent)
     }
@@ -697,15 +736,23 @@ struct MainWindowView: View {
             Group {
                 if section == .processos {
                     ProcessesView()
-                } else if section == .tarefas {
+                } else if section == .cluster {
                     TasksView()
+                } else if section == .ia {
+                    AIChatView { section = .iaCluster }
+                } else if section == .iaCluster {
+                    AIView { section = .ia }
+                } else if let u = selectedUnit, let d = store.disks.first(where: { $0.id == u }) {
+                    DiskUnitView(disk: d)
+                } else if let u = selectedUnit, let n = store.networks.first(where: { $0.id == u }) {
+                    NetUnitView(net: n)
                 } else {
                     switch selectedTab {
                     case .cpu:
                         CPUDetailView()
                     case .gpu:
                         GPUDetailView()
-                    case .memory:
+                    case .memory, .pressure:
                         MemoryDetailView()
                     case .thermal:
                         ThermalDetailView()
@@ -1031,7 +1078,7 @@ struct MainWindowView: View {
     private var netSubtitle: String {
         guard let snap = store.snapshot else { return "Lendo..." }
         let speed = Formatters.formatMbps(snap.netDownBytesPerSec + snap.netUpBytesPerSec)
-        return "\(snap.netInterfaceName) · \(speed)"
+        return "\(store.networks.first { $0.id.caseInsensitiveCompare(snap.netInterfaceName) == .orderedSame }?.name ?? snap.netInterfaceName) · \(speed)"
     }
 
     private var diskCombinedHistory: [Double] {

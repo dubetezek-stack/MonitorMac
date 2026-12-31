@@ -49,6 +49,11 @@ final class TaskPeers: ObservableObject {
         list.removeAll { $0.id == id }; list.append(p); save()
     }
 
+    /// Mac do cluster: um pode usar o outro, nos dois sentidos.
+    func join(id: String, name: String, secret: Data) { add(id: id, name: name, secret: secret, inbound: true); add(id: id, name: name, secret: secret, inbound: false) }
+
+    func leave(_ id: String) { list.removeAll { $0.id == id }; save() }
+
     func secret(from id: String) -> Data? { list.first { $0.id == id }?.inboundSecret }
 
     func remember(_ id: String, macs: [String]) {

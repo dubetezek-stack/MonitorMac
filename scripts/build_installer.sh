@@ -14,6 +14,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
+zsh "$ROOT/scripts/baixa_motor.sh"
+
 echo "==> [1/5] Compilando ${APP_NAME} ${VERSION} (Release)..."
 xcodebuild \
   -project "$ROOT/${APP_NAME}.xcodeproj" \

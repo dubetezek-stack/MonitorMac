@@ -629,7 +629,37 @@ struct MacDashboardView: View {
                     miniMetric(label: "Sessão ↑", value: Formatters.formatBytes(n.sessionUpBytes), color: AppTheme.textPrimary)
                 }
             }
+            if !store.networks.isEmpty {
+                group("Redes conectadas") {
+                    ForEach(store.networks) { n in
+                        HStack(spacing: 10) {
+                            Image(systemName: n.icon).foregroundStyle(AppTheme.netTeal).frame(width: 22)
+                            VStack(alignment: .leading, spacing: 2) { Text(n.name).font(.system(size: 14, weight: .semibold)); Text([n.ip, n.linkLabel].compactMap { $0 }.joined(separator: " · ")).font(.system(size: 11).monospacedDigit()).foregroundStyle(AppTheme.textSecondary) }
+                            Spacer()
+                            VStack(alignment: .trailing, spacing: 2) { Text("↓ \(Formatters.formatMbps(n.downBytesPerSec))").foregroundStyle(AppTheme.netTeal); Text("↑ \(Formatters.formatMbps(n.upBytesPerSec))").foregroundStyle(AppTheme.cpuPerf) }.font(.system(size: 12, weight: .medium).monospacedDigit())
+                        }
+                    }
+                }
+            }
+            ForEach(store.disks) { d in
+                group(d.title) {
+                    Text("\(d.name) · \(d.bus) · \(Formatters.formatBytes(d.bytes))").font(.system(size: 11)).foregroundStyle(AppTheme.textSecondary)
+                    ForEach(d.parts.sorted { $0.bytes > $1.bytes }) { p in
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack { Text(p.name).font(.system(size: 13, weight: .medium)); Spacer(); Text(p.usedBytes.map { "\(Formatters.formatBytes($0)) de \(Formatters.formatBytes(p.bytes))" } ?? Formatters.formatBytes(p.bytes)).font(.system(size: 12).monospacedDigit()).foregroundStyle(AppTheme.textSecondary) }
+                            if let u = p.usedBytes, p.bytes > 0 { ProgressView(value: min(1, Double(u) / Double(p.bytes))).tint(AppTheme.diskAmber) }
+                        }
+                    }
+                    if let h = d.health { Text("Saúde: \(h)\(d.wearPercent.map { ", \($0)% da vida útil usada" } ?? "")").font(.system(size: 12)).foregroundStyle(h == "Boa" ? AppTheme.gpuDevice : AppTheme.thermalHot) }
+                }
+            }
         }
+    }
+
+    private func group<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 11) { Text(title).font(.system(size: 15, weight: .bold)); content() }
+            .foregroundStyle(AppTheme.textPrimary).frame(maxWidth: .infinity, alignment: .leading).padding(14).background(AppTheme.bgCard).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(AppTheme.borderHairline, lineWidth: 1))
     }
 
     // MARK: - Processos

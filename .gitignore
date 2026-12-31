@@ -20,3 +20,7 @@ xcuserdata/
 .DS_Store
 .AppleDouble
 .LSOverride
+
+# Motor de IA baixado por scripts/baixa_motor.sh
+vendor/
+*.vsix

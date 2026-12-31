@@ -16,6 +16,8 @@ final class IOSRemoteStore: ObservableObject {
     @Published private(set) var snapshot: TelemetrySnapshot?
     @Published private(set) var diskDetail: RemoteDiskDetail?
     @Published private(set) var netDetail: RemoteNetworkDetail?
+    @Published private(set) var disks: [DiskUnit] = []
+    @Published private(set) var networks: [NetUnit] = []
     @Published private(set) var processes: [RemoteProcessMetric] = []
     @Published private(set) var thermalSource: String = "AppleSMC"
     @Published private(set) var connectionState: IOSConnectionState = .connecting
@@ -167,6 +169,8 @@ final class IOSRemoteStore: ObservableObject {
         snapshot = packet.snapshot
         diskDetail = packet.diskDetail
         netDetail = packet.netDetail
+        disks = packet.disks ?? []
+        networks = packet.networks ?? []
         processes = packet.processes
         thermalSource = packet.thermalSource
 

@@ -127,8 +127,8 @@ struct PhoneTasksView: View {
     var body: some View {
         let known = peers.list.filter { $0.outboundSecret != nil }, new = browser.macs.filter { m in m.phone && m.pairEndpoint != nil && !known.contains { $0.id == m.id } }
         VStack(alignment: .leading, spacing: 12) {
-            Text("Tarefas").font(.system(size: 17, weight: .bold)).foregroundStyle(AppTheme.textPrimary)
-            if known.isEmpty && new.isEmpty { small("No Mac, abra Tarefas e ligue \"Acompanhar e controlar pelo iPhone\".") }
+            Text("Cluster MAC").font(.system(size: 17, weight: .bold)).foregroundStyle(AppTheme.textPrimary)
+            if known.isEmpty && new.isEmpty { small("No Mac, abra Cluster MAC e ligue \"Acompanhar e controlar pelo iPhone\".") }
             ForEach(known) { p in
                 HStack {
                     Image(systemName: "desktopcomputer").foregroundStyle(AppTheme.cpuPerf); Text(p.name).font(.system(size: 15, weight: .semibold)); Spacer()

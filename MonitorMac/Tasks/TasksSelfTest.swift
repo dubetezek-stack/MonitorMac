@@ -26,7 +26,7 @@ enum TasksSelfTest {
 
     nonisolated static func runIfAsked() {
         let a = CommandLine.arguments
-        guard let i = a.firstIndex(where: { $0.hasPrefix("--tasks-") }) else { return }
+        guard let i = a.firstIndex(where: { $0.hasPrefix("--tasks-") || $0 == "--ia-test" || $0 == "--ia-baixa" }) else { return }
         let mode = a[i], rest = Array(a[(i + 1)...])
         Task { @MainActor in
             switch mode {
@@ -34,6 +34,8 @@ enum TasksSelfTest {
             case "--tasks-worker": await helper(URL(fileURLWithPath: rest[0])); return
             case "--tasks-network": await network(URL(fileURLWithPath: rest[0]), URL(fileURLWithPath: rest[1]), rest.dropFirst(2).map { URL(fileURLWithPath: $0) })
             case "--tasks-preview": await preview(URL(fileURLWithPath: rest[0]), rest.count > 1 ? URL(fileURLWithPath: rest[1]) : nil)
+            case "--ia-test": await ai(rest)
+            case "--ia-baixa": await fetch(rest[0])
             case "--tasks-phone": await phoneHost(URL(fileURLWithPath: rest[0]), URL(fileURLWithPath: rest[1]))
             default: say("modo desconhecido")
             }
@@ -47,7 +49,7 @@ enum TasksSelfTest {
         try await l.open(); let r = try await TaskPairing.ask(l, id: a.myID, name: a.myName, role: role)
         _ = await wait(5) { w.prompt != nil }; let other = w.prompt?.code; w.answer(true)
         guard try await l.receive(TaskPairing.Verdict.self).ok else { throw TaskError(.refused, "recusado") }
-        a.add(id: r.id, name: r.name, secret: r.secret, inbound: false); try await l.send(json: TaskPairing.Verdict(ok: true)); try? await Task.sleep(for: .milliseconds(400))
+        if role == "mac" { a.join(id: r.id, name: r.name, secret: r.secret) } else { a.add(id: r.id, name: r.name, secret: r.secret, inbound: false) }; try await l.send(json: TaskPairing.Verdict(ok: true)); try? await Task.sleep(for: .milliseconds(400))
         return (r.code, other)
     }
 
@@ -98,6 +100,15 @@ enum TasksSelfTest {
         let long = String(repeating: "palavra ", count: 3000), c = AIRunner.chunks(long); check(c.allSatisfy { $0.count <= 4500 } && c.joined().count >= long.count - 5, "texto longo em \(c.count) partes, sem perder nada")
     }
 
+    static func devices() -> DiskUnit? {
+        let list: [String: Any] = ["AllDisksAndPartitions": [["DeviceIdentifier": "disk4", "Size": 256_000_000_000, "Partitions": [["DeviceIdentifier": "disk4s1", "Size": 209_715_200, "Content": "EFI", "VolumeName": "EFI"], ["DeviceIdentifier": "disk4s2", "Size": 156_000_000_000, "Content": "Microsoft Basic Data", "VolumeName": "OBRA", "MountPoint": "/"], ["DeviceIdentifier": "disk4s3", "Size": 99_000_000_000, "Content": "Apple_APFS"]]],
+            ["DeviceIdentifier": "disk5", "APFSPhysicalStores": [["DeviceIdentifier": "disk4s3"]], "APFSVolumes": [["DeviceIdentifier": "disk5s1", "VolumeName": "Backup", "MountPoint": "/Volumes/Backup", "Size": 99_000_000_000, "CapacityInUse": 40_000_000_000], ["DeviceIdentifier": "disk5s1s1", "VolumeName": "Backup", "CapacityInUse": 40_000_000_000]]], ["DeviceIdentifier": "disk9", "Size": 5]]]
+        let u = DiskInventory.units(from: list, ids: ["disk4"]) { _ in ["MediaName": "SanDisk Extreme", "BusProtocol": "USB", "Internal": false, "SolidState": true] }
+        check(u.count == 1 && u[0].title == "OBRA" && u[0].bus == "USB" && u[0].parts.count == 3 && u[0].parts[2].usedBytes == 40_000_000_000 && u[0].parts[2].volumes.count == 1, "pendrive com 3 partições: \(u.first?.parts.map(\.name) ?? [])")
+        check(NetInventory.label("USB 10/100/1G/2.5G LAN", "en8").kind == "usb" && NetInventory.label("Thunderbolt Bridge", "bridge0").kind == "thunderbolt" && NetInventory.label("iPhone USB", "en9").kind == "iphone" && NetInventory.label("Ethernet", "en0").kind == "cabo" && NetInventory.label("", "utun4").kind == "vpn", "tipos de rede")
+        return u.first
+    }
+
     static func gates() {
         final class Fake: TaskRunner, @unchecked Sendable { var on = false; func run(_ s: TaskSpec, input: URL, work: URL, progress: @escaping @Sendable (Double, String) -> Void) async throws -> [URL] { [] }; func stop() {}; func setSuspended(_ o: Bool) { on = o } }
         let g = LaneGate(), f = Fake(); var t = 60.0; g.temperature = { t }; g.critical = { false }; g.oneAtATime = false; g.idleSeconds = { 5 }
@@ -112,11 +123,11 @@ enum TasksSelfTest {
         plan(); gates()
         let pa = TaskPeers(folder: dir(base, "A"), name: "Mac A"), pb = TaskPeers(folder: dir(base, "B"), name: "Mac B"), ga = LaneGate(), gb = LaneGate()
         ga.oneAtATime = false; gb.oneAtATime = false
-        let w = TaskWorker(peers: pb, gate: gb), c = TaskCenter(peers: pa, gate: ga); w.set(help: true, phone: true, remember: false)
+        let w = TaskWorker(peers: pb, gate: gb), c = TaskCenter(peers: pa, gate: ga); w.remembers = false; w.set(visible: true, remember: false)
         check(await wait(8) { w.pairPort != nil }, "ajudante no ar"); check(w.taskPort == nil, "sem autorizados, não aceita tarefas")
         func at(_ p: UInt16?) -> NWEndpoint { .hostPort(host: "127.0.0.1", port: .init(rawValue: p ?? 1)!) }
         do { let k = try await pair(pa, w, at(w.pairPort)); check(k.0 == k.1 && k.0.count == 6, "mesmo código nos dois lados") } catch { check(false, "autorização: \(error.localizedDescription)") }
-        check(await wait(8) { w.taskPort != nil }, "aceita tarefas depois de autorizar")
+        check(await wait(8) { w.taskPort != nil } && w.helps && !w.phone, "aceitar já liga a ajuda, só para Macs"); check(pb.list.first?.outboundSecret != nil, "cluster vale nos dois sentidos")
         let sa = pa.list.first?.outboundSecret; check(sa == pb.list.first?.inboundSecret && sa?.count == 32, "mesmo segredo nos dois lados")
         // o primeiro caminho está morto de propósito: tem que usar o segundo
         c.routes = { _ in [TaskRoute(endpoint: at(9), kind: .thunderbolt), TaskRoute(endpoint: at(w.taskPort), kind: .cable)] }
@@ -128,7 +139,7 @@ enum TasksSelfTest {
             let port0 = w.taskPort; _ = try await pair(pf, w, at(w.pairPort), role: "fone"); _ = await wait(5) { w.taskPort != nil }; let sf = pf.list[0].outboundSecret!; check(await wait(4) { w.taskPort == port0 }, "mesma porta depois de autorizar outro aparelho")
             func phone(_ op: String, as from: String? = nil, _ s: Data? = nil) async -> TaskWire.Reply? { var q = TaskWire.Request(op, from: from ?? pf.myID); q.sign(s ?? sf); q.spec = TaskSpec(kind: .photos); return try? await raw(q, at(w.taskPort), id: pf.myID, secret: sf) }
             check(await phone("estado")?.state?.name == "Mac A", "iPhone acompanha")
-            for op in ["info", "fazer", "cena", "velocidade", "vigia"] { let r = await phone(op); if r?.ok != false { check(false, "iPhone conseguiu \(op)") } }; check(true, "iPhone não manda trabalho")
+            for op in ["info", "fazer", "cena", "velocidade", "vigia", "ia", "tunel"] { let r = await phone(op); if r?.ok != false { check(false, "iPhone conseguiu \(op)") } }; check(true, "iPhone não manda trabalho")
             check(await phone("info", as: pa.myID)?.ok == false, "iPhone não se passa pelo Mac")
             var q = TaskWire.Request("comando", from: pa.myID); q.sign(sa!); check((try? await raw(q, at(w.taskPort), id: pa.myID, secret: sa!))?.ok == false, "Mac autorizado não usa os comandos do iPhone")
         } catch { check(false, "iPhone: \(error.localizedDescription)") }
@@ -174,8 +185,58 @@ enum TasksSelfTest {
     }
 
     static func helper(_ folder: URL) async {
-        let p = TaskPeers(folder: folder), g = LaneGate(); let w = TaskWorker(peers: p, gate: g); w.onPrompt = { say("codigo \(w.prompt?.code ?? "")"); w.answer(true) }; w.set(help: true, remember: false); say("ajudante \(p.myName), uma por vez: \(g.oneAtATime)")
-        while true { try? await Task.sleep(for: .seconds(5)); for f in w.working { say("\(f.kind.name) para \(f.name) \(Int(f.progress * 100))%") }; if let e = w.lastError { say(e) } }
+        let p = TaskPeers(folder: folder), g = LaneGate(); let w = TaskWorker(peers: p, gate: g); w.remembers = false; w.onPrompt = { say("codigo \(w.prompt?.code ?? "")"); w.answer(true) }; w.set(visible: true, remember: false); say("ajudante \(p.myName), uma por vez: \(g.oneAtATime)")
+        while true { try? await Task.sleep(for: .seconds(5)); if let l = w.lending { say("IA de \(l)") }; for f in w.working { say("\(f.kind.name) para \(f.name) \(Int(f.progress * 100))%") }; if let e = w.lastError { say(e) } }
+    }
+
+    /// --ia-test pasta modelo.gguf [segundos]   liga o modelo com os ajudantes da rede (MACS=n), conversa e derruba um
+    static func ai(_ a: [String]) async {
+        let base = URL(fileURLWithPath: a[0]), want = Int(ProcessInfo.processInfo.environment["MACS"] ?? "0") ?? 0, b = TaskBrowser.shared, p = TaskPeers(folder: dir(base, "ia"))
+        check(AICluster.choose(need: 10, mine: AICluster.margin + 20, others: [("a", AICluster.margin + 5)], all: false) == [], "cabe em um: usa um"); check(AICluster.choose(need: 24, mine: AICluster.margin + 20, others: [("a", AICluster.margin + 3), ("b", AICluster.margin + 5)], all: false) == ["b"], "usa só o necessário"); check(AICluster.choose(need: 99, mine: AICluster.margin + 20, others: [], all: false) == nil, "não cabe: avisa")
+        check(ChatStore.window([.init(role: "user", text: "a"), .init(role: "assistant", text: String(repeating: "x", count: 900)), .init(role: "user", text: "b")], context: 100).map(\.text) == ["b"], "conversa longa corta o começo")
+        let bl = MessageView.blocks("oi\n```swift\nlet a = 1\n```\nfim"); check(bl.map(\.code) == [false, true, false] && bl[1].text == "let a = 1", "separa os blocos de código")
+        guard let m = AIModels.look([URL(fileURLWithPath: a[1]).deletingLastPathComponent()]).first(where: { $0.file.path == a[1] }) else { check(false, "modelo não achado"); return }
+        say("      \(m.name) \(Formatters.gb(m.bytes)) família \(m.arch), motor \(AIFiles.engineVersion ?? "faltando")")
+        var ids: [String] = []
+        if want > 0 {
+            b.start(); check(await wait(20) { b.macs.filter { $0.pairEndpoint != nil && $0.joins }.count >= want }, "Macs na rede: \(b.macs.map(\.name))")
+            do { for x in b.macs where x.pairEndpoint != nil && x.joins {
+                let l = TaskLink(NWConnection(to: x.pairEndpoint!, using: TaskLink.plain())); try await l.open(); let r = try await TaskPairing.ask(l, id: p.myID, name: p.myName); guard try await l.receive(TaskPairing.Verdict.self).ok else { continue }
+                p.join(id: r.id, name: r.name, secret: r.secret); try await l.send(json: TaskPairing.Verdict(ok: true)); try? await Task.sleep(for: .milliseconds(500)); l.close(); _ = await wait(12) { b.macs.contains { $0.id == r.id && $0.taskEndpoint != nil && $0.helps } }; ids.append(r.id)
+            } } catch { check(false, error.localizedDescription) }
+        }
+        let c = AICluster(peers: p, gate: LaneGate(), api: base.appendingPathComponent("api.json")), t = Date(); c.useAll = want > 0; c.start(m, with: ids)
+        var last = ""; _ = await wait(Double(a.count > 2 ? a[2] : "100") ?? 100) { if case .starting(let s) = c.state, s != last, Int.random(in: 0..<12) == 0 { last = s; say("      \(Int(Date().timeIntervalSince(t))) s: \(s)") }; if case .failed = c.state { return true }; return c.isOn }
+        check(c.isOn, "ligou em \(Int(Date().timeIntervalSince(t))) s: \(c.state)"); for l in c.engineLog where l.contains("buffer size") { say("      motor: " + l.suffix(90)) }; for x in c.parts { say("      \(x.name) [\(x.route?.name ?? "local")] \(Formatters.gb(x.bytes))") }
+        guard c.isOn else { for l in c.engineLog.suffix(45) { say("      motor: " + l.prefix(200)) }; c.stop(); return }
+        check(c.parts.count == want + 1, "\(c.parts.count) Macs no cluster")
+        var q = URLRequest(url: URL(string: "http://127.0.0.1:\(c.port)/v1/models")!); q.setValue("Bearer errada", forHTTPHeaderField: "Authorization"); let chat = "http://127.0.0.1:\(c.port)/v1/chat/completions"; q.url = URL(string: chat); q.httpMethod = "POST"; q.httpBody = Data("{}".utf8)
+        let code = ((try? await URLSession.shared.data(for: q))?.1 as? HTTPURLResponse)?.statusCode; check(code == 401, "sem a chave não responde (\(code ?? 0))")
+        let perm = (try? FileManager.default.attributesOfItem(atPath: c.apiFile.path)[.posixPermissions] as? Int) ?? 0; check(perm == 0o600, "chave só para esta conta")
+        let s = ChatStore(cluster: c, file: base.appendingPathComponent("conversas.json"))
+        for ask in ["Em duas frases, para que serve uma laje de cobertura?", "Agora escreva em Swift uma função que soma os números pares de um array. Só o código."] {
+            let t = Date(); s.send(ask); check(await wait(80) { !s.writing }, "respondeu em \(Int(Date().timeIntervalSince(t))) s"); let r = s.conversation?.messages.last; check((r?.text.count ?? 0) > 20, "\(r?.note ?? ""): \(r?.text.prefix(220) ?? "")")
+        }
+        if ProcessInfo.processInfo.environment["FICA"] == "1" { say("no ar"); try? await Task.sleep(for: .seconds(60)) }
+        if ProcessInfo.processInfo.environment["QUEDA"] == "1" {
+            say("derrube um"); let t = Date(); check(await wait(90) { !c.isOn }, "percebeu a queda em \(Int(Date().timeIntervalSince(t))) s: \(c.state)")
+            check(await wait(170) { c.isOn }, "voltou sozinho em \(Int(Date().timeIntervalSince(t))) s: \(c.state)"); check(c.parts.count == want, "agora com \(c.parts.count) Macs"); s.send("Quanto é 12 vezes 12?"); check(await wait(60) { !s.writing } && s.conversation?.messages.last?.text.contains("144") == true, "responde certo depois da queda: \(s.conversation?.messages.last?.text.prefix(80) ?? "")")
+        }
+        s.send("Conte de 1 até 300 por extenso."); _ = await wait(8) { (s.conversation?.messages.last?.text.count ?? 0) > 30 }; s.stop(); check(!s.writing, "parou no meio")
+        c.stop(); check(await wait(8) { !AIFiles.isOpen(18765) } && !FileManager.default.fileExists(atPath: c.apiFile.path), "desligou e apagou a chave")
+    }
+
+    /// Procura, baixa com pausa no meio, confere e apaga um modelo pequeno.
+    static func fetch(_ text: String) async {
+        let m = AIModels.shared; m.search(text, limit: 200_000_000); check(await wait(40) { !m.searching } && !m.found.isEmpty, "achou \(m.found.map(\.name)) \(m.searchNote ?? "")")
+        guard let o = m.found.last else { return }; m.download(o); check(await wait(40) { m.received > o.bytes / 4 }, "baixando"); m.cancelDownload(); _ = await wait(5) { m.downloading == nil }; let had = m.received; check(m.downloading == nil && m.error == nil && had < o.bytes, "pausou em \(had / 1_000_000) de \(o.bytes / 1_000_000) MB")
+        m.download(o); var first: Int64 = 0; _ = await wait(20) { first = m.received; return first > 0 }; check(first >= had, "continuou de \(first / 1_000_000) MB"); check(await wait(60) { m.downloading == nil } && m.error == nil, "terminou e conferiu \(m.error ?? "")")
+        check(await wait(8) { m.list.contains { $0.name == o.name } }, "aparece em Meus modelos"); if let x = m.list.first(where: { $0.name == o.name }) {
+            let d = FileManager.default.temporaryDirectory.appendingPathComponent("ia-baixa"); try? FileManager.default.removeItem(at: d); AIFiles.make(d)
+            let c = AICluster(peers: TaskPeers(folder: d), gate: LaneGate(), api: d.appendingPathComponent("api.json")), s = ChatStore(cluster: c, file: d.appendingPathComponent("conversas.json"))
+            s.send("Say hello.", file: "a.txt", attached: "hello"); check(s.queued && s.conversation?.messages.count == 1, "mensagem espera o modelo"); c.start(x, with: [])
+            check(await wait(40) { c.isOn && !s.queued && !s.writing && s.conversation?.messages.count == 2 } && s.conversation?.messages.last?.text.isEmpty == false, "ligou e respondeu sozinho: \(s.conversation?.messages.last?.text.prefix(60) ?? "") \(c.state)")
+            s.redo(); check(await wait(20) { !s.writing } && s.conversation?.messages.count == 2, "refazer"); say("api \(c.apiFile.path)"); try? await Task.sleep(for: .seconds(12)); c.stop(); m.remove(x); check(await wait(8) { !m.list.contains { $0.name == o.name } }, "foi para a Lixeira") }
     }
 
     /// Mac de mentira para o iPhone do simulador acompanhar.
@@ -190,13 +251,13 @@ enum TasksSelfTest {
     static func network(_ blend: URL, _ base: URL, _ media: [URL]) async {
         let p = TaskPeers(folder: dir(base, "rede")), b = TaskBrowser.shared, c = TaskCenter(peers: p, gate: LaneGate()); b.start()
         let want = Int(ProcessInfo.processInfo.environment["MACS"] ?? "1") ?? 1
-        check(await wait(20) { b.macs.filter { $0.pairEndpoint != nil && $0.helps }.count >= want }, "ajudantes na rede: \(b.macs.map(\.name))"); say("      redes daqui: \(LocalNet.advertise(b.nets))")
+        check(await wait(20) { b.macs.filter { $0.pairEndpoint != nil && $0.joins }.count >= want }, "ajudantes na rede: \(b.macs.map(\.name))"); say("      redes daqui: \(LocalNet.advertise(b.nets))")
         do {
             var ids = [TaskQueue.localID]
-            for m in b.macs where m.pairEndpoint != nil && m.helps {
+            for m in b.macs where m.pairEndpoint != nil && m.joins {
                 let l = TaskLink(NWConnection(to: m.pairEndpoint!, using: TaskLink.plain())); try await l.open(); let r = try await TaskPairing.ask(l, id: p.myID, name: p.myName)
-                check(try await l.receive(TaskPairing.Verdict.self).ok, "\(r.name) autorizou, código \(r.code)"); p.add(id: r.id, name: r.name, secret: r.secret, inbound: false); try await l.send(json: TaskPairing.Verdict(ok: true)); try? await Task.sleep(for: .milliseconds(500)); l.close()
-                check(await wait(15) { b.macs.contains { $0.id == r.id && $0.taskEndpoint != nil && $0.port != 0 } }, "\(r.name) aceita tarefas"); say("      caminhos: \(b.routes(r.id).map(\.kind.name))")
+                check(try await l.receive(TaskPairing.Verdict.self).ok, "\(r.name) autorizou, código \(r.code)"); p.join(id: r.id, name: r.name, secret: r.secret); try await l.send(json: TaskPairing.Verdict(ok: true)); try? await Task.sleep(for: .milliseconds(500)); l.close()
+                check(await wait(15) { b.macs.contains { $0.id == r.id && $0.taskEndpoint != nil && $0.port != 0 && $0.helps } }, "\(r.name) aceita tarefas"); say("      caminhos: \(b.routes(r.id).map(\.kind.name))")
                 let (v, k) = try await c.measure(r.id); check(k == .thunderbolt, "\(r.name) por \(k?.name ?? "?"): \(String(format: "%.1f", v / 1e9)) Gb/s cifrados"); ids.append(r.id)
             }
             let t = Date()
@@ -209,14 +270,22 @@ enum TasksSelfTest {
 
     static func preview(_ out: URL, _ blend: URL?) async {
         _ = NSApplication.shared
-        func shot(_ name: String, height: CGFloat = 1000) async {
-            let v = NSHostingView(rootView: TasksView().environmentObject(HoverHelpStore()).background(AppTheme.bgCanvas).preferredColorScheme(.dark).frame(width: 960, height: height))
-            v.appearance = NSAppearance(named: .darkAqua); v.frame = NSRect(x: 0, y: 0, width: 960, height: height)
+        func shot(_ name: String, height: CGFloat = 1000, _ view: AnyView = AnyView(TasksView())) async {
+            let v = NSHostingView(rootView: view.environmentObject(HoverHelpStore()).background(AppTheme.bgCanvas).preferredColorScheme(.dark).frame(width: 1180, height: height))
+            v.appearance = NSAppearance(named: .darkAqua); v.frame = NSRect(x: 0, y: 0, width: 1180, height: height)
             let win = NSWindow(contentRect: v.frame, styleMask: .borderless, backing: .buffered, defer: false); win.appearance = v.appearance; win.contentView = v
             try? await Task.sleep(for: .milliseconds(900)); v.layoutSubtreeIfNeeded()
             if let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) { v.cacheDisplay(in: v.bounds, to: r); try? r.representation(using: .png, properties: [:])?.write(to: out.appendingPathComponent(name)) }
         }
         let c = TaskCenter.shared, d = TaskDraft.shared
+        TaskBrowser.shared.start(); try? await Task.sleep(for: .seconds(4)); await shot("ia.png", height: 1500, AnyView(AIView()))
+        let f = out.appendingPathComponent("conversa_exemplo.json"), talk = Conversation(messages: [.init(role: "user", text: "Some os números pares de uma lista em Swift.", file: "lista.swift", attached: "x"), .init(role: "assistant", text: "Use `filter` e **reduce**:\n```swift\nfunc somaDosPares(_ n: [Int]) -> Int {\n    n.filter { $0 % 2 == 0 }.reduce(0, +)\n}\n```\nCom a lista vazia, o resultado é zero.", thinking: "Pedido simples.", note: "17,6 pedaços de palavra por segundo")])
+        try? JSONEncoder().encode([talk]).write(to: f); let cs = ChatStore(cluster: .shared, file: f); await shot("chat_novo.png", height: 760, AnyView(AIChatView(chat: cs))); cs.current = talk.id; await shot("chat.png", height: 760, AnyView(AIChatView(chat: cs)))
+        let usb = devices(); let store = SystemMonitorStore(); store.start(); try? await Task.sleep(for: .seconds(8))
+        say("      discos \(store.disks.map { "\($0.id) \($0.title) \($0.bus) \($0.parts.count) partes" })"); say("      redes \(store.networks.map { "\($0.id) \($0.name) \($0.kind) \($0.linkLabel ?? "")" })")
+        for (n, v) in [("janela.png", MainWindowView()), ("janela_disco.png", MainWindowView(tab: .disk)), ("janela_rede.png", MainWindowView(tab: .network)), ("janela_ia.png", MainWindowView(section: .ia))] { await shot(n, height: 900, AnyView(v.environmentObject(store))) }
+        if let usb { await shot("janela_usb.png", height: 760, AnyView(DiskUnitView(disk: usb).environmentObject(store))) }
+        if let u = store.networks.last { await shot("janela_uma_rede.png", height: 900, AnyView(MainWindowView(unit: u.id).environmentObject(store))) }
         if let blend { d.load(blend); check(await wait(20) { d.info != nil }, "cena lida") }
         await shot("novo_blender.png"); d.kind = .photos; d.add(pictures(out, 6)); await shot("novo_fotos.png"); d.kind = .ai; d.add(texts(out)); d.preset = "livre"; await shot("novo_ia.png")
         if let blend {

@@ -93,6 +93,7 @@ final class PairAsker: ObservableObject {
     @Published var name: String?
     @Published var code: String?
     @Published var message: String?
+    @Published private(set) var added: String?
     private var answer: CheckedContinuation<Bool, Never>?
     private var link: TaskLink?
 
@@ -111,9 +112,9 @@ final class PairAsker: ObservableObject {
                 guard mine else { l.close(); _ = try? await verdict; close(); return }
                 message = "Esperando a confirmação em \(mac.name)…"
                 guard try await verdict.ok else { throw TaskError(.refused, "\(mac.name) recusou") }
-                TaskPeers.shared.add(id: r.id, name: r.name, secret: r.secret, inbound: false)
+                TaskPeers.shared.join(id: r.id, name: r.name, secret: r.secret)
                 try await l.send(json: TaskPairing.Verdict(ok: true)); try? await Task.sleep(for: .milliseconds(300))
-                TaskDraft.shared.workers.insert(r.id); close()
+                TaskWorker.shared.set(help: true); TaskDraft.shared.workers.insert(r.id); added = r.id; try? await Task.sleep(for: .milliseconds(100)); close()
             } catch { answer = nil; code = nil; message = error.localizedDescription }
         }
     }
@@ -127,22 +128,21 @@ struct TasksView: View {
     @ObservedObject var peers = TaskPeers.shared
     @ObservedObject var browser = TaskBrowser.shared
     @ObservedObject var draft = TaskDraft.shared
-    @ObservedObject var asker = PairAsker.shared
     @ObservedObject var gate = LaneGate.shared
     @State private var dropping = false
-    @State private var speeds: [String: String] = [:]
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
-                    Text("Tarefas").font(.system(size: 26, weight: .bold)).foregroundStyle(AppTheme.textPrimary)
+                    Text("Cluster MAC").font(.system(size: 26, weight: .bold)).foregroundStyle(AppTheme.textPrimary)
                     Spacer()
                     Text("Seus Macs trabalhando juntos").font(.system(size: 13, weight: .medium)).foregroundStyle(AppTheme.textSecondary)
                 }
-                if let p = worker.prompt { promptCard(p) }
+                if let p = worker.prompt { PromptCard(p: p) }
                 ForEach(center.jobs) { JobCard(queue: $0) }
                 newJob
+                ClusterCard(chosen: $draft.workers)
                 help
             }
             .padding(22)
@@ -153,7 +153,6 @@ struct TasksView: View {
             return !items.isEmpty
         }
         .overlay { if dropping { RoundedRectangle(cornerRadius: 12).stroke(AppTheme.cpuPerf, lineWidth: 2).padding(6).allowsHitTesting(false) } }
-        .sheet(isPresented: Binding(get: { asker.name != nil }, set: { if !$0 { asker.close() } })) { askSheet }
     }
 
     // MARK: - Novo trabalho
@@ -174,8 +173,6 @@ struct TasksView: View {
                 HStack { Text("Salvar em"); Text(draft.output.path(percentEncoded: false)).foregroundStyle(AppTheme.textSecondary).lineLimit(1).truncationMode(.middle); Button("Trocar pasta") { pickOutput() } }
                 note("Tudo sai em uma pasta nova. Os originais não são alterados.", AppTheme.textSecondary)
             }
-            Divider()
-            macs
             HStack {
                 Spacer()
                 Button { if let j = draft.job(chosen) { center.add(j); draft.files = [] } } label: { Text(draft.count == 0 ? "Começar" : "Começar \(draft.count) \(draft.kind.units(draft.count))").padding(.horizontal, 10) }
@@ -240,60 +237,19 @@ struct TasksView: View {
         }
     }
 
-    // MARK: - Macs
-
-    @ViewBuilder private var macs: some View {
-        Text("Quem vai trabalhar").font(.system(size: 13, weight: .semibold))
-        macRow(TaskQueue.localID, peers.myName, "Este Mac", nil, enabled: true)
-        ForEach(peers.list.filter { $0.outboundSecret != nil }) { p in
-            let on = online(p.id), route = on ? browser.best(p.id) : nil
-            HStack {
-                macRow(p.id, p.name, on ? speeds[p.id] ?? "Pronto" : p.macs != nil ? "Fora do ar, tento acordar" : "Fora do ar ou sem ajuda ligada", route, enabled: on || p.macs != nil)
-                if on { Button("Testar rede") { test(p.id) }.disabled(speeds[p.id] == "Medindo…") }
-                Button("Remover") { peers.remove(p.id, inbound: false); draft.workers.remove(p.id) }
-            }
-        }
-        ForEach(browser.macs.filter { m in m.helps && m.pairEndpoint != nil && !peers.list.contains { $0.id == m.id && $0.outboundSecret != nil } }) { m in
-            HStack { Image(systemName: "desktopcomputer").foregroundStyle(AppTheme.netTeal); Text(m.name); Text("Ainda não autorizado").foregroundStyle(AppTheme.textSecondary); Spacer(); Button("Autorizar") { asker.ask(m) } }
-        }
-        note("Para outro Mac aparecer aqui, abra o MonitorMac nele e ligue \"Ajudar outros Macs\". O app usa sozinho o caminho mais rápido: Thunderbolt, depois cabo, depois Wi-Fi.", AppTheme.textSecondary)
-    }
-
     private func online(_ id: String) -> Bool { browser.macs.contains { $0.id == id && $0.taskEndpoint != nil && $0.helps } }
     private var chosen: [String] {
         draft.workers.filter { id in id == TaskQueue.localID || peers.list.contains { $0.id == id && $0.outboundSecret != nil && (online(id) || $0.macs != nil) } }.sorted()
     }
 
-    private func test(_ id: String) {
-        speeds[id] = "Medindo…"
-        Task { do { let (v, _) = try await center.measure(id); speeds[id] = String(format: "%.1f Gb/s", locale: Locale(identifier: "pt_BR"), v / 1e9) } catch { speeds[id] = error.localizedDescription } }
-    }
-
-    private func macRow(_ id: String, _ name: String, _ detail: String, _ route: TaskRoute.Kind?, enabled: Bool) -> some View {
-        HStack {
-            Toggle(isOn: Binding(get: { draft.workers.contains(id) && enabled }, set: { if $0 { draft.workers.insert(id) } else { draft.workers.remove(id) } })) { Text(name).fontWeight(.medium) }.toggleStyle(.checkbox).disabled(!enabled)
-            if let route { RouteTag(kind: route) }
-            Text(detail).foregroundStyle(AppTheme.textSecondary).lineLimit(1); Spacer()
-        }
-    }
-
     // MARK: - Este Mac
-
-    private func promptCard(_ p: PairPrompt) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(p.phone ? "\(p.name) quer acompanhar e controlar as tarefas deste Mac." : "\(p.name) quer mandar trabalhos para este Mac.").fontWeight(.semibold)
-            Text(Self.spaced(p.code)).font(.system(size: 30, weight: .bold).monospacedDigit()).foregroundStyle(AppTheme.cpuSuper)
-            Text("Só autorize se este código for igual ao que aparece \(p.phone ? "no iPhone" : "no outro Mac").").foregroundStyle(AppTheme.textSecondary)
-            HStack { Button("O código é igual, autorizar") { worker.answer(true) }.buttonStyle(.borderedProminent); Button("Recusar") { worker.answer(false) } }
-        }
-        .foregroundStyle(AppTheme.textPrimary).frame(maxWidth: .infinity, alignment: .leading).padding(16).background(AppTheme.cpuSuper.opacity(0.12)).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-    }
 
     private var help: some View {
         TaskCard("Este Mac") {
-            Toggle(isOn: Binding(get: { worker.helps }, set: { worker.set(help: $0) })) { Text("Ajudar outros Macs autorizados") }.toggleStyle(.switch)
+            Toggle(isOn: Binding(get: { worker.visible }, set: { worker.set(visible: $0) })) { Text("Aparecer para os meus outros Macs e iPhone") }.toggleStyle(.switch)
+            Toggle(isOn: Binding(get: { worker.helps }, set: { worker.set(help: $0) })) { Text("Ajudar os Macs do cluster") }.toggleStyle(.switch)
             Toggle(isOn: Binding(get: { worker.phone }, set: { worker.set(phone: $0) })) { Text("Acompanhar e controlar pelo iPhone") }.toggleStyle(.switch)
-            if let e = worker.lastError { note(e, AppTheme.thermalHot) }
+            if let l = worker.lending { note("Emprestando memória para a IA de \(l).", AppTheme.gpuDevice) }
             if worker.helps {
                 Text("O que os outros Macs podem usar aqui").foregroundStyle(AppTheme.textSecondary).padding(.top, 4)
                 HStack(spacing: 16) { lane("GPU", \.gpu); lane("CPU", \.cpu); lane("Chip de vídeo", \.media); lane("Chip de IA", \.neural) }
@@ -303,23 +259,11 @@ struct TasksView: View {
             ForEach(worker.working) { w in HStack { ProgressView(value: w.progress).frame(width: 160); Text("\(w.kind.name) para \(w.name)"); Spacer() } }
             if !worker.working.isEmpty { Button("Parar de ajudar") { worker.set(help: false) } }
             ForEach(peers.list.filter { $0.inboundSecret != nil }) { p in
-                HStack { Image(systemName: p.isPhone ? "iphone" : "checkmark.shield").foregroundStyle(AppTheme.gpuDevice); Text(p.name); Text(p.isPhone ? "Pode acompanhar e controlar" : "Pode mandar trabalhos").foregroundStyle(AppTheme.textSecondary); Spacer(); Button("Remover") { worker.revoke(p.id) } }
+                HStack { Image(systemName: p.isPhone ? "iphone" : "checkmark.shield").foregroundStyle(AppTheme.gpuDevice); Text(p.name); Text(p.isPhone ? "Pode acompanhar e controlar" : "No cluster").foregroundStyle(AppTheme.textSecondary); Spacer(); Button("Remover") { worker.revoke(p.id) } }
             }
         }
     }
     private func lane(_ n: String, _ k: WritableKeyPath<LaneGate.Settings, Bool>) -> some View { Toggle(n, isOn: Binding(get: { gate.settings[keyPath: k] }, set: { gate.settings[keyPath: k] = $0 })).toggleStyle(.checkbox) }
-
-    private var askSheet: some View {
-        VStack(spacing: 14) {
-            Text("Autorizar \(asker.name ?? "")").font(.system(size: 17, weight: .bold))
-            if let c = asker.code {
-                Text(Self.spaced(c)).font(.system(size: 38, weight: .bold).monospacedDigit()).foregroundStyle(AppTheme.cpuSuper)
-                Text("Confira se o mesmo código aparece na aba Tarefas do outro Mac e autorize nos dois.").multilineTextAlignment(.center)
-            }
-            if let m = asker.message { Text(m).foregroundStyle(AppTheme.textSecondary) } else if asker.code == nil { ProgressView() }
-            HStack { Button("Fechar") { asker.close() }; if asker.code != nil && asker.message == nil { Button("O código é igual") { asker.confirm(true); } .buttonStyle(.borderedProminent) } }
-        }.padding(26).frame(width: 380).preferredColorScheme(.dark)
-    }
 
     // MARK: - Peças
 

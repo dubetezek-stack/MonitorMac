@@ -23,6 +23,10 @@ final class SystemMonitorStore: ObservableObject {
     private(set) var diskDetail: DiskSample?
     private(set) var netDetail: NetworkSample?
     private(set) var processes: [ProcessMetric] = []
+    private(set) var disks: [DiskUnit] = []
+    private(set) var networks: [NetUnit] = []
+    /// Histórico por disco e por rede: entrada (leitura, download) e saída (gravação, upload)
+    private(set) var unitHistory: [String: (a: [Double], b: [Double])] = [:]
     @Published private(set) var remoteState: RemoteConnectionState = .local
     @Published private(set) var remoteLatencyMs: Int?
     @Published private(set) var remoteAppVersion: String?
@@ -68,6 +72,10 @@ final class SystemMonitorStore: ObservableObject {
     private let powerClockMonitor = PowerClockMonitor()
     private let diskMonitor = DiskMonitor()
     private let networkMonitor = NetworkMonitor()
+    private let diskInventory = DiskInventory()
+    private let netInventory = NetInventory()
+    nonisolated(unsafe) private var cachedDisks: [DiskUnit] = []
+    nonisolated(unsafe) private var cachedNets: [NetUnit] = []
     private let processMonitor = ProcessMonitor()
 
     private let hostName: String
@@ -348,6 +356,7 @@ final class SystemMonitorStore: ObservableObject {
             )
         }
 
+        apply(packet.disks ?? [], packet.networks ?? [])
         let h = packet.history
         self.cpuTotalHistory = h.cpuTotal
         self.cpuCoreHistory = h.cpuCores
@@ -378,6 +387,15 @@ final class SystemMonitorStore: ObservableObject {
         self.diskWriteHistory = h.diskWrite
         self.netDownHistory = h.netDown
         self.netUpHistory = h.netUp
+    }
+
+    private func apply(_ d: [DiskUnit], _ n: [NetUnit]) {
+        disks = d; networks = n; let ids = Set(d.map(\.id) + n.map(\.id))
+        for k in unitHistory.keys where !ids.contains(k) { unitHistory[k] = nil }
+        let zero = [Double](repeating: 0, count: Self.historyLength)
+        func push(_ id: String, _ a: Double, _ b: Double) { var h = unitHistory[id] ?? (zero, zero); h.a.removeFirst(); h.a.append(a); h.b.removeFirst(); h.b.append(b); unitHistory[id] = h }
+        for x in d { push(x.id, x.readBytesPerSec / 1_048_576, x.writeBytesPerSec / 1_048_576) }
+        for x in n { push(x.id, x.downBytesPerSec * 8 / 1e6, x.upBytesPerSec * 8 / 1e6) }
     }
 
     // MARK: - Local sampling
@@ -419,6 +437,8 @@ final class SystemMonitorStore: ObservableObject {
         if prevIOT == 0 || (nowUptime - prevIOT) >= ioInterval {
             disk = diskMonitor.sample()
             net = networkMonitor.sample()
+            cachedDisks = diskInventory.sample()
+            cachedNets = netInventory.sample()
             cachedDiskSample = disk
             cachedNetSample = net
             stateFlagsLock.lock()
@@ -429,6 +449,7 @@ final class SystemMonitorStore: ObservableObject {
             net = cachedNetSample
         }
 
+        let disks = cachedDisks, nets = cachedNets
         let procInterval: TimeInterval
         if procVisible {
             procInterval = 0
@@ -551,6 +572,7 @@ final class SystemMonitorStore: ObservableObject {
             self.diskDetail = disk
             self.netDetail = net
             self.processes = procSnap.processes
+            self.apply(disks, nets)
 
             self.appendHistory(&self.cpuTotalHistory, value: snap.cpuTotalPercent)
             if self.cpuCoreHistory.count != snap.cpuCores.count {
@@ -656,7 +678,9 @@ final class SystemMonitorStore: ObservableObject {
                         netDown: self.netDownHistory,
                         netUp: self.netUpHistory,
                         fanRPM: self.fanRPMHistory
-                    )
+                    ),
+                    disks: disks,
+                    networks: nets
                 )
                 self.packetLock.lock()
                 self.latestPacket = remotePacket

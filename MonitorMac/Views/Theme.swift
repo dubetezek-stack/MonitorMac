@@ -116,6 +116,9 @@ enum Formatters {
         return "\(s) GB"
     }
 
+    /// "7,1 GB"
+    static func gb(_ bytes: Int64) -> String { String(format: "%.1f GB", locale: ptBR, Double(max(0, bytes)) / 1e9) }
+
     static func formatMemoryActivity(_ bytes: UInt64) -> String {
         if bytes == 0 { return "0 bytes" }
         let gb = Double(bytes) / 1_073_741_824.0

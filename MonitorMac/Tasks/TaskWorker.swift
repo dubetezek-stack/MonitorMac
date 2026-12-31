@@ -14,12 +14,16 @@ struct HelpingNow: Identifiable, Equatable { let id: UUID; let name: String; let
 @MainActor
 final class TaskWorker: ObservableObject {
     static let shared = TaskWorker(peers: .shared, gate: .shared)
-    private static let helpKey = "MonitorMac.TasksHelp", phoneKey = "MonitorMac.TasksPhone"
+    private static let helpKey = "MonitorMac.TasksHelp", phoneKey = "MonitorMac.TasksPhone", hiddenKey = "MonitorMac.TasksHidden"
 
     let peers: TaskPeers
     let gate: LaneGate
     @Published private(set) var helps = false
     @Published private(set) var phone = false
+    /// Aparece para os outros Macs e para o iPhone, para poder ser adicionado. Entrar sempre depende de confirmar aqui.
+    @Published private(set) var visible = false
+    let ai = AIHelper()
+    @Published private(set) var lending: String?
     @Published private(set) var prompt: PairPrompt?
     @Published private(set) var working: [HelpingNow] = []
     @Published private(set) var lastError: String?
@@ -43,21 +47,21 @@ final class TaskWorker: ObservableObject {
 
     func restore() {
         cleanOldScenes()
-        set(help: UserDefaults.standard.bool(forKey: Self.helpKey), phone: UserDefaults.standard.bool(forKey: Self.phoneKey), remember: false)
+        set(help: UserDefaults.standard.bool(forKey: Self.helpKey), phone: UserDefaults.standard.bool(forKey: Self.phoneKey), visible: !UserDefaults.standard.bool(forKey: Self.hiddenKey), remember: false)
     }
 
-    func set(help: Bool? = nil, phone p: Bool? = nil, remember: Bool = true) {
-        helps = help ?? helps; phone = p ?? phone
-        if remember { UserDefaults.standard.set(helps, forKey: Self.helpKey); UserDefaults.standard.set(phone, forKey: Self.phoneKey) }
+    func set(help: Bool? = nil, phone p: Bool? = nil, visible v: Bool? = nil, remember: Bool = true) {
+        helps = help ?? helps; phone = p ?? phone; visible = v ?? visible
+        if remember { UserDefaults.standard.set(helps, forKey: Self.helpKey); UserDefaults.standard.set(phone, forKey: Self.phoneKey); UserDefaults.standard.set(!visible, forKey: Self.hiddenKey) }
         if !helps { stopCurrent() }
-        if helps || phone { listen() } else { close() }
+        if helps || phone || visible { listen() } else { close() }
     }
 
-    func stopCurrent() { runners.values.forEach { $0.stop() } }
+    func stopCurrent() { runners.values.forEach { $0.stop() }; ai.close() }
 
     func revoke(_ id: String) {
-        peers.remove(id, inbound: true); stopCurrent(); dropLinks()
-        if helps || phone { listenTasks() }
+        peers.leave(id); stopCurrent(); dropLinks()
+        if taskListener != nil { listenTasks() }
     }
 
     func answer(_ ok: Bool) { prompt = nil; decision?.resume(returning: ok); decision = nil }
@@ -85,7 +89,7 @@ final class TaskWorker: ObservableObject {
     private func advertise() {
         for (l, type, port) in [(pairListener, TaskWire.pairService, pairPort), (taskListener, TaskWire.taskService, taskPort)] {
             guard let l, let port else { continue }
-            var t = NWTXTRecord(); t["id"] = peers.myID; t["name"] = peers.myName; t["help"] = helps ? "1" : "0"; t["phone"] = phone ? "1" : "0"; t["port"] = "\(port)"; t["ips"] = LocalNet.advertise(LocalNet.all())
+            var t = NWTXTRecord(); t["id"] = peers.myID; t["name"] = peers.myName; t["help"] = helps ? "1" : "0"; t["phone"] = phone || visible ? "1" : "0"; t["add"] = visible || helps ? "1" : "0"; t["port"] = "\(port)"; t["ips"] = LocalNet.advertise(LocalNet.all())
             l.service = .init(name: peers.myID, type: type, txtRecord: t)
         }
     }
@@ -99,7 +103,7 @@ final class TaskWorker: ObservableObject {
                 Task { @MainActor in
                     if case .ready = s { ready(port); self?.advertise() }
                     if case .failed = s, wanted != nil { busy(); return }
-                    if case .failed(let e) = s { self?.lastError = "Não consegui abrir a conexão: \(e.localizedDescription)" }
+                    if case .failed(let e) = s { self?.lastError = Self.explain(e) }
                 }
             }
             l.newConnectionHandler = { c in Task { @MainActor in handler(c) } }
@@ -133,15 +137,24 @@ final class TaskWorker: ObservableObject {
         do {
             try await link.open()
             let r = try await TaskPairing.answer(link, id: peers.myID, name: peers.myName), isPhone = r.role == "fone"
-            guard isPhone ? phone : helps else { return }
+            guard visible || (isPhone ? phone : helps) else { return }
             let ask = PairPrompt(name: r.name, code: r.code, phone: isPhone)
             Task { try? await Task.sleep(for: .seconds(120)); if self.prompt?.id == ask.id { self.answer(false) } }
             let ok = await withCheckedContinuation { decision = $0; prompt = ask; onPrompt() }
             try await link.send(json: TaskPairing.Verdict(ok: ok))
             guard ok, try await link.receive(TaskPairing.Verdict.self, timeout: 120).ok else { return }
-            peers.add(id: r.id, name: r.name, secret: r.secret, inbound: true, role: r.role)
-            listenTasks()
+            if isPhone { peers.add(id: r.id, name: r.name, secret: r.secret, inbound: true, role: r.role) } else { peers.join(id: r.id, name: r.name, secret: r.secret) }
+            listenTasks(); if isPhone { set(phone: true, remember: remembers) } else { set(help: true, remember: remembers) }
         } catch { answer(false) }
+    }
+
+    /// O teste não mexe nos ajustes de verdade.
+    var remembers = true
+
+    static func explain(_ e: NWError) -> String {
+        if case .dns(let c) = e, c == -65555 { return "O macOS ainda está lendo uma cópia antiga do MonitorMac. Esvazie a Lixeira, feche e abra o app." }
+        if case .dns(let c) = e, c == -65570 { return "Falta permitir a rede local: Ajustes do Sistema → Privacidade e Segurança → Rede Local → MonitorMac." }
+        return "Não consegui abrir a conexão: \(e.localizedDescription)"
     }
 
     // MARK: - Pedidos
@@ -150,7 +163,7 @@ final class TaskWorker: ObservableObject {
         let version = await Task.detached { BlenderRunner.locate().flatMap(BlenderRunner.version) }.value
         let free = (try? peers.folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage ?? 0
         return WorkerInfo(name: peers.myName, chip: AppDelegate.shared?.store.snapshot?.chipName ?? "", blender: version, freeBytes: free, slots: gate.slots,
-                          macs: LocalNet.all().filter { $0.kind != .thunderbolt }.compactMap(\.mac), system: ProcessInfo.processInfo.operatingSystemVersion.majorVersion, temp: gate.temperature())
+                          macs: LocalNet.all().filter { $0.kind != .thunderbolt }.compactMap(\.mac), system: ProcessInfo.processInfo.operatingSystemVersion.majorVersion, temp: gate.temperature(), gpuBytes: gate.settings.gpu ? AIFiles.gpuBytes : 0, room: AIFiles.room(), engine: AIFiles.engineVersion)
     }
 
     private func space(for size: Int64) throws {
@@ -182,6 +195,8 @@ final class TaskWorker: ObservableObject {
                 try await link.send(json: TaskWire.Reply())
                 let a = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Ajudando outro Mac"); defer { ProcessInfo.processInfo.endActivity(a) }
                 _ = try? await link.receive(1, timeout: 7 * 86400)
+            case "ia": try await lend(link, peer)
+            case "tunel": try await ai.pipe(link, from: peer.id)
             case "velocidade":
                 guard let n = q.size, (1...4_000_000_000).contains(n) else { throw TaskError(.refused, "Teste inválido") }
                 var left = n; while left > 0 { left -= Int64(try await link.receive(Int(min(left, 1_048_576))).count) }
@@ -193,6 +208,17 @@ final class TaskWorker: ObservableObject {
             try? await link.send(json: TaskWire.Reply(ok: false, error: error.localizedDescription, retry: k != .render, worker: k == .worker))
         }
         try? await Task.sleep(for: .milliseconds(200)) // deixa a última mensagem sair antes de fechar
+    }
+
+    /// Empresta a memória da GPU enquanto a conexão durar.
+    private func lend(_ link: TaskLink, _ peer: TaskPeer) async throws {
+        if let why = gate.refusal(.gpu, remote: true) { throw TaskError(.refused, why) }
+        let e = try await ai.open(for: peer.id); gate.enter(.gpu, e); lending = peer.name
+        let awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled, .latencyCritical], reason: "Cluster de IA")
+        defer { gate.leave(.gpu, e); ai.close(); lending = nil; ProcessInfo.processInfo.endActivity(awake) }
+        e.onExit = { _, _ in link.close() }
+        try await link.send(json: TaskWire.Reply())
+        _ = try? await link.receive(1, timeout: 30 * 86400)
     }
 
     private func takeScene(_ q: TaskWire.Request, _ link: TaskLink) async throws {

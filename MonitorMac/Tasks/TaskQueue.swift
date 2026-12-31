@@ -359,6 +359,12 @@ final class TaskQueue: ObservableObject, Identifiable {
         try await link.send(json: q); return try check(try await link.receive(TaskWire.Reply.self))
     }
 
+    /// Conecta, faz o pedido e devolve a conexão ainda aberta.
+    func dial(_ id: String, _ q: TaskWire.Request) async throws -> (TaskLink, TaskWire.Reply) {
+        var q = q; sign(&q, id); let link = try await connect(id)
+        do { try await link.send(json: q); return (link, try check(try await link.receive(TaskWire.Reply.self, timeout: 40))) } catch { link.close(); throw error }
+    }
+
     func info(_ id: String) async throws -> WorkerInfo {
         guard let i = try await call(id, .init("info", from: peers.myID)).info else { throw TaskError(.lost, "Sem resposta") }; return i
     }

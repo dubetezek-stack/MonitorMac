@@ -146,6 +146,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
+        LSRegisterURL(Bundle.main.bundleURL as CFURL, true) // o macOS lê as permissões de rede da cópia registrada
         // Tarefas: filas por parte do Mac, ajuda para outros Macs, iPhone e trabalhos interrompidos
         LaneGate.shared.temperature = { [store] in [store.snapshot?.gpuTempC, store.snapshot?.cpuTempC].compactMap { $0 }.max() }
         TaskWorker.shared.onPrompt = { [weak self] in self?.reopenMainWindow(); NSApp.requestUserAttention(.criticalRequest) }
@@ -227,6 +228,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         FanControlManager.shared.restoreAutoSynchronously()
         TaskCenter.shared.stopAll()
+        AICluster.shared.stop()
         TaskWorker.shared.stopCurrent()
     }
 

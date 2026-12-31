@@ -39,6 +39,13 @@
 		B000000000000000000000E4 /* TaskQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000E4 /* TaskQueue.swift */; };
 		B000000000000000000000E5 /* TasksSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000E5 /* TasksSelfTest.swift */; };
 		B000000000000000000000E6 /* TasksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000E6 /* TasksView.swift */; };
+		B000000000000000000000C0 /* AIEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000C0 /* AIEngine.swift */; };
+		B000000000000000000000C1 /* AIModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000C1 /* AIModels.swift */; };
+		B000000000000000000000C2 /* AICluster.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000C2 /* AICluster.swift */; };
+		B000000000000000000000C3 /* ChatStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000C3 /* ChatStore.swift */; };
+		B000000000000000000000C4 /* ClusterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000C4 /* ClusterView.swift */; };
+		B000000000000000000000C6 /* AIChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000C6 /* AIChatView.swift */; };
+		B000000000000000000000C5 /* AIView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000C5 /* AIView.swift */; };
 		B000000000000000000000E7 /* TaskWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000E7 /* TaskWire.swift */; };
 		B000000000000000000000E8 /* FileRunners.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000E8 /* FileRunners.swift */; };
 		B000000000000000000000E9 /* LaneGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000E9 /* LaneGate.swift */; };
@@ -188,6 +195,13 @@
 		F000000000000000000000E4 /* TaskQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskQueue.swift; sourceTree = "<group>"; };
 		F000000000000000000000E5 /* TasksSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TasksSelfTest.swift; sourceTree = "<group>"; };
 		F000000000000000000000E6 /* TasksView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TasksView.swift; sourceTree = "<group>"; };
+		F000000000000000000000C0 /* AIEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIEngine.swift; sourceTree = "<group>"; };
+		F000000000000000000000C1 /* AIModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIModels.swift; sourceTree = "<group>"; };
+		F000000000000000000000C2 /* AICluster.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AICluster.swift; sourceTree = "<group>"; };
+		F000000000000000000000C3 /* ChatStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatStore.swift; sourceTree = "<group>"; };
+		F000000000000000000000C4 /* ClusterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClusterView.swift; sourceTree = "<group>"; };
+		F000000000000000000000C6 /* AIChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIChatView.swift; sourceTree = "<group>"; };
+		F000000000000000000000C5 /* AIView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIView.swift; sourceTree = "<group>"; };
 		F000000000000000000000E7 /* TaskWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskWire.swift; sourceTree = "<group>"; };
 		F000000000000000000000E8 /* FileRunners.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileRunners.swift; sourceTree = "<group>"; };
 		F000000000000000000000E9 /* LaneGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaneGate.swift; sourceTree = "<group>"; };
@@ -299,6 +313,7 @@
 				G00000000000000000000004 /* Telemetry */,
 				G00000000000000000000010 /* Networking */,
 				G000000000000000000000E0 /* Tasks */,
+				G000000000000000000000C0 /* AI */,
 				G00000000000000000000011 /* Updates */,
 				G00000000000000000000005 /* Views */,
 				F00000000000000000000011 /* Assets.xcassets */,
@@ -319,6 +334,17 @@
 				F00000000000000000000026 /* FanControlManager.swift */,
 			);
 			path = Telemetry;
+			sourceTree = "<group>";
+		};
+		G000000000000000000000C0 /* AI */ = {
+			isa = PBXGroup;
+			children = (
+				F000000000000000000000C0 /* AIEngine.swift */,
+				F000000000000000000000C1 /* AIModels.swift */,
+				F000000000000000000000C2 /* AICluster.swift */,
+				F000000000000000000000C3 /* ChatStore.swift */,
+			);
+			path = AI;
 			sourceTree = "<group>";
 		};
 		G000000000000000000000E0 /* Tasks */ = {
@@ -368,6 +394,9 @@
 				F00000000000000000000035 /* ThermalDetailView.swift */,
 				F00000000000000000000036 /* DiskDetailView.swift */,
 				F000000000000000000000E6 /* TasksView.swift */,
+				F000000000000000000000C4 /* ClusterView.swift */,
+				F000000000000000000000C6 /* AIChatView.swift */,
+				F000000000000000000000C5 /* AIView.swift */,
 				F00000000000000000000037 /* NetworkDetailView.swift */,
 				F00000000000000000000038 /* ProcessesView.swift */,
 				F00000000000000000000039 /* MenuBarView.swift */,
@@ -494,6 +523,7 @@
 				RB0000000000000000000001 /* Resources */,
 				CF0000000000000000000001 /* Embed App Extensions */,
 				CF0000000000000000000002 /* Embed Helpers */,
+				SH0000000000000000000001 /* Motor de IA */,
 			);
 			buildRules = ();
 			dependencies = (
@@ -606,6 +636,21 @@
 		};
 /* End PBXResourcesBuildPhase section */
 
+/* Begin PBXShellScriptBuildPhase section */
+		SH0000000000000000000001 /* Motor de IA */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = ();
+			name = "Motor de IA";
+			outputPaths = ();
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/zsh;
+			shellScript = "O=\"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Resources/llama\"\nif [ -f \"$SRCROOT/vendor/llama/versao.txt\" ]; then rm -rf \"$O\"; mkdir -p \"$O\"; cp \"$SRCROOT\"/vendor/llama/* \"$O/\"; for f in \"$O\"/*.dylib \"$O/llama-server\" \"$O/ggml-rpc-server\"; do codesign --force --sign - \"$f\"; done; else echo \"warning: sem motor de IA; rode scripts/baixa_motor.sh\"; fi\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
 		SB0000000000000000000001 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
@@ -643,6 +688,13 @@
 				B000000000000000000000E4 /* TaskQueue.swift in Sources */,
 				B000000000000000000000E5 /* TasksSelfTest.swift in Sources */,
 				B000000000000000000000E6 /* TasksView.swift in Sources */,
+				B000000000000000000000C0 /* AIEngine.swift in Sources */,
+				B000000000000000000000C1 /* AIModels.swift in Sources */,
+				B000000000000000000000C2 /* AICluster.swift in Sources */,
+				B000000000000000000000C3 /* ChatStore.swift in Sources */,
+				B000000000000000000000C4 /* ClusterView.swift in Sources */,
+				B000000000000000000000C6 /* AIChatView.swift in Sources */,
+				B000000000000000000000C5 /* AIView.swift in Sources */,
 				B000000000000000000000E7 /* TaskWire.swift in Sources */,
 				B000000000000000000000E8 /* FileRunners.swift in Sources */,
 				B000000000000000000000E9 /* LaneGate.swift in Sources */,

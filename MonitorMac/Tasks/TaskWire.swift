@@ -49,6 +49,10 @@ struct WorkerInfo: Codable, Equatable, Sendable {
     var macs: [String]
     var system: Int
     var temp: Double?
+    /// Memória da GPU e versão do motor de IA
+    var gpuBytes: Int64?
+    var room: Int64? // livres para IA agora
+    var engine: String?
 }
 
 /// Retrato das tarefas para o iPhone.
@@ -64,7 +68,7 @@ enum TaskWire {
     static let pairService = "_mmparear._tcp"
 
     struct Request: Codable, Sendable {
-        var op: String // info, cena, limpar, fazer, vigia, velocidade, estado, comando
+        var op: String // info, cena, limpar, fazer, vigia, velocidade, ia, tunel, estado, comando
         var from: String
         var nonce = UUID().uuidString
         var proof = Data()
@@ -206,6 +210,7 @@ struct FoundMac: Identifiable, Equatable {
     var taskEndpoint: NWEndpoint?
     var helps = false
     var phone = false
+    var joins = false
     var addresses = ""
     var port: UInt16 = 0
 }
@@ -234,7 +239,7 @@ final class TaskBrowser: ObservableObject {
                     guard case let .service(id, _, _, _) = r.endpoint, UUID(uuidString: id) != nil else { continue }
                     var m = FoundMac(id: id, name: "Mac")
                     if case let .bonjour(t) = r.metadata {
-                        let d = t.dictionary; m.name = TaskPairing.clean(d["name"] ?? "Mac"); m.helps = d["help"] == "1"; m.phone = d["phone"] == "1"; m.addresses = d["ips"] ?? ""; m.port = UInt16(d["port"] ?? "") ?? 0
+                        let d = t.dictionary; m.name = TaskPairing.clean(d["name"] ?? "Mac"); m.helps = d["help"] == "1"; m.phone = d["phone"] == "1"; m.joins = d["add"] == "1"; m.addresses = d["ips"] ?? ""; m.port = UInt16(d["port"] ?? "") ?? 0
                     }
                     if type == TaskWire.pairService { m.pairEndpoint = r.endpoint } else { m.taskEndpoint = r.endpoint }
                     found[id] = m

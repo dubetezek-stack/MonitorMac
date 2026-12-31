@@ -50,7 +50,7 @@ final class DockIconManager: ObservableObject {
 
         let cpu = min(max(snapshot.cpuTotalPercent, 0), 100)
         let gpu = min(max(snapshot.gpuDevicePercent, 0), 100)
-        let ram = min(max(snapshot.memoryUsedPercent, 0), 100)
+        let ram = min(max(snapshot.memoryPressurePercent ?? snapshot.memoryUsedPercent, 0), 100) // pressão, não uso
         let pressure = snapshot.memoryPressureLevel
 
         let key = RenderKey(
@@ -310,12 +310,12 @@ final class DockIconManager: ObservableObject {
         ramPercent: Double,
         color: NSColor
     ) {
-        // Row above bar (y: 65..85): "RAM" left, "XX%" right
+        // Row above bar (y: 65..85): "Pressão" left, "XX%" right
         let leftAttrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 17, weight: .bold),
             .foregroundColor: NSColor(srgbRed: 0.90, green: 0.92, blue: 0.96, alpha: 0.92)
         ]
-        ("RAM" as NSString).draw(in: CGRect(x: 39, y: 64, width: 80, height: 22), withAttributes: leftAttrs)
+        ("Pressão" as NSString).draw(in: CGRect(x: 39, y: 64, width: 96, height: 22), withAttributes: leftAttrs)
 
         let rightStyle = NSMutableParagraphStyle()
         rightStyle.alignment = .right
@@ -325,7 +325,7 @@ final class DockIconManager: ObservableObject {
             .paragraphStyle: rightStyle
         ]
         ("\(Int(ramPercent.rounded()))%" as NSString).draw(
-            in: CGRect(x: 120, y: 64, width: 97, height: 22),
+            in: CGRect(x: 140, y: 64, width: 77, height: 22),
             withAttributes: rightAttrs
         )
 
@@ -408,8 +408,7 @@ final class DockIconManager: ObservableObject {
         switch level {
         case 4...: return srgb(0xEF4444)            // Critical (Red)
         case 2: return srgb(0xEAB308)               // Warn (Yellow/Amber)
-        default:
-            return ramPercent >= 88 ? srgb(0xF5A623) : srgb(0x22C55E) // Normal (Green -> Amber near full)
+        default: return srgb(0x22C55E)              // Normal (Green)
         }
     }
 

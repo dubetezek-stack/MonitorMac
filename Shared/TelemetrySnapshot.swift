@@ -220,6 +220,64 @@ struct RemoteNetworkDetail: Codable, Sendable, Equatable {
     let ipv4Address: String
 }
 
+/// Uma parte de um disco: partição ou volume dentro dela.
+struct DiskPart: Codable, Identifiable, Sendable, Equatable {
+    let id: String            // disk0s2
+    let name: String
+    let kind: String          // "APFS", "ExFAT"
+    var mount: String? = nil
+    let bytes: UInt64
+    var usedBytes: UInt64? = nil
+    var volumes: [DiskPart] = []
+}
+
+/// Um disco físico ligado ao Mac.
+struct DiskUnit: Codable, Identifiable, Sendable, Equatable {
+    let id: String            // disk0
+    let name: String
+    let bus: String           // "Interno", "USB", "Thunderbolt"
+    let isInternal: Bool
+    let isSSD: Bool
+    let bytes: UInt64
+    let parts: [DiskPart]
+    var health: String? = nil
+    var wearPercent: Int? = nil
+    var powerOnHours: Int? = nil
+    var readBytesPerSec: Double = 0
+    var writeBytesPerSec: Double = 0
+    var readIOPS: Double = 0
+    var writeIOPS: Double = 0
+
+    var usedBytes: UInt64 { parts.reduce(0) { $0 + ($1.usedBytes ?? 0) } }
+    /// Nome que a pessoa reconhece: o do volume montado, quando existir.
+    var title: String {
+        if isInternal { return "Disco interno" }
+        let v = parts.flatMap { $0.volumes.isEmpty ? [$0] : $0.volumes }.first { $0.mount != nil }
+        return v?.name ?? name
+    }
+}
+
+/// Uma rede conectada: Wi-Fi, cabo, ponte Thunderbolt, USB, VPN.
+struct NetUnit: Codable, Identifiable, Sendable, Equatable {
+    let id: String            // en0
+    let name: String
+    let kind: String          // wifi, cabo, thunderbolt, usb, iphone, vpn
+    let ip: String
+    let linkMbps: Double?
+    var downBytesPerSec: Double = 0
+    var upBytesPerSec: Double = 0
+    var sessionDownBytes: UInt64 = 0
+    var sessionUpBytes: UInt64 = 0
+
+    var icon: String {
+        switch kind { case "wifi": return "wifi"; case "thunderbolt": return "bolt.horizontal.fill"; case "iphone": return "iphone"; case "vpn": return "lock.shield"; default: return "cable.connector" }
+    }
+    var linkLabel: String? {
+        guard let m = linkMbps, m >= 1 else { return nil }
+        return m >= 1000 ? String(format: m.truncatingRemainder(dividingBy: 1000) == 0 ? "%.0f Gb/s" : "%.1f Gb/s", locale: Locale(identifier: "pt_BR"), m / 1000) : String(format: "%.0f Mb/s", m)
+    }
+}
+
 struct RemoteHistoryBundle: Codable, Sendable, Equatable {
     let cpuTotal: [Double]
     let cpuCores: [[Double]]
@@ -250,6 +308,8 @@ struct RemoteTelemetryPacket: Codable, Sendable, Equatable {
     let thermalSource: String
     let processes: [RemoteProcessMetric]
     let history: RemoteHistoryBundle
+    var disks: [DiskUnit]? = nil
+    var networks: [NetUnit]? = nil
 }
 
 #if os(macOS)

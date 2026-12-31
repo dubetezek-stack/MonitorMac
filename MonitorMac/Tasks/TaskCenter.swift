@@ -52,6 +52,8 @@ final class TaskCenter: ObservableObject {
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: q.id, content: c, trigger: nil))
     }
 
+    func apply(_ q: TaskQueue) { if let routes { q.routes = routes } }
+
     /// Mede a velocidade de verdade até outro Mac.
     func measure(_ id: String) async throws -> (Double, TaskRoute.Kind?) {
         let q = TaskQueue(job: TaskJob(name: "Rede", spec: TaskSpec(), output: "", workers: [], items: []), peers: peers, gate: gate, base: base)

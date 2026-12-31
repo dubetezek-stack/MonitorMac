@@ -20,7 +20,7 @@ Monitor de desempenho nativo para **macOS** (Swift + SwiftUI) inspirado no **Ger
   - Ative **"Acesso Remoto"** no rodapé da barra lateral do Mac A.
   - Descobre automaticamente outros Macs via **Bonjour (`_monitormac._tcp`)** e serve JSON ao vivo em `/api/v1/info` e `/api/v1/telemetry` (com PIN opcional de 6 dígitos).
   - No Mac B, clique no Mac encontrado para abrir uma **janela completa idêntica** mostrando todos os dados do Mac A em tempo real.
-- **Tarefas: os Macs trabalhando juntos (aba Tarefas):**
+- **Cluster MAC: os Macs trabalhando juntos (aba Cluster MAC):**
   - **Cinco tipos de trabalho:** fotos e animações do **Blender** (GPU), conversão de **vídeos** (chip de vídeo), **fotos** em lote para JPEG, HEIC, AVIF ou PNG (CPU), **transcrição** de áudio e vídeo com legenda e **IA em textos** (chip de IA, sem internet). Os dois últimos precisam do macOS 26.
   - **Uma fila para cada parte do Mac:** Blender, vídeos, fotos e transcrição andam ao mesmo tempo. Trabalhos da mesma parte esperam a vez.
   - **Rede automática:** usa o caminho mais rápido que existir, na ordem Thunderbolt, cabo e Wi-Fi. Se um cair, passa para o próximo. *Testar rede* mostra a velocidade real. Mac dormindo: o app tenta acordar pela rede.
@@ -29,8 +29,18 @@ Monitor de desempenho nativo para **macOS** (Swift + SwiftUI) inspirado no **Ger
   - **iPhone:** acompanha, pausa, continua e cancela, na mesma rede. O aviso na hora só chega com o app aberto; com ele fechado, vem um aviso no horário previsto.
   - **Autorização uma vez por aparelho**, com código de 6 números igual nas duas telas. A conexão é cifrada, o iPhone não consegue mandar trabalho e só existem as tarefas da lista, nunca comandos livres.
   - O Blender roda isolado: não usa a rede, não lê a pasta pessoal e só grava na pasta da tarefa. Precisa da mesma versão (ex.: 5.2) em todos os Macs. Texturas vão junto; vídeos, sequências de imagens e simulações externas não.
+- **IA e IA Cluster: modelos de IA abertos nos seus Macs, sem internet:**
+  - **Aba IA:** converse, anexe arquivos de texto ou código, escolha o modelo e veja as conversas antigas. A primeira mensagem já liga o modelo.
+  - **Aba IA Cluster:** junte os Macs, baixe modelos e ligue os que não cabem em um só.
+  - **Baixe e ligue:** procura modelos `.gguf` na Hugging Face, baixa com pausa e retomada e confere se o arquivo chegou igual ao original. Também usa os que você já tem (`~/modelos-llm`, `~/llama.cpp`, LM Studio ou outra pasta).
+  - **Cluster:** clique em *Adicionar ao cluster* em cada Mac encontrado na rede. O modelo é dividido só quando não cabe em um Mac. Se um Mac cair, religa sozinho com os que ficaram, se couber.
+  - **O que esperar:** juntar Macs soma memória, não velocidade. Divididos, modelos MoE (como o Qwen4 35B-A3B) respondem bem; modelos densos grandes ficam lentos.
+  - Extensão **MacClusterIA** para Antigravity e VS Code (pasta `MacClusterIA/`, arquivo `.vsix` nas Releases).
+  - **Segurança:** o motor ([llama.cpp](https://github.com/ggml-org/llama.cpp), licença MIT) roda isolado, só fala com o próprio Mac e só lê o modelo. Entre os Macs, tudo passa pela conexão cifrada do Cluster MAC. O endereço local pede uma chave nova a cada abertura do app.
 - **Atualização Automática via GitHub Releases (com Touch ID):** verifica novas versões automaticamente em segundo plano, exibe banner com progresso real (0–100%) e botão **"Atualizar Agora"**, confirma com **Touch ID (`LocalAuthentication`)** e atualiza o app sozinho de forma atômica (ou abre o `.pkg` no Instalador nativo do macOS com suporte a Touch ID caso o bundle não seja gravável).
-- **Disco (SSD) e Rede:** leitura/gravação (MB/s), IOPS, espaço livre, download/upload (Mbps), interface ativa, IPv4 e total da sessão.
+- **Discos:** leitura/gravação (MB/s), IOPS, espaço, partições, volumes, saúde e vida útil. Cada disco externo conectado ganha a própria tela.
+- **Redes:** Wi-Fi, Ethernet, Thunderbolt, USB, iPhone e VPN, cada uma com seus gráficos, IP e velocidade da ligação.
+- **Pressão de memória** na barra lateral e no ícone do Dock, com as cores do macOS.
 - **Processos:** busca por nome ou PID, ordenação por coluna e opção de finalizar processo (`SIGTERM`).
 - **Barra de Menu (Menu Bar):** leitura ao vivo de `CPU %` e temperatura no topo da tela, com popover rápido.
 - **Widget na Mesa / Flutuante (Estilo Apple):** painel nativo `NSPanel` sem borda transparente do Liquid Glass, arrastável por qualquer ponto, salva a posição automaticamente, **continua rodando mesmo se você fechar ou encerrar o app (`⌘Q`)** — para removê-lo, basta clicar com o botão direito → **Fechar Widget**.
@@ -41,8 +51,8 @@ Monitor de desempenho nativo para **macOS** (Swift + SwiftUI) inspirado no **Ger
 
 ### Opção 1: Instalador `.dmg` ou `.pkg`
 Baixe a versão mais recente na aba **Releases** do GitHub:
-- **`MonitorMac-2.0.0.dmg`**: arraste `MonitorMac.app` para `Applications`.
-- **`MonitorMac-2.0.0.pkg`**: assistente padrão do macOS (fecha a versão antiga, substitui `/Applications/MonitorMac.app`, aceita Touch ID e abre a nova versão automaticamente).
+- **`MonitorMac-2.1.0.dmg`**: arraste `MonitorMac.app` para `Applications`.
+- **`MonitorMac-2.1.0.pkg`**: assistente padrão do macOS (fecha a versão antiga, substitui `/Applications/MonitorMac.app`, aceita Touch ID e abre a nova versão automaticamente).
 
 > Como o app é assinado localmente (ad-hoc), na primeira abertura no macOS pode ser necessário clicar com o botão direito → **Abrir** (ou permitir em *Ajustes do Sistema → Privacidade e Segurança*).
 
@@ -60,7 +70,7 @@ open MonitorMac.xcodeproj
 
 # Gerar app Release + instaladores DMG e PKG em dist/
 chmod +x scripts/build_installer.sh
-./scripts/build_installer.sh 2.0.0
+./scripts/build_installer.sh 2.1.0
 ```
 
 ### App para iPhone / iPad (`iPhone Monitor`)
