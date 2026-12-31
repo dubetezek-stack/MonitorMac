@@ -22,6 +22,7 @@ class Chat {
     this.ctx = ctx; this.views = new Set(); this.texts = new Map(); this.undo = new Map(); this.queue = []; this.busy = false; this.pace = ''; this.files = []; this.efforts = []; this.cluster = null;
     this.store = new Store(path.join((ctx.storageUri || ctx.globalStorageUri).fsPath, 'conversas'));
     this.agent = new Agent({ api, host: this.host() }); const m = ctx.workspaceState.get('modo'); this.agent.mode = MODES[m] ? m : 'perguntar'; this.agent.effort = ctx.workspaceState.get('esforco', ctx.workspaceState.get('pensar', false) ? 'high' : 'off'); if (!api.EFFORT[this.agent.effort]) this.agent.effort = 'off'; this.useFile = ctx.workspaceState.get('arquivo', true);
+    this.agent.web = ctx.globalState.get('internet', true) !== false;
     const last = ctx.workspaceState.get('atual'), c = last && this.store.load(last); c ? this.take(c) : this.fresh();
   }
 
@@ -45,6 +46,11 @@ class Chat {
       },
       settle: async abs => { try { await vscode.workspace.openTextDocument(vscode.Uri.file(abs)); } catch { return; } await new Promise(ok => { const t = setTimeout(done, 1500), w = vscode.languages.onDidChangeDiagnostics(e => { if (e.uris.some(u => u.fsPath === abs)) setTimeout(done, 250); }); function done() { clearTimeout(t); w.dispose(); ok(); } }); },
       preview: (i, rel, before, after) => { const name = path.basename(rel); this.texts.set(`/${i}/antes/${name}`, before); this.texts.set(`/${i}/depois/${name}`, after); if (this.texts.size > 120) for (const k of [...this.texts.keys()].slice(0, 20)) this.texts.delete(k); },
+      monitor: (parte, procurar) => this.agent.host.web('/contexto', { parte, procurar }),
+      web: async (route, body) => {
+        let r; try { r = await api.mac('POST', route, body, 45_000); } catch (e) { throw new T.ToolError(/desconhecido/.test(e.message) ? 'Para isso, atualize o MonitorMac para a versão 2.4.0.' : e.message); }
+        if (!r) throw new T.ToolError('O MonitorMac está fechado.'); return String(r.texto || '');
+      },
       emit: e => this.event(e), revive: () => this.revive(),
     };
   }
@@ -66,7 +72,8 @@ class Chat {
   add(name, from) {
     if (this.files.length >= 12) return vscode.window.showInformationMessage('Envie até 12 arquivos por vez.');
     const f = { id: id(), name: String(name).replace(/[\r\n\t]/g, ' ').slice(0, 120), state: 'lendo', info: 'lendo' }; this.files.push(f); this.refresh();
-    f.job = files.read(name, { ...from, dir: path.join(this.ctx.globalStorageUri.fsPath, 'anexos') }).then(r => Object.assign(f, r, { state: 'pronto' }), e => Object.assign(f, { state: 'erro', info: e.message })).then(() => this.refresh());
+    const src = { ...from, dir: path.join(this.ctx.globalStorageUri.fsPath, 'anexos') }, mini = files.thumb(name, src).then(m => { if (m) { f.mini = m; this.refresh(); } });
+    f.job = files.read(name, src).then(r => Object.assign(f, r, { state: 'pronto' }), e => Object.assign(f, { state: 'erro', info: e.message })).then(() => mini).then(() => this.refresh());
   }
   async choose() { const l = await vscode.window.showOpenDialog({ canSelectMany: true, openLabel: 'Enviar', title: 'Enviar arquivos para a conversa' }); for (const u of l || []) this.add(path.basename(u.fsPath), { file: u.fsPath }); }
   /** Nomes iguais ganham um número, para o modelo saber de qual está falando. */
@@ -92,7 +99,7 @@ class Chat {
     const v = { webview, get visible() { return holder.visible; } }; this.views.add(v);
     webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(this.ctx.extensionUri, 'media')] };
     const uri = f => webview.asWebviewUri(vscode.Uri.joinPath(this.ctx.extensionUri, 'media', f)), nonce = crypto.randomBytes(16).toString('hex');
-    webview.html = fs.readFileSync(path.join(__dirname, 'media', 'chat.html'), 'utf8').replaceAll('{{csp}}', `default-src 'none'; style-src ${webview.cspSource}; img-src ${webview.cspSource}; script-src 'nonce-${nonce}'`).replaceAll('{{nonce}}', nonce).replace('{{css}}', uri('chat.css')).replace('{{js}}', uri('chat.js'));
+    webview.html = fs.readFileSync(path.join(__dirname, 'media', 'chat.html'), 'utf8').replaceAll('{{csp}}', `default-src 'none'; style-src ${webview.cspSource}; img-src ${webview.cspSource} data:; script-src 'nonce-${nonce}'`).replaceAll('{{nonce}}', nonce).replace('{{css}}', uri('chat.css')).replace('{{js}}', uri('chat.js'));
     this.look(); webview.onDidReceiveMessage(m => this.receive(m, v).catch(e => vscode.window.showErrorMessage('MacClusterIA: ' + e.message)));
     holder.onDidDispose(() => this.views.delete(v));
   }
@@ -103,7 +110,7 @@ class Chat {
   all(only) { this.post({ type: 'conversa', id: this.now.id, title: this.now.title, items: this.now.items.map(x => x.kind === 'end' ? { ...x, undo: this.undo.has(x.id) } : x) }, only); this.refresh(only); }
   refresh(only) {
     const i = api.info(), e = this.editor(), p = this.agent.project;
-    this.post({ type: 'estado', on: !!i, model: i && api.short(i.model), macs: i ? i.macs : [], mac: this.mac && { ...this.mac, modelos: this.mac.modelos.map(m => ({ ...m, nome: api.short(m.nome), inteiro: m.nome })) },  context: i && i.context, folder: p.roots.map(r => path.basename(r)).join(', '), trusted: this.agent.host.trusted(), mode: this.agent.mode, efforts: this.efforts.map(e => ({ id: e.id, nome: api.EFFORT[e.id][0], sobre: api.EFFORT[e.id][1] })), effort: api.level(this.efforts, this.agent.effort)?.id, files: this.files.map(({ id, name, state, info }) => ({ id, name, state, info })), cluster: this.cluster, melhor: this.mac && this.best(this.mac)?.id, start: this.start, update: { ...this.updates?.state, auto: setting('atualizarSozinho', true), agora: this.ctx.extension?.packageJSON?.version }, useFile: this.useFile, file: e && e.name, lines: e && e.lines, busy: this.busy, full: this.agent.full, queue: this.queue.map(q => q.text) }, only);
+    this.post({ type: 'estado', on: !!i, model: i && api.short(i.model), macs: i ? i.macs : [], mac: this.mac && { ...this.mac, modelos: this.mac.modelos.map(m => ({ ...m, nome: api.short(m.nome), inteiro: m.nome })) },  context: i && i.context, folder: p.roots.map(r => path.basename(r)).join(', '), trusted: this.agent.host.trusted(), mode: this.agent.mode, internet: this.agent.web, todos: this.allMacs, efforts: this.efforts.map(e => ({ id: e.id, nome: api.EFFORT[e.id][0], sobre: api.EFFORT[e.id][1] })), effort: api.level(this.efforts, this.agent.effort)?.id, files: this.files.map(({ id, name, state, info, mini }) => ({ id, name, state, info, mini })), cluster: this.cluster, melhor: this.mac && this.best(this.mac)?.id, start: this.start, update: { ...this.updates?.state, auto: setting('atualizarSozinho', true), agora: this.ctx.extension?.packageJSON?.version }, useFile: this.useFile, file: e && e.name, lines: e && e.lines, busy: this.busy, full: this.agent.full, queue: this.queue.map(q => q.text) }, only);
   }
 
   // MARK: MonitorMac: modelos, ligar e desligar
@@ -141,7 +148,7 @@ class Chat {
     clearTimeout(this.timer); if (this.gone) return; const old = JSON.stringify(this.mac || null);
     if ([...this.views].some(v => v.visible)) { try { this.mac = await api.mac('GET', '/estado'); } catch { /* tenta de novo */ }
       const e = await api.levels(); if (JSON.stringify(e) !== JSON.stringify(this.efforts)) { this.efforts = e; this.refresh(); }
-      if (this.watching) { const c = this.mac && await api.mac('GET', '/macs').then(r => r?.macs, () => 'antigo'); if (JSON.stringify(c) !== JSON.stringify(this.cluster)) { this.cluster = c; this.refresh(); } }
+      if (this.watching) { const c = this.mac && await api.mac('GET', '/macs').then(r => { this.allMacs = r?.todos; return r?.macs; }, () => 'antigo'); if (JSON.stringify(c) !== JSON.stringify(this.cluster)) { this.cluster = c; this.refresh(); } }
       if (!this.began && this.mac) { this.began = true; const b = this.start === 'abrir' && this.mac.estado === 'desligado' && this.best(this.mac); if (b) try { this.mac = await api.mac('POST', '/ligar', { id: b.id }); } catch { /* a pessoa ainda pode ligar à mão */ } }
       if (JSON.stringify(this.mac || null) !== old) this.refresh(); }
     clearTimeout(this.timer); if (!this.gone) this.timer = setTimeout(() => this.look(), this.mac?.estado === 'ligando' ? 1000 : this.watching ? 3000 : 5000);
@@ -170,7 +177,10 @@ class Chat {
       case 'enviar': return this.send(String(m.text || ''));
       case 'parar': this.quit = true; this.queue = []; this.agent.stop(); return this.refresh();
       case 'responder': return this.agent.decide(m.id, { ok: !!m.ok, always: !!m.always, note: m.note ? String(m.note).slice(0, 2000) : '' });
-      case 'modo': if (MODES[m.mode]) { this.agent.mode = m.mode; this.ctx.workspaceState.update('modo', m.mode); } return this.refresh();
+      case 'modo': return this.mode(m.mode);
+      case 'internet': this.agent.web = !this.agent.web; this.ctx.globalState.update('internet', this.agent.web); return this.refresh();
+      case 'macs': try { const r = await api.mac('POST', '/macs', { todos: !!m.todos, ...(Array.isArray(m.usar) ? { usar: m.usar.map(String) } : {}) }); if (r) { this.cluster = r.macs; this.allMacs = r.todos; } } catch (e) { vscode.window.showInformationMessage(`Não deu para mudar os Macs: ${e.message}.`); } return this.refresh();
+      case 'religar': return this.power('/ligar', { id: String(m.id || ''), religar: true });
       case 'esforco': if (api.EFFORT[m.id]) { this.agent.effort = m.id; this.ctx.workspaceState.update('esforco', m.id); } return this.refresh();
       case 'anexar': return this.choose();
       case 'soltar': return this.add(path.basename(String(m.nome || 'arquivo')), m.grande ? { bytes: { length: Infinity } } : { bytes: Buffer.from(String(m.b64 || ''), 'base64') });
@@ -203,6 +213,17 @@ class Chat {
       case 'site': if (/^https?:\/\//i.test(m.url)) return vscode.env.openExternal(vscode.Uri.parse(m.url));
     }
   }
+  /** No Full nada espera autorização. Na primeira vez em cada projeto, confirma. */
+  async mode(k) {
+    if (!MODES[k]) return this.refresh();
+    if (k === 'full' && !this.ctx.workspaceState.get('fullAceito')) {
+      const go = 'Ativar o Full', r = await vscode.window.showWarningMessage('Ativar o modo Full neste projeto?', { modal: true, detail: 'A IA edita arquivos e roda comandos sem perguntar, com as mesmas permissões que você tem no Terminal. Um erro dela pode apagar coisas também fora do projeto, e Desfazer só volta os arquivos que ela editou. Use com o projeto salvo no Git.' }, go);
+      if (r !== go) return this.refresh(); this.ctx.workspaceState.update('fullAceito', true);
+    }
+    this.agent.mode = k; this.ctx.workspaceState.update('modo', k); const w = this.agent.waiting, x = w && this.now.items.find(i => i.id === w);
+    if (k === 'full' && x && !(x.warn && x.name === 'rodar_comando')) this.agent.decide(w, { ok: true }); // o pedido que já estava na tela
+    return this.refresh();
+  }
   column() { const t = vscode.window.tabGroups?.activeTabGroup; return t?.activeTab?.input?.viewType?.includes('macclusteria') ? vscode.ViewColumn.One : undefined; }
   async insert(text) { const f = this.editor(); if (!f) return vscode.window.showInformationMessage('Abra um arquivo para inserir o código.'); await f.e.edit(b => b.replace(f.e.selection, text)); vscode.window.showTextDocument(f.e.document, f.e.viewColumn); }
 
@@ -221,10 +242,10 @@ class Chat {
   async work(q) {
     try {
       while (q) {
-        const item = { id: id(), kind: 'user', text: q.text, file: q.src && (q.src.lines ? `${q.src.name}:${q.src.lines.join('-')}` : q.src.name) }; if (q.files.length) item.files = q.files.map(f => ({ name: f.name, info: f.state === 'pronto' ? f.info : '' })); if (!this.now.title) { this.now.title = q.text.replace(/\s+/g, ' ').slice(0, 70); }
+        const item = { id: id(), kind: 'user', text: q.text, file: q.src && (q.src.lines ? `${q.src.name}:${q.src.lines.join('-')}` : q.src.name) }; if (q.files.length) item.files = q.files.map(f => ({ name: f.name, info: f.state === 'pronto' ? f.info : '', mini: f.mini })); if (!this.now.title) { this.now.title = q.text.replace(/\s+/g, ' ').slice(0, 70); }
         this.pace = ''; this.event({ type: 'item', item }); this.post({ type: 'titulo', title: this.now.title }); this.refresh();
         try { await this.ready(); } catch (e) { this.event({ type: 'item', item: { id: id(), kind: 'end', bad: true, files: [], note: e.message } }); this.save(); this.files.unshift(...q.files); this.post({ type: 'devolver', text: [q, ...this.queue].map(x => x.text).join('\n\n') }); break; }
-        await Promise.all(q.files.map(f => f.job)); if (q.files.length) { q.files = q.files.map(f => f.state === 'pronto' ? this.keep(f) : f); this.event({ type: 'item', item: { ...item, files: q.files.map(f => ({ name: f.name, info: f.info, bad: f.state === 'erro' })) } }); }
+        await Promise.all(q.files.map(f => f.job)); if (q.files.length) { q.files = q.files.map(f => f.state === 'pronto' ? this.keep(f) : f); this.event({ type: 'item', item: { ...item, files: q.files.map(f => ({ name: f.name, info: f.info, mini: f.mini, bad: f.state === 'erro' })) } }); }
         if (this.quit) { this.event({ type: 'item', item: { id: id(), kind: 'end', files: [], note: 'Interrompido' } }); this.save(); break; }
         let { content } = await attach(q.text, this.agent.project, this.agent.host.read, Math.min(40_000, (api.info()?.context || 8192) * 0.8 | 0));
         if (q.src) content += q.src.lines ? `\n\nTrecho selecionado em ${q.src.name}, linhas ${q.src.lines.join(' a ')}:\n\`\`\`\n${q.src.text}\n\`\`\`` : q.src.inside ? `\n\n(Arquivo aberto no editor: ${q.src.name})` : '';

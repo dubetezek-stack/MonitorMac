@@ -29,8 +29,12 @@ Monitor de desempenho nativo para **macOS** (Swift + SwiftUI) inspirado no **Ger
   - **iPhone:** acompanha, pausa, continua e cancela, na mesma rede. O aviso na hora só chega com o app aberto; com ele fechado, vem um aviso no horário previsto.
   - **Autorização uma vez por aparelho**, com código de 6 números igual nas duas telas. A conexão é cifrada, o iPhone não consegue mandar trabalho e só existem as tarefas da lista, nunca comandos livres.
   - O Blender roda isolado: não usa a rede, não lê a pasta pessoal e só grava na pasta da tarefa. Precisa da mesma versão (ex.: 5.2) em todos os Macs. Texturas vão junto; vídeos, sequências de imagens e simulações externas não.
-- **IA Chat e IA Config: modelos de IA abertos nos seus Macs, sem internet:**
+- **IA Chat e IA Config: modelos de IA abertos nos seus Macs:**
   - **Aba IA Chat:** converse, anexe arquivos de texto ou código, escolha o modelo e veja as conversas antigas. A primeira mensagem já liga o modelo. Mostra os tokens por segundo.
+  - **Internet:** o modelo procura (DuckDuckGo) e lê páginas e PDFs públicos quando precisa, e cita o endereço. Só a busca sai dos seus Macs, e dá para desligar no botão Internet. Não abre endereços da sua rede local.
+  - **As conversas em todos os aparelhos:** cada Mac e o iPhone autorizado veem as conversas de todos, ao vivo, e continuam qualquer uma. A resposta sai no aparelho onde a conversa começou; se ele estiver fora, ela passa para quem continuou. Comandos de terminal só são autorizados no próprio Mac, a menos que você ligue essa opção em IA Config.
+  - **Janela flutuante:** o chat em uma janela pequena, na frente das outras telas. Abre pelo chat ou pela barra de menus.
+  - **Escolha dos Macs:** automático (o mínimo, mais rápido) ou todos os que você marcar.
   - **No iPhone e nos outros Macs:** o modelo ligado em um Mac atende o chat de todos os aparelhos autorizados, na mesma rede. Dá para desligar esse compartilhamento.
   - **Usar o Mac:** a IA consulta memória, temperatura e modelo em uso dos Macs. Comandos no terminal só rodam depois do seu clique, um por vez.
   - **Aba IA Config:** junte os Macs, escolha quanta memória cada um dá para a IA (automático ou manual), baixe modelos e ligue os que não cabem em um só.
@@ -54,8 +58,8 @@ Monitor de desempenho nativo para **macOS** (Swift + SwiftUI) inspirado no **Ger
 
 ### Opção 1: Instalador `.dmg` ou `.pkg`
 Baixe a versão mais recente na aba **Releases** do GitHub:
-- **`MonitorMac-2.3.1.dmg`**: arraste `MonitorMac.app` para `Applications`.
-- **`MonitorMac-2.3.1.pkg`**: assistente padrão do macOS (fecha a versão antiga, substitui `/Applications/MonitorMac.app`, aceita Touch ID e abre a nova versão automaticamente).
+- **`MonitorMac-2.4.0.dmg`**: arraste `MonitorMac.app` para `Applications`.
+- **`MonitorMac-2.4.0.pkg`**: assistente padrão do macOS (fecha a versão antiga, substitui `/Applications/MonitorMac.app`, aceita Touch ID e abre a nova versão automaticamente).
 
 > Como o app é assinado localmente (ad-hoc), na primeira abertura no macOS pode ser necessário clicar com o botão direito → **Abrir** (ou permitir em *Ajustes do Sistema → Privacidade e Segurança*).
 
@@ -73,7 +77,7 @@ open MonitorMac.xcodeproj
 
 # Gerar app Release + instaladores DMG e PKG em dist/
 chmod +x scripts/build_installer.sh
-./scripts/build_installer.sh 2.3.1
+./scripts/build_installer.sh 2.4.0
 ```
 
 ### App para iPhone / iPad (`iPhone Monitor`)

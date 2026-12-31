@@ -46,6 +46,8 @@
 		B000000000000000000000C3 /* ChatStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000C3 /* ChatStore.swift */; };
 		B000000000000000000000C9 /* MacTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000C9 /* MacTools.swift */; };
 		B000000000000000000000CA /* RemoteAI.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000CA /* RemoteAI.swift */; };
+		B000000000000000000000D2 /* ChatSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000D2 /* ChatSync.swift */; };
+		B000000000000000000000D1 /* WebTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000D1 /* WebTools.swift */; };
 		B000000000000000000000C4 /* ClusterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000C4 /* ClusterView.swift */; };
 		B000000000000000000000C6 /* AIChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000C6 /* AIChatView.swift */; };
 		B000000000000000000000CB /* MessageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000CB /* MessageView.swift */; };
@@ -62,6 +64,8 @@
 		I000000000000000000000C3 /* ChatStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000C3 /* ChatStore.swift */; };
 		I000000000000000000000C9 /* MacTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000C9 /* MacTools.swift */; };
 		I000000000000000000000CA /* RemoteAI.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000CA /* RemoteAI.swift */; };
+		I000000000000000000000D2 /* ChatSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000D2 /* ChatSync.swift */; };
+		I000000000000000000000D1 /* WebTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000D1 /* WebTools.swift */; };
 		I000000000000000000000CB /* MessageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000CB /* MessageView.swift */; };
 		B00000000000000000000037 /* NetworkDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000037 /* NetworkDetailView.swift */; };
 		B00000000000000000000038 /* ProcessesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000038 /* ProcessesView.swift */; };
@@ -211,6 +215,8 @@
 		F000000000000000000000C3 /* ChatStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatStore.swift; sourceTree = "<group>"; };
 		F000000000000000000000C9 /* MacTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacTools.swift; sourceTree = "<group>"; };
 		F000000000000000000000CA /* RemoteAI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteAI.swift; sourceTree = "<group>"; };
+		F000000000000000000000D2 /* ChatSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatSync.swift; sourceTree = "<group>"; };
+		F000000000000000000000D1 /* WebTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebTools.swift; sourceTree = "<group>"; };
 		F000000000000000000000C4 /* ClusterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClusterView.swift; sourceTree = "<group>"; };
 		F000000000000000000000C6 /* AIChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIChatView.swift; sourceTree = "<group>"; };
 		F000000000000000000000CB /* MessageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageView.swift; sourceTree = "<group>"; };
@@ -360,6 +366,8 @@
 				F000000000000000000000C3 /* ChatStore.swift */,
 				F000000000000000000000C9 /* MacTools.swift */,
 				F000000000000000000000CA /* RemoteAI.swift */,
+				F000000000000000000000D2 /* ChatSync.swift */,
+				F000000000000000000000D1 /* WebTools.swift */,
 			);
 			path = AI;
 			sourceTree = "<group>";
@@ -714,6 +722,8 @@
 				B000000000000000000000C3 /* ChatStore.swift in Sources */,
 				B000000000000000000000C9 /* MacTools.swift in Sources */,
 				B000000000000000000000CA /* RemoteAI.swift in Sources */,
+				B000000000000000000000D2 /* ChatSync.swift in Sources */,
+				B000000000000000000000D1 /* WebTools.swift in Sources */,
 				B000000000000000000000C4 /* ClusterView.swift in Sources */,
 				B000000000000000000000C6 /* AIChatView.swift in Sources */,
 				B000000000000000000000CB /* MessageView.swift in Sources */,
@@ -775,6 +785,8 @@
 				I000000000000000000000C3 /* ChatStore.swift in Sources */,
 				I000000000000000000000C9 /* MacTools.swift in Sources */,
 				I000000000000000000000CA /* RemoteAI.swift in Sources */,
+				I000000000000000000000D2 /* ChatSync.swift in Sources */,
+				I000000000000000000000D1 /* WebTools.swift in Sources */,
 				I000000000000000000000CB /* MessageView.swift in Sources */,
 				I00000000000000000000014 /* MacDashboardView.swift in Sources */,
 				I00000000000000000000015 /* LocaliPhoneMonitor.swift in Sources */,

@@ -26,7 +26,7 @@ enum TasksSelfTest {
 
     nonisolated static func runIfAsked() {
         let a = CommandLine.arguments
-        guard let i = a.firstIndex(where: { $0.hasPrefix("--tasks-") || $0 == "--ia-test" || $0 == "--ia-mac" || $0 == "--ia-rede" || $0 == "--ia-baixa" }) else { return }
+        guard let i = a.firstIndex(where: { $0.hasPrefix("--tasks-") || $0 == "--ia-test" || $0 == "--ia-mac" || $0 == "--ia-rede" || $0 == "--ia-conversas" || $0 == "--ia-web" || $0 == "--ia-baixa" }) else { return }
         let mode = a[i], rest = Array(a[(i + 1)...])
         Task { @MainActor in
             switch mode {
@@ -37,6 +37,8 @@ enum TasksSelfTest {
             case "--ia-test": await ai(rest)
             case "--ia-mac": await macTools(rest.first)
             case "--ia-rede": await sharedChat(rest[0])
+            case "--ia-conversas": await everywhere()
+            case "--ia-web": await web()
             case "--ia-baixa": await fetch(rest[0])
             case "--tasks-phone": await phoneHost(URL(fileURLWithPath: rest[0]), URL(fileURLWithPath: rest[1]))
             default: say("modo desconhecido")
@@ -185,7 +187,7 @@ enum TasksSelfTest {
         // falhas de verdade
         let bad = c.add(scene(blend, TaskQueue.items(cameras: ["Fantasma", "Frente"]), base, [TaskQueue.localID], width: 160, samples: 4))!, junk = dir(base, "ruins").appendingPathComponent("x.jpg"); try? Data("nada".utf8).write(to: junk)
         let bp = c.add(files(.photos, [junk, pics[0]], base, [TaskQueue.localID], preset: "jpg", side: 9000))!; _ = await wait(60) { !bad.isActive && !bp.isActive }
-        check(bad.job.items[0].state == .failed && bad.job.items[1].state == .done && bad.job.items[0].error?.contains("camera nao existe") == true, "erro explicado: \(bad.job.items[0].error ?? "")")
+        check(bad.job.items[0].state == .failed && bad.job.items[1].state == .done && bad.job.items[0].error?.contains("camera nao existe") == true, "erro explicado: \(bad.job.items[0].error ?? "") \(bad.phase) \(bad.job.items.map { "\($0.state) \($0.attempts) \($0.error ?? "")" })")
         check(bp.job.items[0].state == .failed && bp.job.items[1].state == .done, "foto estragada não atrapalha a boa: \(bp.job.items[0].error ?? "")"); if let o = bp.outputFolder { check(size(o.appendingPathComponent("foto 0.jpg")) == 3000, "não aumenta foto") }
         w.set(help: true, remember: false); _ = await wait(8) { w.taskPort != nil }; w.revoke(pa.myID); try? await Task.sleep(for: .milliseconds(500))
         do { _ = try await raw({ var r = TaskWire.Request("info", from: pa.myID); r.sign(sa!); return r }(), at(w.taskPort), id: pa.myID, secret: sa!); check(false, "removido ainda entra") } catch { check(true, "removido não entra mais") }
@@ -298,7 +300,7 @@ enum TasksSelfTest {
         s.new(); s.send("Rode no terminal: sw_vers -productVersion"); check(await wait(60) { s.asking != nil }, "pediu de novo"); s.decide(true); check(await wait(80) { !s.writing || s.asking != nil }, "terminou"); let v = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
         check(last()?.steps?.first?.state == .done && last()?.text.contains("\(v)") == true, "leu o resultado do comando"); check(last()?.note?.contains("tokens/s") == true, "mostra tokens por segundo"); show("sim"); s.stop()
         s.send("Rode no terminal: sleep 79"); if await wait(60, { s.asking != nil }) { s.decide(true); try? await Task.sleep(for: .seconds(1)); s.stop(); try? await Task.sleep(for: .seconds(2)); let z = await ShellRun().run("pgrep -f '^sleep 79' | wc -l"); check(z.text.trimmingCharacters(in: .whitespacesAndNewlines) == "0", "Parar encerra o comando") } else { check(false, "não pediu o sleep") }
-        s.useMac = false; s.new(); s.send("Oi, tudo bem?"); check(await wait(60) { !s.writing } && last()?.steps == nil, "desligado não usa o Mac"); k.stop(); _ = await wait(8) { !AIFiles.isOpen(18765) }
+        s.useMac = false; s.new(); s.send("Oi, tudo bem?"); check(await wait(60) { !s.writing } && last()?.steps == nil, "desligado não usa o Mac"); s.useWeb = true; s.new(); s.send("Procure na internet a população de Curitiba, abra uma página e me diga o número com o endereço."); check(await wait(60) { !s.writing }, "busca terminou"); let ws = last()?.steps ?? []; check(ws.contains { $0.name == WebTools.search && $0.state == .done }, "usou a internet: \(ws.map { "\($0.name) \($0.args) \($0.state)" }) | \(last()?.text.prefix(300) ?? "")"); s.useWeb = false; s.new(); k.stop(); _ = await wait(8) { !AIFiles.isOpen(18765) }
     }
 
     /// A porta que a extensão do editor usa para ligar e desligar.
@@ -315,6 +317,13 @@ enum TasksSelfTest {
         _ = await wait(8) { !ms.list.isEmpty }; let s = await ask("GET", "/estado", key: key); check(s.0 == 200 && s.1["estado"] as? String == "desligado" && (s.1["modelos"] as? [[String: Any]])?.count == ms.list.count, "lista \(ms.list.count) modelos")
         for m in s.1["modelos"] as? [[String: Any]] ?? [] { say("      \(m["nome"] ?? "") \(m["onde"] ?? "") \((m["macs"] as? [[String: Any]] ?? []).map { "\($0["nome"] ?? "") \(Formatters.gb($0["bytes"] as? Int64 ?? 0))" })") }
         let l = await ask("GET", "/macs", key: key), one = (l.1["macs"] as? [[String: Any]])?.first; check(l.0 == 200 && one?["este"] as? Bool == true && (one?["livre"] as? Int64 ?? 0) > 0 && (one?["maximo"] as? Int64 ?? 0) > 0, "lista os Macs do cluster")
+        // o que o MonitorMac sabe, a escolha de Macs e a internet, pela extensão
+        let cs = ChatStore(cluster: c, file: d.appendingPathComponent("conversas-ctx.json")); try? JSONEncoder().encode([Conversation(messages: [.init(role: "user", text: "Qual traço de concreto para laje?"), .init(role: "assistant", text: "Use 1:2:3.")])]).write(to: d.appendingPathComponent("ctx.json")); k.chat = ChatStore(cluster: c, file: d.appendingPathComponent("ctx.json")); _ = cs
+        func tell(_ p: String, _ q: String = "") async -> String { (await ask("POST", "/contexto", ["parte": p, "procurar": q], key: key)).1["texto"] as? String ?? "" }
+        let r1 = await tell("resumo"), r2 = await tell("processos"), r3 = await tell("processos", "MonitorMac"), r4 = await tell("conversas"), r5 = await tell("conversas", "laje concreto"), r6 = await tell("tarefas")
+        check(r1.contains("Macs:") && r2.contains("Mais memória") && r3.contains("pid"), "contexto: \(r2.split(separator: "\n").prefix(3).joined(separator: " / "))"); check(r4.contains("traço") && r5.contains("IA: Use 1:2:3.") && !r6.isEmpty, "conversas do IA Chat pela extensão"); check(!(r1 + r2).contains("192.168."), "sem endereços de rede")
+        check((await ask("POST", "/contexto", ["parte": "resumo"], key: "x")).0 == 401, "contexto só com a chave")
+        let pg = await ask("POST", "/pagina", ["endereco": "http://127.0.0.1:\(url.split(separator: ":").last ?? "")/estado"], key: key); check(pg.0 == 502, "página da rede local é recusada")
         let no = await ask("POST", "/ligar", ["id": "/etc/passwd"], key: key); check(no.0 == 404 && !c.isBusy, "só liga modelo da lista")
         guard let model, ms.list.contains(where: { $0.id == model }) else { return }
         let on = await ask("POST", "/ligar", ["id": model, "contexto": 8192], key: key); check(on.1["estado"] as? String == "ligando" && chosen == model && c.context == 8192, "ligando pela extensão"); check(await wait(60) { c.isOn }, "ligou: \(c.state)")
@@ -351,6 +360,65 @@ enum TasksSelfTest {
         w.set(phone: false, remember: false); check((try? await rf.call(ph.myID, "chat-estado")) == nil, "controle pelo iPhone desligado bloqueia o chat"); await ra.refresh(); check(ra.offers.count == 1, "e o outro Mac continua"); w.set(phone: true, remember: false)
         share = false; await ra.refresh(); check(ra.offers.isEmpty, "sem compartilhar, some"); a.new(); a.send("oi"); check(a.queued, "e a mensagem espera"); a.stop(); share = true; await ra.refresh()
         a.new(); a.send("Conte de 1 até 500 por extenso."); _ = await wait(20) { (a.conversation?.messages.last?.text.count ?? 0) > 40 }; k.stop(); check(await wait(10) { !a.writing } && a.conversation?.messages.last?.note != nil, "modelo desligado no meio: \(a.conversation?.messages.last?.note ?? "")"); a.stop(); f.stop()
+    }
+
+    /// Modelo de mentira: responde devagar, e pede um comando quando a pergunta fala em terminal.
+    private final class Echo: ChatBrain {
+        var context = 16384, direct: [String: Any] = [:], words = 6
+        func report() async -> String { "tudo bem" }
+        func lines(_ body: Data) -> AsyncThrowingStream<String, Error> {
+            let all = ((try? JSONSerialization.jsonObject(with: body)) as? [String: Any])?["messages"] as? [[String: Any]] ?? [], last = all.last?["content"] as? String ?? "", tool = all.last?["role"] as? String == "tool", n = words
+            return AsyncThrowingStream { k in
+                let t = Task {
+                    func out(_ d: [String: Any]) { k.yield(String(decoding: try! JSONSerialization.data(withJSONObject: ["choices": [["delta": d]]]), as: UTF8.self)) }
+                    if last.contains("terminal"), !tool { out(["tool_calls": [["index": 0, "function": ["name": MacTools.terminal, "arguments": "{\"comando\":\"echo feito\"}"]]]]) }
+                    else { for i in 1...n { try? await Task.sleep(for: .milliseconds(120)); if Task.isCancelled { return }; out(["content": tool ? "saida \(last.prefix(5)) " : "p\(i) "]) } }
+                    k.finish()
+                }; k.onTermination = { _ in t.cancel() }
+            }
+        }
+    }
+
+    /// Conversas em todos os aparelhos: dois Macs e um iPhone. O iPhone e o outro Mac só se falam pelo Dono.
+    static func everywhere() async {
+        let d = dir(FileManager.default.temporaryDirectory, "ia-conversas"); try? FileManager.default.removeItem(at: d); let ps = ["Dono", "Outro", "iPhone"].map { TaskPeers(folder: dir(d, $0), name: $0) }; for p in ps { p.list.map(\.id).forEach(p.leave) }
+        let w = TaskWorker(peers: ps[0], gate: LaneGate()); w.remembers = false; w.set(visible: true, remember: false); _ = await wait(8) { w.pairPort != nil }
+        func at(_ p: UInt16?) -> NWEndpoint { .hostPort(host: "127.0.0.1", port: .init(rawValue: p ?? 1)!) }
+        do { _ = try await pair(ps[1], w, at(w.pairPort)); _ = await wait(6) { w.taskPort != nil }; _ = try await pair(ps[2], w, at(w.pairPort), role: "fone"); _ = await wait(6) { w.taskPort != nil } } catch { check(false, "autorizar: \(error.localizedDescription)"); return }
+        let way: @MainActor (String) -> [TaskRoute] = { _ in [TaskRoute(endpoint: at(w.taskPort), kind: .cable)] }
+        let st = ps.enumerated().map { i, p in ChatStore(cluster: AICluster(peers: p, gate: LaneGate(), api: d.appendingPathComponent("api\(i).json")), file: d.appendingPathComponent("c\(i).json"), remote: RemoteAI(peers: p, routes: way)) }, sy = st.map { ChatSync(store: $0) }
+        let e = Echo(); var far = false; for s in st { s.fake = e; s.useMac = true; s.useWeb = false; s.farShell = { far } }; for y in sy { y.on = { true } }; w.talks = sy[0]
+        let (a, b, f) = (st[0], st[1], st[2]); func text(_ s: ChatStore, _ id: UUID) -> String { s.all.first { $0.id == id }?.messages.last?.text ?? "" }
+        b.send("de antes"); _ = await wait(5) { !b.writing }; let before = b.current!
+        for y in sy { y.start() }; check(await wait(10) { sy[1].near.count == 2 && sy[2].near.count == 2 && sy[0].near.count == 2 }, "os três se veem, o iPhone vê o outro Mac pelo Dono: \(sy.map(\.near.count))")
+        check(await wait(5) { a.all.contains { $0.id == before } && f.all.contains { $0.id == before } }, "conversa antiga apareceu nos outros"); check(f.all.first { $0.id == before }?.place == "Outro", "com o nome do aparelho")
+        e.words = 25; b.new(); b.send("oi do outro"); let c1 = b.current!; check(await wait(4) { text(f, c1).contains("p3") && text(a, c1).contains("p3") && f.isWriting(c1) }, "resposta ao vivo nos outros"); check(await wait(8) { !b.writing && !f.isWriting(c1) && text(f, c1) == text(b, c1) }, "texto final igual")
+        f.current = c1; f.send("continuo do iPhone"); check(await wait(4) { b.all.first { $0.id == c1 }?.messages.count == 4 && f.writing }, "iPhone continua a conversa do outro Mac, passando pelo Dono"); check(b.all.first { $0.id == c1 }?.home == ps[1].myID, "ela segue morando lá")
+        f.stop(); check(await wait(4) { !b.isWriting(c1) && !f.writing }, "o iPhone para a resposta de lá"); check(await wait(3) { f.conversation?.messages.last?.note?.contains("Interrompido") == true }, "e vê que parou")
+        // comando
+        e.words = 2; a.current = c1; a.send("use o terminal"); check(await wait(4) { a.asking != nil && f.asking != nil }, "pedido de comando aparece em todos"); check(!a.mayAllow, "mas só o Mac dele autoriza"); a.decide(true); check(await wait(4) { a.notice?.contains("Autorize em Outro") == true } && b.all.first { $0.id == c1 }?.messages.last?.steps?.first?.output == nil, "autorizar de longe é recusado: \(a.notice ?? "")")
+        a.decide(false); check(await wait(5) { !a.writing && a.conversation?.messages.last?.steps?.first?.state == .denied }, "recusar de longe pode")
+        far = true; a.send("terminal de novo"); check(await wait(4) { a.asking != nil && a.mayAllow }, "com a opção ligada, autoriza de longe"); a.decide(true); check(await wait(8) { !a.writing && text(a, c1).contains("feito") }, "rodou lá e respondeu: \(text(a, c1))")
+        // o outro sai da rede: a conversa passa para quem continuar
+        sy[1].stop(); check(await wait(6) { !sy[0].near.contains(ps[1].myID) && !sy[2].near.contains(ps[1].myID) }, "saída percebida"); check(!a.reachable && a.canAsk, "avisa que está fora")
+        b.current = c1; b.send("escrevi sozinho"); _ = await wait(5) { !b.writing }; a.send("sigo daqui"); check(await wait(5) { !a.writing } && a.isMine(a.conversation!), "passou para o Dono"); a.send("mais uma"); _ = await wait(5) { !a.writing }
+        let kept = Set((a.all + b.all).flatMap(\.messages).filter { $0.role == "user" }.map(\.text)); sy[1].start(); check(await wait(20) { sy[1].near.count == 2 }, "voltou")
+        check(await wait(6) { Set(a.all.map(\.id)) == Set(b.all.map(\.id)) && Set(a.all.map(\.id)) == Set(f.all.map(\.id)) && a.all.allSatisfy { x in b.all.contains { $0 == x } } }, "as listas ficam iguais: \(st.map(\.all.count))"); check(Set(b.all.flatMap(\.messages).filter { $0.role == "user" }.map(\.text)) == kept, "nada escrito nos dois lados se perdeu")
+        a.remove(before); check(await wait(4) { !b.all.contains { $0.id == before } && !f.all.contains { $0.id == before } }, "apagar vale em todos"); sy[2].stop(); f.remove(c1); sy[2].start(); check(await wait(12) { !a.all.contains { $0.id == c1 } && !b.all.contains { $0.id == c1 } }, "até o que foi apagado sem rede")
+        // sem autorização, nada passa
+        w.set(phone: false, remember: false); let g = a.all.count; check(await wait(12) { !sy[2].near.contains(ps[0].myID) }, "sem controle pelo iPhone, ele sai"); a.new(); a.send("segredo"); _ = await wait(4) { !a.writing }; try? await Task.sleep(for: .seconds(1)); check(a.all.count == g + 1 && !f.all.contains { $0.messages.first?.text == "segredo" }, "e não recebe conversa nova"); w.set(phone: true, remember: false)
+        w.revoke(ps[1].myID); check(await wait(8) { !sy[1].near.contains(ps[0].myID) }, "Mac desautorizado sai"); sy.forEach { $0.stop() }
+    }
+
+    /// Endereços que podem e que não podem, leitura de HTML e uma busca de verdade.
+    static func web() async {
+        for x in ["127.0.0.1", "10.1.2.3", "192.168.0.1", "172.20.1.1", "169.254.169.254", "100.70.0.1", "0.0.0.0", "::1", "fe80::1", "fd00::1", "::ffff:192.168.0.1", "64:ff9b::7f00:1", "224.0.0.1", "x"] { check(!WebTools.isPublic(x), "bloqueia \(x)") }
+        for x in ["8.8.8.8", "172.32.0.1", "2606:4700::1111"] { check(WebTools.isPublic(x), "aceita \(x)") }
+        for x in ["http://localhost/", "file:///etc/passwd", "http://192.168.0.1/", "https://a:b@example.com/", "https://example.com:8443/", "http://mac.local/"] { check(!(await WebTools.allowed(URL(string: x)!)), "não abre \(x)") }
+        check(WebTools.links("veja (https://a.com/b/). e <https://c.com?x=1>") == ["https://a.com/b", "https://c.com?x=1"], "acha endereços: \(WebTools.links("veja (https://a.com/b/). e <https://c.com?x=1>"))")
+        let t = WebTools.text("<html><title>T&iacute;tulo</title><script>mau()</script><nav>menu</nav><p>Pre&ccedil;o: R$&nbsp;10 &#8364; &amp; mais</p><ul><li>um<li>dois</ul>"); check(t.contains("Título") && t.contains("Preço: R$ 10 € & mais") && t.contains("- um") && !t.contains("mau") && !t.contains("menu"), "lê HTML: \(t)")
+        do { _ = try await WebTools.read("https://example.com/?x=segredo", known: ["https://example.com/"]); check(false, "endereço montado passou") } catch { check(error.localizedDescription.contains("não veio da busca"), "recusa endereço montado") }
+        do { let h = try await WebTools.find("previsão do tempo Curitiba"); check(h.count >= 3 && h.allSatisfy { $0.url.hasPrefix("http") }, "busca: \(h.count) resultados, \(h.first?.title ?? "") \(h.first?.url ?? "")"); let p = try await WebTools.read("https://pt.wikipedia.org/wiki/Curitiba", known: ["https://pt.wikipedia.org/wiki/Curitiba"]); check(p.count > 5000 && p.contains("Paraná") && !p.contains("<div") && !p.contains("</"), "página: \(p.count) letras"); say("      \(p.prefix(160))") } catch { check(false, "internet: \(error.localizedDescription)") }
     }
 
     /// Procura, baixa com pausa no meio, confere e apaga um modelo pequeno.
@@ -405,9 +473,11 @@ enum TasksSelfTest {
             if let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) { v.cacheDisplay(in: v.bounds, to: r); try? r.representation(using: .png, properties: [:])?.write(to: out.appendingPathComponent(name)) }
         }
         let c = TaskCenter.shared, d = TaskDraft.shared
+        ChatPanel.shared.show(); try? await Task.sleep(for: .seconds(1)); let pw = NSApp.windows.first { $0.title == "IA Chat" }; check(pw?.isVisible == true && (pw?.level == .floating) == ChatPanel.shared.front && (pw?.frame.width ?? 0) >= 380, "janela flutuante aberta: \(pw.map { "\($0.frame.size)" } ?? "não")"); pw?.close(); ChatPanel.shared.show(); check(pw?.isVisible == true, "fecha e abre de novo"); pw?.close()
         TaskBrowser.shared.start(); try? await Task.sleep(for: .seconds(4)); await shot("ia.png", height: 1750, AnyView(AIView())); let mc = AICluster(peers: .shared, gate: LaneGate(), api: out.appendingPathComponent("api-mem.json")); mc.refresh(); try? await Task.sleep(for: .seconds(4)); mc.limit(TaskQueue.localID, 12_000_000_000); let mids = TaskPeers.shared.list.filter { !$0.isPhone && $0.outboundSecret != nil }.map(\.id); if let f = mids.first { mc.limit(f, 8_500_000_000) }; await shot("memoria.png", height: 460, AnyView(MemoryCard(cluster: mc, ids: mids).padding(20))); if let p = TaskPeers.shared.list.last(where: { !$0.isPhone }) { PairAsker.shared.added = p.id; await shot("adicionado.png", height: 420, AnyView(AskSheet())); PairAsker.shared.close() }
         let f = out.appendingPathComponent("conversa_exemplo.json"), talk = Conversation(messages: [.init(role: "user", text: "Some os números pares de uma lista em Swift.", file: "lista.swift", attached: "x"), .init(role: "assistant", text: "Use `filter` e **reduce**:\n```swift\nfunc somaDosPares(_ n: [Int]) -> Int {\n    n.filter { $0 % 2 == 0 }.reduce(0, +)\n}\n```\nCom a lista vazia, o resultado é zero.", thinking: "Pedido simples.", note: "17,6 tokens/s, 312 tokens em 17,7 s")])
-        try? JSONEncoder().encode([talk]).write(to: f); let cs = ChatStore(cluster: .shared, file: f); await shot("chat_novo.png", height: 760, AnyView(AIChatView(chat: cs))); cs.current = talk.id; AICluster.shared.pace = ChatPace(perSecond: 17.6, tokens: 312); await shot("chat.png", height: 760, AnyView(AIChatView(chat: cs)))
+        try? JSONEncoder().encode([talk]).write(to: f); let cs = ChatStore(cluster: .shared, file: f); await shot("chat_novo.png", height: 760, AnyView(AIChatView(chat: cs))); cs.current = talk.id; AICluster.shared.pace = ChatPace(perSecond: 17.6, tokens: 312); let far = Conversation(messages: [.init(role: "user", text: "Qual a versão mais nova do Node?"), .init(role: "assistant", text: "A versão mais nova é a **26**, segundo o site oficial: https://nodejs.org", steps: [ToolStep(name: WebTools.search, args: "{\"busca\":\"node versão mais nova\"}", output: "x", state: .done), ToolStep(name: WebTools.page, args: "{\"endereco\":\"https://nodejs.org/en/download\"}", output: "x", state: .done)])], home: "air", place: "MacBook Air", rev: 1)
+        await shot("chat.png", height: 760, AnyView(AIChatView(chat: cs))); try? JSONEncoder().encode([talk, far]).write(to: f); let cf = ChatStore(cluster: .shared, file: f); cf.current = far.id; await shot("chat_longe.png", height: 620, AnyView(AIChatView(chat: cf))); await shot("chat_mini.png", height: 640, AnyView(HStack(spacing: 30) { AIChatView(chat: cf, small: true).frame(width: 430); AIChatView(chat: cs, small: true).frame(width: 380); Spacer() }))
         let st = [ToolStep(name: MacTools.status, args: "{}", output: "Macs", state: .done), ToolStep(id: "x", name: MacTools.terminal, args: "{\"comando\":\"du -sh ~/Downloads/* | sort -h | tail -5\"}", state: .asking)]
         await shot("pedido.png", height: 420, AnyView(VStack { MessageView(m: .init(role: "assistant", text: "", steps: st), writing: true, asking: "x"); Spacer() }.padding(24).frame(width: 800)))
         let usb = devices(); let store = SystemMonitorStore(); store.start(); try? await Task.sleep(for: .seconds(8))

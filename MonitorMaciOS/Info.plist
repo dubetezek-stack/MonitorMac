@@ -17,13 +17,24 @@
 	<key>CFBundlePackageType</key>
 	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
 	<key>CFBundleShortVersionString</key>
-	<string>2.3.1</string>
+	<string>2.4.0</string>
 	<key>CFBundleVersion</key>
-	<string>25</string>
+	<string>26</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
-	<key>UIUserInterfaceStyle</key>
-	<string>Dark</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_monitormac._tcp</string>
+		<string>_mmtarefa._tcp</string>
+		<string>_mmparear._tcp</string>
+	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>O iPhone Monitor usa a rede local para descobrir seus Macs e compartilhar o desempenho deste iPhone ao vivo.</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>
@@ -39,18 +50,7 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
-	<key>NSAppTransportSecurity</key>
-	<dict>
-		<key>NSAllowsLocalNetworking</key>
-		<true/>
-	</dict>
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>O iPhone Monitor usa a rede local para descobrir seus Macs e compartilhar o desempenho deste iPhone ao vivo.</string>
-	<key>NSBonjourServices</key>
-	<array>
-		<string>_monitormac._tcp</string>
-		<string>_mmtarefa._tcp</string>
-		<string>_mmparear._tcp</string>
-	</array>
+	<key>UIUserInterfaceStyle</key>
+	<string>Dark</string>
 </dict>
 </plist>

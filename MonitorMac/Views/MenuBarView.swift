@@ -107,6 +107,8 @@ struct MenuBarPopoverView: View {
                     .padding(.vertical, 12)
             }
 
+            Button { ChatPanel.shared.show() } label: { Label("Abrir o IA Chat em uma janela", systemImage: "bubble.left.and.text.bubble.right").frame(maxWidth: .infinity) }
+
             Rectangle().fill(AppTheme.borderHairline).frame(height: 1)
 
             VStack(spacing: 6) {

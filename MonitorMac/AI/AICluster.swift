@@ -146,7 +146,16 @@ final class AICluster: ObservableObject {
     /// Todos os Macs autorizados, ou só os marcados em IA Config.
     var chosen: [String] {
         let marked = Set((UserDefaults.standard.string(forKey: ClusterPicks.aiKey) ?? "").split(separator: ",").map(String.init)), known = peers.list.filter { $0.outboundSecret != nil && !$0.isPhone }.map(\.id), use = known.filter(marked.contains)
-        return use.isEmpty ? known : use
+        return use.isEmpty && !marked.contains(Self.onlyHere) ? known : use
+    }
+    /// Marca de quem escolheu usar só este Mac. Lista vazia quer dizer que ninguém escolheu ainda.
+    static let onlyHere = "este"
+    /// Automático usa o mínimo de Macs; `all` usa todos os marcados. Com um modelo ligado, liga de novo do jeito novo.
+    func gather(all: Bool, _ ids: [String]? = nil, restart: Bool = true) {
+        let before = (useAll, chosen)
+        if let ids { UserDefaults.standard.set(ids.isEmpty ? Self.onlyHere : ids.sorted().joined(separator: ","), forKey: ClusterPicks.aiKey) }
+        if useAll != all { useAll = all } else { objectWillChange.send() }
+        if restart, isBusy, let m = model, before != (useAll, chosen) { power(m) }
     }
     func alone(_ m: AIModel) -> Bool { Self.need(m, context: context) <= (most(TaskQueue.localID) ?? 0) - Self.margin }
     /// Liga com os Macs marcados. Se cabe só neste, nem acorda os outros.

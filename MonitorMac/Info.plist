@@ -19,28 +19,28 @@
 	<key>CFBundlePackageType</key>
 	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
 	<key>CFBundleShortVersionString</key>
-	<string>2.3.1</string>
+	<string>2.4.0</string>
 	<key>CFBundleVersion</key>
-	<string>25</string>
+	<string>26</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.utilities</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>O MonitorMac usa a rede local para descobrir outros Macs com acesso remoto ativado e compartilhar métricas de desempenho ao vivo e para dividir tarefas entre Macs autorizados.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_monitormac._tcp</string>
 		<string>_mmtarefa._tcp</string>
 		<string>_mmparear._tcp</string>
 	</array>
-	<key>LSApplicationCategoryType</key>
-	<string>public.app-category.utilities</string>
-	<key>LSMinimumSystemVersion</key>
-	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>MonitorMac © 2026</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>O MonitorMac usa a rede local para descobrir outros Macs com acesso remoto ativado e compartilhar métricas de desempenho ao vivo e para dividir tarefas entre Macs autorizados.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 </dict>

@@ -76,12 +76,12 @@ function stream(messages, { tools = null, effort = null, max = 0, onText = () =>
 function pace({ speed, tokens }) { const n = v => v.toFixed(1).replace('.', ','); return speed ? `${n(speed)} tokens/s, ${tokens} tokens em ${n(tokens / speed)} s` : ''; }
 
 /** Pedido ao MonitorMac: ver os modelos, ligar, desligar. Devolve null se o app estiver fechado. */
-function mac(method, route, body) {
+function mac(method, route, body, ms = 8000) {
   let c; try { c = JSON.parse(fs.readFileSync(CONTROL, 'utf8')); } catch { return Promise.resolve(null); }
   const u = new URL(c.url); if (u.protocol !== 'http:' || u.hostname !== '127.0.0.1' || !c.key) return Promise.resolve(null);
   return new Promise((ok, no) => {
     const data = body ? JSON.stringify(body) : '';
-    const req = http.request({ host: u.hostname, port: u.port, path: route, method, timeout: 8000, headers: { Authorization: 'Bearer ' + c.key, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) } }, res => {
+    const req = http.request({ host: u.hostname, port: u.port, path: route, method, timeout: ms, headers: { Authorization: 'Bearer ' + c.key, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) } }, res => {
       const all = []; res.on('data', d => all.push(d)).on('error', no).on('end', () => { let j; try { j = JSON.parse(Buffer.concat(all).toString('utf8')); } catch { return no(new Error('o MonitorMac respondeu algo estranho')); } res.statusCode === 200 ? ok(j) : no(new Error(j.erro || `o MonitorMac respondeu ${res.statusCode}`)); });
     });
     req.on('timeout', () => req.destroy(new Error('o MonitorMac demorou para responder'))).on('error', e => e.code === 'ECONNREFUSED' ? ok(null) : no(e)); // arquivo antigo de um app já fechado

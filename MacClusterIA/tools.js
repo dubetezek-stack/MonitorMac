@@ -19,7 +19,13 @@ const WRITE = [
   tool('rodar_comando', 'Roda um comando zsh e devolve o que ele mostrou. Já roda na raiz do projeto: não use cd para chegar nela. A pessoa vê o comando e decide. Não serve para comandos que pedem teclado ou ficam abertos.', { comando: s('O comando completo') }, ['comando']),
 ];
 const FILES = [tool('ler_anexo', 'Lê um arquivo que a pessoa enviou na conversa, por partes ou procurando um texto.', { nome: s('Nome do arquivo enviado'), inicio: n('Primeira linha, a partir de 1'), fim: n('Última linha'), procurar: s('Mostra só as linhas com este texto (opcional)') }, ['nome'])];
-const NAMES = new Set([...READ, ...WRITE, ...FILES].map(t => t.function.name));
+const NET = [
+  tool('buscar_na_web', 'Procura na internet e devolve títulos, endereços e resumos.', { busca: s('O que procurar, em poucas palavras') }, ['busca']),
+  tool('abrir_pagina', 'Lê o texto de uma página ou PDF da internet. Só abre endereços que apareceram na busca, em uma página lida ou que a pessoa mandou.', { endereco: s('Endereço completo, começando com https://') }, ['endereco']),
+];
+const MON = [tool('ver_monitormac', 'Consulta o MonitorMac, o app que cuida destes Macs. "resumo": uso, temperatura, memória, disco, energia, Macs do cluster e modelo de IA. "processos": programas que mais usam CPU e memória. "tarefas": trabalhos do Cluster MAC. "conversas": lista ou lê as conversas do IA Chat.', { parte: s('O que ver', { enum: ['resumo', 'processos', 'tarefas', 'conversas'] }), procurar: s('Em processos ou conversas, só o que tiver estas palavras (opcional)') }, ['parte'])];
+const plain = u => u.replace(/#.*$/, '').replace(/[.,;:!?)\]}>"'*`]+$/, '').replace(/\/$/, ''), links = t => (String(t).match(/https?:\/\/[^\s<>"'`]+/g) || []).map(plain);
+const NAMES = new Set([...READ, ...WRITE, ...FILES, ...NET, ...MON].map(t => t.function.name));
 
 class ToolError extends Error {}
 const fail = m => { throw new ToolError(m); };
@@ -164,6 +170,9 @@ function refusal(c) {
   return /[^\P{C}\n\t]|[\u2028\u2029]/u.test(c) ? 'O comando tem caracteres invisíveis' : null; // a tela mostraria uma coisa e o Mac rodaria outra
 }
 
+/** Apaga o disco ou a pasta pessoal inteira: pergunta até no modo Full. */
+const wipes = c => /\brm\s+(?:-\S+\s+)*["']?(?:\/|~|\$\{?HOME\}?|\/Users(?:\/[^\/\s"']+)?|\/(?:System|Library|Applications|usr|etc|var|private|Volumes(?:\/[^\/\s"']+)?))\/?\*?["']?(?=\s|$|[;&|])/.test(c) || /\bdiskutil\s+(?:\w+\s+)*(?:erase|partition|reformat|zero|secureErase)|\b(?:mkfs|newfs)\w*\b|\bdd\b[^|;&]*\bof=\/dev\//i.test(c);
+
 /** Um comando, sem teclado e com tempo máximo. Devolve { promise, stop }. */
 function shell(command, cwd, { seconds = 180, onOut = () => {} } = {}) {
   const env = { ...process.env, TERM: 'dumb', PAGER: 'cat', GIT_PAGER: 'cat', NO_COLOR: '1', CI: '1' }; for (const k of Object.keys(env)) if (/^(ELECTRON_|VSCODE_|MACCLUSTERIA_)/.test(k)) delete env[k];
@@ -187,4 +196,4 @@ function written(t) {
   return rest.slice(first).trim() ? null : { calls: out, text: rest.trim() };
 }
 
-module.exports = { READ, WRITE, FILES, NAMES, Project, ToolError, text, cut, list, slice, find, grep, replace, diff, refusal, shell, written };
+module.exports = { MON, NET, links, plain, wipes, READ, WRITE, FILES, NAMES, Project, ToolError, text, cut, list, slice, find, grep, replace, diff, refusal, shell, written };

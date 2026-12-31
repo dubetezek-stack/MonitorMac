@@ -2,6 +2,7 @@ const vs = acquireVsCodeApi(), $ = i => document.getElementById(i), list = $('li
 let st = { on: false, macs: [], queue: [] }, items = new Map(), waiting = null, menu = null;
 const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.filter(k => k !== null && k !== undefined && k !== '')); return e; };
 const button = (cls, text, act, label) => { const b = el('button', cls, text); b.type = 'button'; b.onclick = act; if (label) { b.title = label; b.setAttribute('aria-label', label); } return b; };
+const icon = (n, cls) => { const N = 'http://www.w3.org/2000/svg', s = document.createElementNS(N, 'svg'), u = document.createElementNS(N, 'use'); s.setAttribute('class', cls ? 'ic ' + cls : 'ic'); s.setAttribute('aria-hidden', 'true'); u.setAttribute('href', '#i-' + n); s.append(u); return s; };
 const say = (type, more) => vs.postMessage({ type, ...more });
 
 // MARK: Texto. Tudo entra como texto puro; nada do modelo vira HTML.
@@ -42,12 +43,12 @@ function markdown(root, text) {
 }
 
 // MARK: Passos
-const DID = { listar_pasta: ['Vendo a pasta', 'Viu a pasta'], ler_arquivo: ['Lendo', 'Leu'], procurar_arquivos: ['Procurando arquivos', 'Procurou arquivos'], procurar_texto: ['Procurando', 'Procurou'], ver_erros: ['Vendo os erros', 'Viu os erros'], editar_arquivo: ['Editando', 'Editou'], criar_arquivo: ['Criando', 'Criou'], rodar_comando: ['Rodando', 'Rodou'], ler_anexo: ['Lendo', 'Leu'] };
+const DID = { listar_pasta: ['Vendo a pasta', 'Viu a pasta'], ler_arquivo: ['Lendo', 'Leu'], procurar_arquivos: ['Procurando arquivos', 'Procurou arquivos'], procurar_texto: ['Procurando', 'Procurou'], ver_erros: ['Vendo os erros', 'Viu os erros'], editar_arquivo: ['Editando', 'Editou'], criar_arquivo: ['Criando', 'Criou'], rodar_comando: ['Rodando', 'Rodou'], ler_anexo: ['Lendo', 'Leu'], ver_monitormac: ['Consultando o MonitorMac', 'Consultou o MonitorMac'], buscar_na_web: ['Buscando na internet', 'Buscou na internet'], abrir_pagina: ['Abrindo a página', 'Leu a página'] };
 function diffTable(d, more) { const t = el('div', 'dif'); for (const x of d) t.append(x.k === '~' ? el('div', 'pulo', '⋯') : el('div', x.k === '+' ? 'mais' : x.k === '-' ? 'menos' : '', el('span', 'num', String(x.n)), el('span', 'sinal', x.k), el('span', 'cod', x.s || ' '))); if (more) t.append(el('div', 'pulo', `mais ${more} linhas; veja no editor`)); return t; }
 const fold = (title, body, open) => { const d = el('details', '', el('summary', '', title), body); d.open = open; return d; };
 function step(x, was) {
   const asking = x.state === 'asking', running = x.state === 'running', names = DID[x.name] || [x.name, x.name], cmd = x.name === 'rodar_comando', edit = !!x.diff, open = was?.querySelector('details')?.open;
-  const target = x.path ? button('caminho', x.path, () => say(edit && x.state !== 'done' ? 'diff' : 'arquivo', { id: x.id, path: x.path, line: x.line || x.diff?.find(l => l.k === '+')?.n || 1 }), 'Abrir ' + x.path) : cmd ? null : el('span', 'alvo', x.target === '.' ? 'raiz do projeto' : x.target);
+  const target = x.path ? button('caminho', x.path, () => say(edit && x.state !== 'done' ? 'diff' : 'arquivo', { id: x.id, path: x.path, line: x.line || x.diff?.find(l => l.k === '+')?.n || 1 }), 'Abrir ' + x.path) : cmd ? null : x.name === 'abrir_pagina' && /^https?:/i.test(x.target) ? button('caminho', x.target.replace(/^https?:\/\/(www\.)?/i, '').slice(0, 70), () => say('site', { url: x.target }), 'Abrir no navegador: ' + x.target) : el('span', 'alvo', x.target === '.' ? 'raiz do projeto' : x.target);
   const sum = x.state === 'denied' ? 'não autorizado' : x.state === 'failed' && !cmd ? null : edit && x.sum ? el('span', '', el('span', 'verde', x.sum.split(' ')[0]), ' ', el('span', 'vermelho', x.sum.split(' ')[1])) : x.sum;
   const e = el('div', `passo ${x.state}`, el('i', 'ponto'), el('div', 'corpo', el('div', 'cab', el('span', 'verbo', running || asking ? (cmd && asking ? 'Quer rodar um comando' : names[0]) : names[1]), target, sum ? el('span', 'soma', sum) : null, edit ? button('leve', 'Comparar', () => say('diff', { id: x.id }), 'Ver antes e depois no editor') : null)));
   const body = e.lastChild; if (cmd && !asking) body.append(paint(el('pre', 'cmd'), x.target, 'sh'));
@@ -67,8 +68,10 @@ function ask() {
   p.hidden = false; if (document.hasFocus() && !box.value) yes.focus();
 }
 
+/** Imagem enviada, em miniatura. Só aceita a figura pronta que a extensão gerou. */
+function photo(f, bad, out) { const i = el('img'); if (/^data:image\/jpeg;base64,[\w+/=]+$/.test(f.mini)) i.src = f.mini; i.alt = f.name; const e = el('span', 'foto' + (bad ? ' ruim' : f.state === 'lendo' ? ' lendo' : ''), i, out || '', bad ? el('span', 'aviso', f.info) : ''); e.title = `${f.name}: ${f.info}`; return e; }
 function build(x, was) {
-  if (x.kind === 'user') return el('div', 'user', x.files?.length ? el('div', 'enviados', ...x.files.map(f => el('span', 'anexo' + (f.bad ? ' ruim' : ''), el('span', 'corta', f.name), f.info ? el('span', 'soma', f.info) : null))) : null, el('div', 'balao', x.text), x.file ? el('div', 'nota', x.file) : null);
+  if (x.kind === 'user') return el('div', 'user', x.files?.length ? el('div', 'enviados', ...x.files.map(f => f.mini ? photo(f, f.bad) : el('span', 'anexo' + (f.bad ? ' ruim' : ''), el('span', 'corta', f.name), f.info ? el('span', 'soma', f.info) : null))) : null, el('div', 'balao', x.text), x.file ? el('div', 'nota', x.file) : null);
   if (x.kind === 'tool') return step(x, was);
   if (x.kind === 'ligar') return el('div', `passo ${x.state}`, el('i', 'ponto'), el('div', 'corpo', el('div', 'cab', el('span', 'verbo', { running: 'Ligando', done: 'Ligou', failed: 'Não ligou', denied: 'Parou de esperar' }[x.state]), el('span', '', x.name), x.text ? el('span', 'soma', x.text) : null)));
   if (x.kind === 'thought') { const b = el('div', 'ideia', x.text), d = fold('Pensamento', b, was?.querySelector('details')?.open ?? false); return el('div', 'passo pensou', el('i', 'ponto'), el('div', 'corpo', d)); }
@@ -93,21 +96,27 @@ function welcome() {
     if (m?.estado === 'ligando') w.append(el('p', '', m.texto || 'Ligando o modelo'));
     else if (!m) w.append(el('p', '', 'O MonitorMac está fechado. É ele que roda o modelo.'), button('forte', 'Abrir o MonitorMac', () => say('monitor')));
     else if (!best) w.append(el('p', '', 'Baixe um modelo no MonitorMac, em IA Config.'), button('forte', 'Abrir o MonitorMac', () => say('monitor')));
-    else { if (m.estado === 'falhou') w.append(el('p', 'erro', m.texto)); if (st.start !== 'nao') w.append(el('p', '', `Envie a primeira mensagem e eu ligo o ${best.nome}.`)); w.append(button(st.start === 'nao' ? 'forte' : 'segundo', st.start === 'nao' ? `Ligar ${best.nome}` : 'Ligar agora', () => turnOn(best.id)), button('leve', 'Escolher outro modelo', () => models(true))); }
+    else { if (m.estado === 'falhou') w.append(el('p', 'erro', m.texto)); if (st.start !== 'nao') w.append(el('p', '', `Envie a primeira mensagem e eu ligo o ${best.nome}.`)); w.append(button(st.start === 'nao' ? 'forte' : 'segundo', st.start === 'nao' ? `Ligar ${best.nome}` : 'Ligar agora', () => turnOn(best.id)), button('leve', 'Escolher outro modelo', () => sheet('modelo'))); }
   }
   else if (!st.folder) w.append(button('forte', 'Abrir uma pasta', () => say('pasta')));
   else { if (!st.trusted) w.append(el('p', 'erro', 'Você ainda não marcou esta pasta como confiável, então eu só leio.'), button('', 'Rever a confiança', () => say('confiar'))); for (const t of ['Explique como este projeto funciona', 'Procure erros e sugira correções', 'Rode os testes e corrija o que falhar']) w.append(button('ideia-inicial', t, () => { box.value = t; grow(); box.focus(); })); if (st.context && st.context < 16000) w.append(el('p', 'nota', 'A conversa máxima está curta para programar. Em IA Config, escolha média ou longa.')); }
   old ? old.replaceWith(w) : list.append(w);
 }
-const MODE = { perguntar: 'Perguntar antes de editar', editar: 'Editar sozinho', plano: 'Só planejar' };
+const MODE = { perguntar: ['Perguntar', 'Mostra cada mudança e espera o seu sim'], editar: ['Editar sozinho', 'Edita os arquivos sem perguntar. Comandos continuam perguntando'], full: ['Full', 'Edita arquivos e roda comandos sem perguntar'], plano: ['Só planejar', 'Lê o projeto e propõe um plano, sem mudar nada'] };
+const level = () => (st.efforts || []).find(e => e.id === st.effort);
 function state() {
-  $('modo').textContent = MODE[st.mode] || ''; $('modo').className = st.mode || ''; const lv = (st.efforts || []).find(e => e.id === st.effort), ef = $('esforco'); ef.hidden = !lv; ef.textContent = lv ? `Esforço: ${lv.nome.toLowerCase()}` : ''; ef.classList.toggle('ligado', !!lv && lv.id !== 'off'); if (!lv) $('niveis').hidden = true; attached(); $('novidade').hidden = !['nova', 'pronta'].includes(st.update?.estado);
-  const f = $('arquivo'); f.hidden = !st.file; f.textContent = st.file ? st.file.split('/').pop() + (st.lines ? `:${st.lines[0] === st.lines[1] ? st.lines[0] : st.lines.join('-')}` : '') : ''; f.classList.toggle('ligado', !!st.useFile); f.setAttribute('aria-pressed', !!st.useFile); f.title = st.file ? `${st.useFile ? 'Vai junto com a pergunta' : 'Não vai junto'}: ${st.file}` : '';
-  $('arroba').hidden = !st.folder; $('cheio').textContent = st.full > 0.01 ? `memória ${Math.round(st.full * 100)}%` : ''; $('cheio').title = 'Quanto da conversa máxima está em uso. Perto do limite, os passos antigos são resumidos.'; if (!st.busy) $('ritmo').textContent = '';
-  const going = st.mac?.estado === 'ligando'; $('modelo').replaceChildren(el('i', st.on ? 'luz acesa' : going ? 'luz indo' : 'luz'), el('span', 'corta', going ? st.mac.texto || 'Ligando' : st.on ? `${st.model}, ${st.macs.length} ${st.macs.length === 1 ? 'Mac' : 'Macs'}` : 'Modelo desligado'), el('i', 'seta')); if (!$('modelos').hidden) panel(true);
+  const m = st.mac, going = m?.estado === 'ligando', best = m?.modelos?.find(x => x.id === st.melhor), lv = level(), label = (b, t) => { b.title = t; b.setAttribute('aria-label', t); };
+  const b = $('modelo'); b.className = `item ${st.on ? 'aceso' : going ? 'indo' : ''}`; b.replaceChildren(icon('faisca'), el('span', 'corta', going ? m.texto || 'Ligando' : st.on ? st.model : best?.nome || 'Modelo'), going || (st.on && !lv) ? '' : el('span', 'soma', st.on ? lv.nome : 'desligado'), icon('seta'));
+  label(b, going ? `Modelo: ${m.texto || 'ligando'}` : st.on ? `Modelo ligado: ${st.model}${lv ? `, esforço ${lv.nome.toLowerCase()}` : ''}` : 'Modelo desligado. Escolher ou ligar');
+  const n = st.on ? st.macs.length : 0, k = $('macs'); k.replaceChildren(icon('macs'), n ? el('span', '', String(n)) : ''); label(k, n ? `Macs: ${n} ${n === 1 ? 'em uso' : 'em uso pelo modelo'}` : 'Macs do cluster');
+  const d = $('modo'), now = MODE[st.mode] || MODE.perguntar; d.className = `item modo ${st.mode || ''}`; d.replaceChildren(icon(MODE[st.mode] ? st.mode : 'perguntar'), el('span', '', now[0])); label(d, `Modo: ${now[0]}. ${now[1]} (Shift+Tab troca)`);
+  const f = $('arquivo'); f.hidden = !st.file; f.replaceChildren(icon('folha'), el('span', 'corta', st.file ? st.file.split('/').pop() + (st.lines ? `:${st.lines[0] === st.lines[1] ? st.lines[0] : st.lines.join('-')}` : '') : '')); f.classList.toggle('ligado', !!st.useFile); f.setAttribute('aria-pressed', !!st.useFile); f.title = st.file ? `${st.useFile ? 'Vai junto com a pergunta' : 'Não vai junto'}: ${st.file}. Clique para trocar` : '';
+  $('cheio').textContent = st.full > 0.01 ? `conversa ${Math.round(st.full * 100)}% cheia` : ''; $('cheio').title = 'Quanto da conversa máxima já está em uso. Não é a memória do Mac. Perto do limite, os passos antigos saem para caber o que é novo; uma conversa nova volta a zero.'; if (!st.busy) $('ritmo').textContent = ''; context();
+  attached(); $('novidade').hidden = !['nova', 'pronta'].includes(st.update?.estado); if (shown) sheet(shown, true);
   $('fila').hidden = !st.queue.length; $('fila').replaceChildren(...st.queue.map(q => el('div', 'corta', 'Na fila: ' + q))); box.placeholder = st.busy ? 'Escreva o próximo pedido' : st.folder ? 'Peça uma mudança ou pergunte. Use @ para citar um arquivo' : 'Pergunte alguma coisa';
   list.classList.toggle('ocupado', !!st.busy); go(); welcome();
 }
+const context = () => { $('contexto').hidden = !st.file && !$('ritmo').textContent && !$('cheio').textContent; };
 const full = () => box.value.trim() || (st.files || []).some(f => f.state !== 'erro');
 function go() { const has = full(), stop = st.busy && !has, b = $('enviar'); b.className = stop ? 'parar' : has ? 'pronto' : ''; b.setAttribute('aria-label', stop ? 'Parar' : 'Enviar'); b.title = stop ? 'Parar (Esc)' : 'Enviar'; b.disabled = !stop && !has; }
 const grow = () => { box.style.height = 'auto'; box.style.height = Math.min(box.scrollHeight, 220) + 'px'; go(); };
@@ -115,7 +124,7 @@ const grow = () => { box.style.height = 'auto'; box.style.height = Math.min(box.
 window.addEventListener('message', ({ data: m }) => {
   if (m.type === 'conversa') { items = new Map(); waiting = null; list.replaceChildren(); $('titulo').textContent = m.title || 'Conversa nova'; for (const x of m.items) put(x, true); ask(); welcome(); down(); $('painel').hidden = true; }
   if (m.type === 'titulo') $('titulo').textContent = m.title;
-  if (m.type === 'item') { put(m.item); welcome(); } if (m.type === 'delta') delta(m.id, m.text); if (m.type === 'pace') $('ritmo').textContent = m.text.split(',').slice(0, 2).join(',');
+  if (m.type === 'item') { put(m.item); welcome(); } if (m.type === 'delta') delta(m.id, m.text); if (m.type === 'pace') { $('ritmo').textContent = m.text.split(',').slice(0, 2).join(','); context(); }
   if (m.type === 'devolver' && !box.value.trim()) { box.value = m.text; grow(); }
   if (m.type === 'estado') { st = m; state(); }
   if (m.type === 'historico') { const p = $('painel'), day = t => new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); p.replaceChildren(...(m.list.length ? m.list.map(c => el('div', c.id === m.now ? 'conversa agora' : 'conversa', button('corta', c.title || 'Sem título', () => say('ir', { id: c.id })), el('span', 'soma', day(c.date)), button('mudo', '×', () => say('apagar', { id: c.id }), 'Apagar a conversa'))) : [el('p', 'nota', 'Nenhuma conversa neste projeto ainda.')])); p.hidden = false; }
@@ -127,82 +136,94 @@ function look() { const m = box.value.slice(0, box.selectionStart).match(/(?:^|\
 function drawMenu() { const a = $('achados'); a.hidden = !menu?.list.length; if (a.hidden) return; a.replaceChildren(...menu.list.map((f, i) => { const b = button(i === menu.at ? 'agora' : '', '', () => pick(f)), k = f.lastIndexOf('/'); b.append(el('span', '', f.slice(k + 1)), el('span', 'soma', k > 0 ? f.slice(0, k) : '')); b.setAttribute('role', 'option'); b.setAttribute('aria-selected', i === menu.at); return b; })); a.children[menu.at]?.scrollIntoView({ block: 'nearest' }); }
 function pick(f) { const at = box.selectionStart, a = box.value.slice(0, at).replace(/@[^\s@"]*$/, (/\s/.test(f) ? `@"${f}"` : '@' + f) + ' '); box.value = a + box.value.slice(at); box.selectionStart = box.selectionEnd = a.length; menu = null; drawMenu(); box.focus(); grow(); }
 
-// MARK: Modelos
-let size = 0, tab = 'modelos';
-const gb = b => (b / 1e9).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' GB', WHERE = { este: 'cabe neste Mac', cluster: 'usa o cluster', nao: 'precisa de mais memória' };
-const turnOn = i => { say('ligar', { id: i, contexto: size || undefined }); };
-function models(open) {
-  tab = 'modelos'; panel(open);
-}
-const closed = () => [el('p', 'nota', 'O MonitorMac está fechado. Ele guarda e roda os modelos.'), button('forte', 'Abrir o MonitorMac', () => say('monitor'))];
-function modelTab(m) {
-  if (!m) return closed();
-  const on = m.estado === 'ligado', going = m.estado === 'ligando', now = size || m.contexto, split = l => l.map(x => `${x.nome} ${gb(x.bytes)}`).join(', '), rows = m.modelos.map(x => {
-    const mine = x.id === m.modelo, b = button(mine ? 'escolha agora' : 'escolha', '', () => { if (!mine) turnOn(x.id); }, x.inteiro); b.dataset.k = x.id; b.disabled = x.onde === 'nao' && !mine;
-    b.append(el('span', 'nome', el('i', mine && on ? 'luz acesa' : mine && going ? 'luz indo' : 'luz'), x.nome, el('span', 'vao'), el('span', x.onde === 'nao' ? 'erro' : 'soma', mine && on ? 'ligado' : mine && going ? 'ligando' : WHERE[x.onde] || '')), el('span', 'soma', split(mine && m.macs?.length ? m.macs : x.macs) || gb(x.bytes))); return b; });
-  const sizes = el('div', 'tamanhos', el('span', 'soma', 'Conversa máxima'), ...m.contextos.map(c => { const b = button(c.valor === now ? 'ficha ligado' : 'ficha', c.nome, () => { size = c.valor; panel(true); }); b.dataset.k = 'c' + c.valor; b.setAttribute('aria-pressed', c.valor === now); return b; }));
-  return [m.estado === 'falhou' ? el('p', 'erro', m.texto) : null, rows.length ? null : el('p', 'nota', 'Nenhum modelo neste Mac. Baixe um no MonitorMac, em IA Config.'), ...rows, sizes, m.modelo && now !== m.contexto ? el('div', 'botoes', button('forte', 'Religar com essa conversa', () => turnOn(m.modelo))) : null, on || going ? el('div', 'botoes', button('', going ? 'Cancelar' : 'Desligar e liberar a memória', () => say('desligar'))) : null];
+// MARK: Folhas. Cada botão da caixa abre a sua, acima dele.
+let shown = null, size = 0, watching = false, sliding = false;
+const gb = b => (b / 1e9).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '\u00a0GB', keyed = (b, k) => { b.dataset.k = k; return b; };
+const turnOn = i => say('ligar', { id: i, contexto: size || undefined }), closed = () => [el('p', 'nota', 'O MonitorMac está fechado. Ele guarda e roda os modelos.'), el('div', 'botoes', button('forte', 'Abrir o MonitorMac', () => say('monitor')))];
+const head = (t, more) => el('div', 'secao', el('span', '', t), more ? el('span', 'soma', more) : null);
+/** Opção com título, explicação e o sinal de escolhida. */
+function option(k, ic, name, about, on, act, more) { const b = keyed(button(on ? 'opcao agora' : 'opcao', '', act), k); b.setAttribute('role', 'menuitemradio'); b.setAttribute('aria-checked', !!on); b.append(ic ? icon(ic) : '', el('span', 'dupla', el('span', 'nome', el('span', 'corta', name), more || ''), about ? el('span', 'soma', about) : ''), on ? icon('certo', 'certo') : ''); return b; }
+function toggle(k, name, on, act, about) { const b = keyed(button('chave', '', act), k); b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', !!on); b.append(el('span', 'dupla', el('span', '', name), about ? el('span', 'soma', about) : ''), el('i')); return b; }
+/** Controle segmentado, uma escolha entre poucas. */
+function segments(k, all, now, act, label) { const g = el('div', 'segmentos', ...all.map(([v, n]) => { const b = keyed(button(v === now ? 'agora' : '', n, () => act(v)), k + v); b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', v === now); return b; })); g.setAttribute('role', 'radiogroup'); g.setAttribute('aria-label', label); return g; }
+
+function modelSheet() {
+  const m = st.mac; if (!m) return closed();
+  const on = m.estado === 'ligado', going = m.estado === 'ligando', now = size || m.contexto, names = l => l.map(x => x.nome.replace(/ (de|do|da) .*$| \(\d+\)$/i, '')).join(' + '), sum = l => l.reduce((a, x) => a + x.bytes, 0);
+  const rows = m.modelos.map(x => { const mine = x.id === m.modelo && (on || going), l = mine && m.macs?.length ? m.macs : x.macs || [], no = x.onde === 'nao' && !mine;
+    const b = option(x.id, 'faisca', x.nome, no ? `Precisa de mais memória, ${gb(x.bytes)}` : mine && going ? m.texto || 'Ligando' : l.length ? `${names(l)}, ${gb(sum(l))}` : x.onde === 'cluster' ? 'Usa o cluster' : 'Cabe neste Mac', mine && on, () => { if (!mine) turnOn(x.id); }, null); b.title = x.inteiro; b.disabled = no; if (mine) b.classList.add(on ? 'aceso' : 'indo'); return b; });
+  const lv = level(), e = st.efforts || []; let effort = null;
+  if (lv) { const r = keyed(el('input'), 'esforco'), name = el('span', 'valor', lv.nome), about = el('div', 'soma', lv.sobre), fill = () => r.style.setProperty('--p', e.length > 1 ? r.value / (e.length - 1) : 1), show = () => { const x = e[+r.value]; name.textContent = x.nome; about.textContent = x.sobre; r.setAttribute('aria-valuetext', x.nome); fill(); };
+    r.type = 'range'; r.min = 0; r.max = e.length - 1; r.step = 1; r.value = e.indexOf(lv); r.disabled = e.length < 2; r.setAttribute('aria-label', 'Esforço'); r.setAttribute('aria-valuetext', lv.nome); fill(); r.onpointerdown = () => { sliding = true; }; r.onpointerup = r.onpointercancel = () => { sliding = false; }; r.oninput = show; r.onchange = () => { sliding = false; say('esforco', { id: e[+r.value].id }); };
+    effort = el('div', 'grupo', el('div', 'par', el('span', '', 'Esforço'), name), el('div', 'trilho', r, el('div', 'marcas', ...e.map(() => el('i')))), about); }
+  const best = m.modelo || st.melhor;
+  return [head('Modelo', on ? 'ligado' : going ? 'ligando' : 'desligado'), m.estado === 'falhou' ? el('p', 'erro', m.texto) : null, rows.length ? null : el('p', 'nota', 'Nenhum modelo neste Mac. Baixe um no MonitorMac, em IA Config.'), ...rows, effort,
+    el('div', 'grupo', el('div', 'par', el('span', '', 'Conversa máxima')), segments('c', m.contextos.map(c => [c.valor, c.nome]), now, v => { size = v; sheet('modelo', true); }, 'Conversa máxima'), on && now !== m.contexto ? el('div', 'botoes', keyed(button('forte', 'Religar com essa conversa', () => turnOn(m.modelo)), 'religar')) : null),
+    rows.length ? el('div', 'grupo', toggle('ligado', going ? 'Ligando o modelo' : 'Modelo ligado', on || going, () => on || going ? say('desligar') : best && turnOn(best), on ? 'Desligue para liberar a memória dos Macs' : going ? 'Desligue para cancelar' : '')) : null];
 }
 
-// MARK: Macs do cluster
-const LIGHT = { 'no ar': 'luz acesa', procurando: 'luz indo' };
-function macTab(m) {
-  if (!m) return closed(); const c = st.cluster;
-  if (c === 'antigo') return [el('p', 'nota', 'Atualize o MonitorMac para ver os Macs aqui.')]; if (!c) return [el('p', 'nota', 'Procurando os Macs')];
-  const rows = c.map(x => { const top = x.maximo || 0, use = x.modelo || 0, bar = el('div', 'medida', el('i')); bar.firstChild.style.width = top ? Math.min(100, use / top * 100) + '%' : '0';
-    return el('div', 'mac', el('span', 'nome', el('i', LIGHT[x.estado] || 'luz'), el('span', 'corta', x.nome), el('span', 'vao'), el('span', 'soma', x.este ? 'este Mac' : x.estado === 'no ar' ? x.ligacao || '' : x.estado)), el('span', 'soma', [x.chip, x.temp && `${Math.round(x.temp)} °C`, x.livre !== undefined && `${gb(x.livre)} livres`].filter(Boolean).join(', ')),
-      use ? el('span', 'soma', `${gb(use)} do modelo aqui, de ${gb(top)} possíveis`) : top ? el('span', 'soma', `pode dar até ${gb(top)} à IA`) : null, use ? bar : null, x.usar === false ? el('span', 'soma', 'fora do cluster de IA') : null); });
+let remake = false; // a escolha mudou e o modelo ligado ainda usa a antiga
+const STATE = { 'no ar': 'acesa', procurando: 'indo' };
+function macSheet() {
+  const m = st.mac; if (!m) return closed(); const c = st.cluster;
+  if (c === 'antigo') return [head('Macs'), el('p', 'nota', 'Atualize o MonitorMac para ver os Macs aqui.')]; if (!c) return [head('Macs'), el('p', 'nota', 'Procurando os Macs')];
+  const can = st.todos !== undefined && c.length > 1, all = !!st.todos, chosen = c.filter(x => !x.este && x.usar !== false).map(x => x.id), on = m.estado === 'ligado', set = (todos, usar) => { remake = on; say('macs', { todos, ...(usar ? { usar } : {}) }); };
   const live = c.filter(x => x.estado === 'no ar' && x.usar !== false), sum = live.reduce((a, x) => a + (x.maximo || 0), 0);
-  return [el('p', 'nota', `${live.length} de ${c.length} ${c.length === 1 ? 'Mac' : 'Macs'} no ar, até ${gb(sum)} para a IA${m.estado === 'ligado' && m.macs?.length ? `. O modelo usa ${m.macs.length}` : ''}.`), ...rows, c.some(x => x.estado === 'sem resposta') ? el('p', 'nota', 'Um Mac dormindo acorda sozinho quando o modelo precisa dele.') : null, el('div', 'botoes', keyed(button('', 'Mudar no MonitorMac', () => say('mostrar'), 'Abre o MonitorMac, onde fica IA Config'), 'mostrar'))];
+  const rows = c.map(x => { const top = x.maximo || 0, use = x.modelo || 0, bar = el('div', 'medida', el('i')); bar.firstChild.style.width = top ? Math.min(100, use / top * 100) + '%' : '0';
+    return el('div', x.estado === 'no ar' ? 'mac' : 'mac fraco', icon(/mini|studio/i.test(x.nome) ? 'mini' : 'note'), el('span', 'dupla', el('span', 'nome', el('span', 'corta', x.nome), el('i', 'luz ' + (STATE[x.estado] || '')), el('span', 'vao'), el('span', 'soma', x.este ? 'este Mac' : x.estado === 'no ar' ? x.ligacao || '' : x.estado)), el('span', 'soma', [x.chip, x.temp && `${Math.round(x.temp)} °C`, x.livre !== undefined && `${gb(x.livre)} livres`].filter(Boolean).join(', ')), use ? bar : '', el('span', 'soma', use ? `${gb(use)} do modelo, de ${gb(top)} possíveis` : top ? `pode dar até ${gb(top)} à IA` : ''), x.usar === false && !(can && all) ? el('span', 'soma', 'fora do cluster de IA') : '', can && all && !x.este ? toggle('u' + x.id, 'Usar este Mac', x.usar !== false, () => set(true, x.usar !== false ? chosen.filter(i => i !== x.id) : [...chosen, x.id])) : '')); });
+  return [head('Macs', `${live.length} de ${c.length} no ar, até ${gb(sum)}`),
+    can ? el('div', 'grupo', segments('q', [['auto', 'Automático'], ['todos', 'Escolher']], all ? 'todos' : 'auto', v => set(v === 'todos'), 'Quais Macs usar'), el('div', 'soma', all ? `O modelo usa ${chosen.length ? `os ${chosen.length + 1} Macs marcados` : 'só este Mac'}. Mais Macs somam memória, mas a resposta fica mais lenta.` : 'Usa o mínimo de Macs que o modelo precisa. É o mais rápido.'),
+      on && remake ? el('div', 'botoes', keyed(button('forte', all ? `Religar com ${chosen.length + 1} ${chosen.length ? 'Macs' : 'Mac'}` : 'Religar no automático', () => { remake = false; say('religar', { id: m.modelo }); }), 'refazer')) : null) : null, ...rows, c.some(x => x.estado === 'sem resposta') ? el('p', 'nota', 'Um Mac dormindo acorda sozinho quando o modelo precisa dele.') : null, el('div', 'grupo', keyed(button('atalho', 'Mudar no MonitorMac', () => say('mostrar'), 'Abre o MonitorMac, onde fica IA Config'), 'mostrar'))];
 }
 
-// MARK: Ajustes
-const keyed = (b, k) => { b.dataset.k = k; return b; };
 const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'agora' : m < 60 ? `há ${m} min` : m < 1440 ? `há ${Math.round(m / 60)} h` : `em ${new Date(t).toLocaleDateString('pt-BR')}`; };
-function setTab() {
+function setSheet() {
   const u = st.update || {}, says = { '': 'Ainda não procurei versão nova.', dia: `Em dia. Conferi no GitHub ${ago(u.quando)}.`, procurando: 'Procurando no GitHub', baixando: `Baixando a versão ${u.versao}`, nova: `A versão ${u.versao} está no GitHub.`, pronta: `Versão ${u.versao} instalada. Recarregue a janela para usar.`, erro: `Não consegui: ${u.erro}.` }[u.estado || ''];
-  const busy = u.estado === 'procurando' || u.estado === 'baixando', sw = keyed(button('chave', '', () => say('ajuste', { k: 'atualizarSozinho', v: !u.auto })), 'auto'); sw.setAttribute('role', 'switch'); sw.setAttribute('aria-checked', !!u.auto); sw.append(el('span', '', 'Atualizar sozinho pelo GitHub'), el('i'));
-  const act = u.estado === 'nova' ? button('forte', `Atualizar para ${u.versao}`, () => say('atualizar')) : u.estado === 'pronta' ? button('forte', 'Recarregar a janela', () => say('recarregar')) : button('', 'Procurar agora', () => say('procurar')); act.disabled = busy;
-  const pick = [['enviar', 'Ao enviar', 'Liga quando você manda a primeira mensagem'], ['abrir', 'Ao abrir', 'Liga assim que a conversa aparece, se o MonitorMac estiver aberto. Já ocupa a memória'], ['nao', 'Não', 'Você liga pelo nome do modelo']];
-  return [el('h3', '', 'Atualizações'), sw, el('p', u.estado === 'erro' ? 'erro' : 'nota', says), el('div', 'botoes', keyed(act, 'versao')), el('h3', '', 'Ligar o modelo sozinho'), el('div', 'tamanhos solto', ...pick.map(([v, n]) => { const b = keyed(button(st.start === v ? 'ficha ligado' : 'ficha', n, () => say('ajuste', { k: 'ligarSozinho', v })), 'l' + v); b.setAttribute('aria-pressed', st.start === v); return b; })), el('p', 'nota', pick.find(x => x[0] === st.start)?.[2] + '.'), el('p', 'nota', [`Extensão ${u.agora || ''}`, st.mac?.app && `MonitorMac ${st.mac.app}`].filter(Boolean).join(', '))];
+  const act = u.estado === 'nova' ? button('forte', `Atualizar para ${u.versao}`, () => say('atualizar')) : u.estado === 'pronta' ? button('forte', 'Recarregar a janela', () => say('recarregar')) : button('segundo', 'Procurar agora', () => say('procurar')); act.disabled = u.estado === 'procurando' || u.estado === 'baixando';
+  const pick = [['enviar', 'Ao enviar', 'Liga quando você manda a primeira mensagem.'], ['abrir', 'Ao abrir', 'Liga assim que a conversa aparece, se o MonitorMac estiver aberto. Já ocupa a memória.'], ['nao', 'Não', 'Você liga pelo botão do modelo.']];
+  return [head('Ajustes', [`Extensão ${u.agora || ''}`, st.mac?.app && `MonitorMac ${st.mac.app}`].filter(Boolean).join(', ')), el('div', 'grupo', el('div', 'par', el('span', '', 'Ligar o modelo sozinho')), segments('l', pick, st.start, v => say('ajuste', { k: 'ligarSozinho', v }), 'Ligar o modelo sozinho'), el('div', 'soma', pick.find(x => x[0] === st.start)?.[2] || '')),
+    el('div', 'grupo', toggle('auto', 'Atualizar sozinho pelo GitHub', u.auto, () => say('ajuste', { k: 'atualizarSozinho', v: !u.auto })), el('div', u.estado === 'erro' ? 'erro' : 'soma', says), el('div', 'botoes', keyed(act, 'versao')))];
 }
-const TABS = { modelos: ['Modelos', () => modelTab(st.mac)], macs: ['Macs', () => macTab(st.mac)], ajustes: ['Ajustes', setTab] }; let watching = false;
-function panel(open, to) {
-  if (to) tab = to; const p = $('modelos'), kept = p.scrollTop, had = document.activeElement?.dataset?.k, watch = !!open && tab === 'macs'; p.hidden = !open; $('modelo').setAttribute('aria-expanded', !!open); if (watch !== watching) { watching = watch; say('cluster', { on: watch }); } if (!open) return;
-  const bar = el('div', 'abas', ...Object.entries(TABS).map(([k, [n]]) => { const b = keyed(button(k === tab ? 'aba agora' : 'aba', n, () => panel(true, k)), 'aba' + k); b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', k === tab); return b; })); bar.setAttribute('role', 'tablist');
-  p.replaceChildren(bar, ...TABS[tab][1]().filter(Boolean)); p.scrollTop = to ? 0 : kept; if (had) [...p.querySelectorAll('button')].find(b => b.dataset.k === had)?.focus();
-}
-$('engrenagem').onclick = () => panel($('modelos').hidden || tab !== 'ajustes', 'ajustes');
 
-// MARK: Esforço
-const levels = open => { const p = $('niveis'); p.hidden = !open; if (!open) return; p.replaceChildren(...st.efforts.map(e => { const b = button(e.id === st.effort ? 'escolha agora' : 'escolha', '', () => { say('esforco', { id: e.id }); levels(false); box.focus(); }); b.setAttribute('role', 'menuitemradio'); b.setAttribute('aria-checked', e.id === st.effort); b.append(el('span', 'nome', e.nome), el('span', 'nota', e.sobre)); return b; })); (p.querySelector('.agora') || p.firstChild)?.focus(); };
-$('esforco').onclick = () => levels($('niveis').hidden);
-$('niveis').onkeydown = e => { const l = [...$('niveis').children], i = l.indexOf(document.activeElement); if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); l[(i + (e.key === 'ArrowDown' ? 1 : -1) + l.length) % l.length].focus(); } };
+const modeSheet = () => [head('Modo', 'Shift+Tab troca'), ...Object.entries(MODE).map(([k, [n, about]]) => { const b = option('m' + k, k, n, about, k === (st.mode || 'perguntar'), () => { say('modo', { mode: k }); sheet(null); box.focus(); }); b.classList.add(k); return b; })];
+const plain = (k, ic, n, about, act) => { const b = option(k, ic, n, about, false, act); b.setAttribute('role', 'menuitem'); b.removeAttribute('aria-checked'); return b; };
+const moreSheet = () => [plain('enviar', 'clipe', 'Enviar arquivos', 'PDF, Word, Excel, imagem ou texto. Também dá para colar, ou arrastar segurando Shift', () => { sheet(null); say('anexar'); }), st.folder ? plain('citar', 'arroba', 'Citar um arquivo do projeto', 'O mesmo que digitar @', () => { sheet(null); cite(); }) : null, st.file ? el('div', 'grupo', toggle('aberto', 'Mandar o arquivo aberto', st.useFile, () => say('usarArquivo'), st.file)) : null, el('div', 'grupo', toggle('internet', 'Buscar na internet', st.internet !== false, () => say('internet'), 'O modelo procura e lê páginas quando precisa. Só a busca sai dos seus Macs, pelo DuckDuckGo'))];
+
+const SHEETS = { modelo: ['Modelo e esforço', modelSheet], macs: ['Macs do cluster', macSheet], ajustes: ['Ajustes', setSheet], modo: ['Modo', modeSheet], mais: ['Juntar arquivos', moreSheet] };
+/** Abre, fecha (null) ou redesenha (`again`) a folha. */
+function sheet(k, again) {
+  if (again && sliding) return; const p = $('folha'), kept = p.scrollTop, had = document.activeElement?.dataset?.k, watch = k === 'macs'; shown = k; p.hidden = !k;
+  for (const b of document.querySelectorAll('[data-folha]')) b.setAttribute('aria-expanded', b.dataset.folha === k); if (watch !== watching) { watching = watch; say('cluster', { on: watch }); } if (!k) return;
+  $('painel').hidden = true; menu = null; drawMenu(); p.setAttribute('aria-label', SHEETS[k][0]); p.className = again ? 'folha parada' : 'folha'; p.replaceChildren(...SHEETS[k][1]().filter(Boolean));
+  const c = p.parentElement.getBoundingClientRect(), b = $(k).getBoundingClientRect(); p.style.maxHeight = Math.max(160, c.top - 16) + 'px'; p.style.left = Math.max(0, Math.min(b.left - c.left, c.width - p.offsetWidth)) + 'px'; p.scrollTop = again ? kept : 0;
+  if (had) [...p.querySelectorAll('[data-k]')].find(x => x.dataset.k === had)?.focus(); if (!again) (p.querySelector('.agora[data-k]') || p.querySelector('[data-k]:not(:disabled)'))?.focus({ preventScroll: true });
+}
+for (const b of document.querySelectorAll('[data-folha]')) b.onclick = () => { const k = b.dataset.folha; if (shown === k) return sheet(null); sheet(k); if (k === 'modelo' || k === 'macs') say('olhar'); };
+$('folha').onkeydown = e => { if (e.target.type === 'range' || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return; const l = [...$('folha').querySelectorAll('[data-k]:not(:disabled)')], i = l.indexOf(document.activeElement); e.preventDefault(); l[(i + (e.key === 'ArrowDown' ? 1 : -1) + l.length) % l.length]?.focus(); };
+window.addEventListener('resize', () => { if (shown) sheet(shown, true); });
 
 // MARK: Arquivos enviados
-function attached() { const a = $('anexos'), l = st.files || []; a.hidden = !l.length; a.replaceChildren(...l.map(f => { const e = el('span', `anexo ${f.state === 'erro' ? 'ruim' : f.state}`, el('span', 'corta', f.name), el('span', 'soma', f.info), button('mudo', '×', () => say('tirar', { id: f.id }), 'Tirar ' + f.name)); e.title = `${f.name}: ${f.info}`; return e; })); }
+function attached() { const a = $('anexos'), l = st.files || []; a.hidden = !l.length; a.replaceChildren(...l.map(f => { if (f.mini) return photo(f, f.state === 'erro', button('mudo', '×', () => say('tirar', { id: f.id }), 'Tirar ' + f.name)); const e = el('span', `anexo ${f.state === 'erro' ? 'ruim' : f.state}`, el('span', 'corta', f.name), el('span', 'soma', f.info), button('mudo', '×', () => say('tirar', { id: f.id }), 'Tirar ' + f.name)); e.title = `${f.name}: ${f.info}`; return e; })); }
 function give(list) { for (const f of [...list].slice(0, 12)) { if (f.size > 40e6) { say('soltar', { nome: f.name, grande: true }); continue; } const r = new FileReader(); r.onload = () => say('soltar', { nome: f.name || 'imagem.png', b64: String(r.result).split(',')[1] || '' }); r.readAsDataURL(f); } }
-$('anexar').onclick = () => say('anexar');
 box.addEventListener('paste', e => { const l = [...(e.clipboardData?.files || [])]; if (l.length) { e.preventDefault(); give(l); } });
 for (const t of ['dragenter', 'dragover']) window.addEventListener(t, e => { e.preventDefault(); $('form').classList.add('solta'); });
 window.addEventListener('dragleave', e => { if (!e.relatedTarget) $('form').classList.remove('solta'); });
 window.addEventListener('drop', e => { e.preventDefault(); $('form').classList.remove('solta'); const d = e.dataTransfer; if (d.files.length) return give(d.files); const l = (d.getData('application/vnd.code.uri-list') || d.getData('text/uri-list')).split(/\r?\n/).filter(u => u && u[0] !== '#'); if (l.length) say('soltarCaminhos', { uris: l }); });
 
-$('modelo').onclick = () => { const open = $('modelos').hidden || tab === 'ajustes'; models(open); if (open) say('olhar'); };
-window.addEventListener('click', e => { if (!e.target.isConnected) return; if (!$('modelos').hidden && !e.target.closest('#modelos, #modelo, #inicio, #engrenagem')) panel(false); if (!$('niveis').hidden && !e.target.closest('#niveis, #esforco')) levels(false); });
+window.addEventListener('click', e => { if (!e.target.isConnected) return; if (shown && !e.target.closest('#folha, [data-folha], #inicio')) sheet(null); if (!$('painel').hidden && !e.target.closest('#painel, #historia')) $('painel').hidden = true; });
 
-function send() { const t = box.value; if (!full()) { if (st.busy) say('parar'); return; } if (!st.on && st.start === 'nao') { models(true); return; } box.value = ''; grow(); say('enviar', { text: t }); down(); }
+function send() { const t = box.value; if (!full()) { if (st.busy) say('parar'); return; } if (!st.on && st.start === 'nao') { sheet('modelo'); return; } box.value = ''; grow(); say('enviar', { text: t }); down(); }
 $('form').onsubmit = e => { e.preventDefault(); send(); };
 box.oninput = () => { grow(); look(); }; box.onclick = look;
-const turn = () => { const k = Object.keys(MODE); say('modo', { mode: k[(k.indexOf(st.mode) + 1) % k.length] }); };
+const turn = () => { const k = Object.keys(MODE).filter(x => x !== 'full'); say('modo', { mode: k[(k.indexOf(st.mode) + 1) % k.length] }); };
 box.onkeydown = e => {
   if (e.isComposing) return;
   if (menu?.list.length) { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); menu.at = (menu.at + (e.key === 'ArrowDown' ? 1 : -1) + menu.list.length) % menu.list.length; return drawMenu(); } if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) { e.preventDefault(); return pick(menu.list[menu.at]); } if (e.key === 'Escape') { e.stopPropagation(); menu = null; return drawMenu(); } }
   if (e.key === 'Tab' && e.shiftKey) { e.preventDefault(); return turn(); }
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (full()) send(); }
 };
-window.addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (!$('niveis').hidden) { levels(false); $('esforco').focus(); } else if (!$('modelos').hidden) { panel(false); $('modelo').focus(); } else if (!$('painel').hidden) $('painel').hidden = true; else if (st.busy) say('parar'); });
-$('arroba').onclick = () => { const s = box.selectionStart, a = box.value.slice(0, s); box.value = a + (a && !/\s$/.test(a) ? ' @' : '@') + box.value.slice(s); box.focus(); box.selectionStart = box.selectionEnd = a.length + (a && !/\s$/.test(a) ? 2 : 1); grow(); look(); };
-$('modo').onclick = turn; $('arquivo').onclick = () => say('usarArquivo'); $('nova').onclick = () => { say('nova'); box.focus(); };
-$('historia').onclick = () => { if ($('painel').hidden) say('historico'); else $('painel').hidden = true; };
+window.addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (shown) { const k = shown; sheet(null); $(k).focus(); } else if (!$('painel').hidden) $('painel').hidden = true; else if (st.busy) say('parar'); });
+const cite = () => { const s = box.selectionStart, a = box.value.slice(0, s); box.value = a + (a && !/\s$/.test(a) ? ' @' : '@') + box.value.slice(s); box.focus(); box.selectionStart = box.selectionEnd = a.length + (a && !/\s$/.test(a) ? 2 : 1); grow(); look(); };
+$('arquivo').onclick = () => say('usarArquivo'); $('nova').onclick = () => { say('nova'); box.focus(); };
+$('historia').onclick = () => { sheet(null); if ($('painel').hidden) say('historico'); else $('painel').hidden = true; };
 say('pronto');

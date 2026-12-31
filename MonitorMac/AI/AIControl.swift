@@ -9,6 +9,7 @@ final class AIControl {
     static let shared = AIControl()
     let cluster: AICluster, models: AIModels, file: URL
     var pick: (AIModel) -> Void = { UserDefaults.standard.set($0.id, forKey: "MonitorMac.AIModel") }
+    var chat: ChatStore? // só nos testes
     private var listener: NWListener?
     private var asked = Date.distantPast, toured = Date.distantPast
     /// A última resposta de cada Mac. `nil` por dentro: perguntou e ele não respondeu.
@@ -38,7 +39,7 @@ final class AIControl {
 
     private func serve(_ c: NWConnection) async {
         defer { TaskLink.queue.asyncAfter(deadline: .now() + 2) { c.cancel() } }
-        TaskLink.queue.asyncAfter(deadline: .now() + 10) { c.cancel() }
+        let late = DispatchWorkItem { c.cancel() }; TaskLink.queue.asyncAfter(deadline: .now() + 10, execute: late)
         var all = Data(), body = Data(), head: [String] = []
         while true {
             guard let d = await Self.read(c), all.count + d.count <= 65536 else { return }
@@ -47,14 +48,14 @@ final class AIControl {
             let n = Self.header("content-length", head).flatMap { Int($0) } ?? 0; guard n <= 65536 else { return }
             if body.count >= n { break }
         }
-        let (code, reply) = answer(head, body), d = (try? JSONSerialization.data(withJSONObject: reply)) ?? Data("{}".utf8)
+        late.cancel(); let (code, reply) = await answer(head, body), d = (try? JSONSerialization.data(withJSONObject: reply)) ?? Data("{}".utf8)
         let top = "HTTP/1.1 \(code) \(code == 200 ? "OK" : "Erro")\r\nContent-Type: application/json\r\nContent-Length: \(d.count)\r\nConnection: close\r\n\r\n"
         c.send(content: Data(top.utf8) + d, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in })
     }
     private nonisolated static func read(_ c: NWConnection) async -> Data? { await withCheckedContinuation { k in c.receive(minimumIncompleteLength: 1, maximumLength: 65536) { d, _, _, _ in k.resume(returning: d.flatMap { $0.isEmpty ? nil : $0 }) } } }
     private static func header(_ n: String, _ head: [String]) -> String? { head.dropFirst().first { $0.lowercased().hasPrefix(n + ":") }.map { $0.dropFirst(n.count + 1).trimmingCharacters(in: .whitespaces) } }
 
-    private func answer(_ head: [String], _ body: Data) -> (Int, [String: Any]) {
+    private func answer(_ head: [String], _ body: Data) async -> (Int, [String: Any]) {
         // Página da internet sempre manda "Origin": recusa, mesmo que ela descubra a porta.
         guard Self.header("origin", head) == nil, Self.header("authorization", head) == "Bearer " + key else { return (401, ["erro": "sem autorização"]) }
         let q = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
@@ -64,10 +65,17 @@ final class AIControl {
             guard let m = models.list.first(where: { $0.id == q["id"] as? String }) else { return (404, ["erro": "Este modelo não está mais neste Mac"]) }
             guard AIFiles.engineVersion != nil else { return (409, ["erro": "Esta cópia do MonitorMac veio sem o motor de IA"]) }
             let size = (q["contexto"] as? Int).flatMap { n in Self.sizes.contains { $0.0 == n } ? n : nil } ?? cluster.context
-            if cluster.isBusy, cluster.model?.id == m.id, cluster.context == size { return (200, state()) } // duas janelas do editor pediram o mesmo: não começa de novo
+            if cluster.isBusy, cluster.model?.id == m.id, cluster.context == size, q["religar"] as? Bool != true { return (200, state()) } // duas janelas do editor pediram o mesmo: não começa de novo
             cluster.context = size
             pick(m); cluster.power(m); return (200, state())
-        case "GET /macs": return (200, ["macs": macs()])
+        case "GET /macs": return (200, ["macs": macs(), "todos": cluster.useAll])
+        case "POST /macs": // quais Macs usar. Não mexe no modelo ligado: para isso, a pessoa pede para religar
+            let known = Set(cluster.peers.list.filter { $0.outboundSecret != nil && !$0.isPhone }.map(\.id))
+            cluster.gather(all: q["todos"] as? Bool ?? cluster.useAll, (q["usar"] as? [String]).map { $0.filter(known.contains) }, restart: false); return (200, ["macs": macs(), "todos": cluster.useAll])
+        case "POST /contexto": let p = q["parte"] as? String ?? "resumo"; return (200, ["texto": await MacTools.context(p, find: String((q["procurar"] as? String ?? "").prefix(200)), cluster: cluster, chat: cluster === AICluster.shared ? .shared : chat ?? .shared, center: .shared)])
+        case "POST /buscar": do { return (200, ["texto": WebTools.show(try await WebTools.find(q["busca"] as? String ?? ""))]) } catch { return (502, ["erro": error.localizedDescription]) }
+        case "POST /pagina": // quem pede já conferiu de onde veio o endereço
+            let a = q["endereco"] as? String ?? ""; do { return (200, ["texto": MacTools.cut(try await WebTools.read(a, known: [a]), 200_000)]) } catch { return (502, ["erro": error.localizedDescription]) }
         case "POST /desligar": cluster.stop(); return (200, state())
         default: return (404, ["erro": "pedido desconhecido"])
         }

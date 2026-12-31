@@ -151,6 +151,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         LaneGate.shared.temperature = { [store] in [store.snapshot?.gpuTempC, store.snapshot?.cpuTempC].compactMap { $0 }.max() }
         TaskWorker.shared.onPrompt = { [weak self] in self?.reopenMainWindow(); NSApp.requestUserAttention(.criticalRequest) }
         TaskWorker.shared.brain = .shared
+        // As conversas de todos os aparelhos. Entre dois Macs, liga o de menor identificação.
+        TaskWorker.shared.talks = .shared
+        ChatSync.shared.dials = { TaskPeers.shared.myID < $0.id }; ChatSync.shared.start()
+        ChatStore.shared.wake = {
+            let c = AICluster.shared, m = AIModels.shared; guard !c.isBusy else { return }; if m.list.isEmpty { m.scan() }
+            if let x = m.list.first(where: { $0.id == UserDefaults.standard.string(forKey: "MonitorMac.AIModel") }) ?? m.list.first(where: c.alone) ?? m.list.first { c.power(x) }
+        }
+        ChatPanel.shared.openMain = { [weak self] in self?.reopenMainWindow() }
         TaskWorker.shared.state = { TaskCenter.shared.state }
         TaskWorker.shared.command = { TaskCenter.shared.command($0, $1) }
         TaskCenter.shared.notify = true
@@ -161,7 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         RemoteTelemetryServer.shared.configure(store: store)
         RemoteMacBrowser.shared.start()
         UpdateManager.shared.idle = {
-            !AICluster.shared.isBusy && AIModels.shared.downloading == nil && TaskWorker.shared.lending == nil && !TaskWorker.shared.isBusy && !TaskCenter.shared.jobs.contains { $0.isActive } && (!NSApp.isActive || LaneGate.shared.idleSeconds() > 300) // num Mac sem ninguém usando, o app pode ficar na frente para sempre
+            !AICluster.shared.isBusy && !ChatStore.shared.working && AIModels.shared.downloading == nil && TaskWorker.shared.lending == nil && !TaskWorker.shared.isBusy && !TaskCenter.shared.jobs.contains { $0.isActive } && (!NSApp.isActive || LaneGate.shared.idleSeconds() > 300) // num Mac sem ninguém usando, o app pode ficar na frente para sempre
         }
         UpdateManager.shared.startAutoCheck()
         AIControl.shared.start()

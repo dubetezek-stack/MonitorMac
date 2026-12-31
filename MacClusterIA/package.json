@@ -2,7 +2,7 @@
   "name": "macclusteria",
   "displayName": "MacClusterIA",
   "description": "Agente de programação no editor com a IA que roda nos seus próprios Macs, sem internet.",
-  "version": "2.2.1",
+  "version": "2.4.0",
   "publisher": "monitormac",
   "license": "MIT",
   "icon": "media/icone.png",
@@ -140,7 +140,7 @@
           "enumDescriptions": [
             "Quando você envia a primeira mensagem.",
             "Assim que a conversa aparece, se o MonitorMac estiver aberto. Já ocupa a memória.",
-            "Nunca. Você liga pelo nome do modelo, embaixo da conversa."
+            "Nunca. Você liga pelo botão do modelo, na caixa de mensagem."
           ],
           "description": "Quando ligar o modelo de IA sozinho."
         }

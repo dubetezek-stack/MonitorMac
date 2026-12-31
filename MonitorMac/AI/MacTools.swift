@@ -9,7 +9,8 @@ struct ToolStep: Codable, Identifiable, Equatable {
     var output: String?
     var state = State.running
     var isTerminal: Bool { name == MacTools.terminal }
-    var command: String { ((try? JSONSerialization.jsonObject(with: Data(args.utf8))) as? [String: Any])?["comando"] as? String ?? "" }
+    var command: String { value("comando") }
+    func value(_ k: String) -> String { ((try? JSONSerialization.jsonObject(with: Data(args.utf8))) as? [String: Any])?[k] as? String ?? "" }
 }
 
 /// O que o modelo pode fazer neste Mac: ver o estado dos Macs e, só com o clique da pessoa, rodar um comando.
@@ -50,7 +51,7 @@ enum MacTools {
     nonisolated static func written(_ text: String) -> ToolStep? {
         var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         for (a, b) in [("```json", "```"), ("```", "```"), ("<tool_call>", "</tool_call>"), ("<tools>", "</tools>")] where t.hasPrefix(a) && t.hasSuffix(b) && t.count > a.count + b.count { t = String(t.dropFirst(a.count).dropLast(b.count)).trimmingCharacters(in: .whitespacesAndNewlines) }
-        guard t.hasPrefix("{"), let o = try? JSONSerialization.jsonObject(with: Data(t.utf8)) as? [String: Any], let n = o["name"] as? String, [terminal, status].contains(n) else { return nil }
+        guard t.hasPrefix("{"), let o = try? JSONSerialization.jsonObject(with: Data(t.utf8)) as? [String: Any], let n = o["name"] as? String, [terminal, status, WebTools.search, WebTools.page].contains(n) else { return nil }
         let a = (o["arguments"] ?? o["parameters"]) as? [String: Any] ?? [:]
         return ToolStep(name: n, args: (try? JSONSerialization.data(withJSONObject: a)).map { String(decoding: $0, as: UTF8.self) } ?? "{}")
     }
@@ -99,6 +100,41 @@ enum MacTools {
         if let p = c.pace { out.append("Velocidade da escrita: \(p.short)") }
         if let s = AppDelegate.shared?.store, !s.isRemote, !s.processes.isEmpty { out.append("Programas que mais usam memória neste Mac: " + s.processes.sorted { $0.memoryBytes > $1.memoryBytes }.prefix(6).map { "\($0.name) \(Formatters.gb(Int64($0.memoryBytes)))" }.joined(separator: ", ")) }
         return out.joined(separator: "\n")
+    }
+
+    // MARK: - O que o MonitorMac sabe, para a extensão do editor
+
+    static let topics = ["resumo", "processos", "tarefas", "conversas"]
+    /// Texto pronto para o modelo ler. Só leitura; sem endereços de rede nem chaves.
+    static func context(_ topic: String, find q: String, cluster: AICluster, chat: ChatStore, center: TaskCenter) async -> String {
+        switch topic {
+        case "processos":
+            let m = ProcessMonitor(); _ = m.sample(limit: 1000); try? await Task.sleep(for: .milliseconds(700)); let s = m.sample(limit: 1000), w = q.lowercased(), all = s.processes.filter { w.isEmpty || $0.name.lowercased().contains(w) || $0.path.lowercased().contains(w) }
+            func row(_ p: ProcessMetric) -> String { "- \(p.name) (pid \(p.id)): CPU \(String(format: "%.1f", p.cpuPercent))%, memória \(Formatters.gb(Int64(p.memoryBytes)))" }
+            if !w.isEmpty { return all.isEmpty ? "Nenhum programa com \"\(q)\"." : all.sorted { $0.memoryBytes > $1.memoryBytes }.prefix(30).map(row).joined(separator: "\n") }
+            return "\(s.totalProcesses) programas abertos.\nMais processador:\n" + all.sorted { $0.cpuPercent > $1.cpuPercent }.prefix(12).map(row).joined(separator: "\n") + "\nMais memória:\n" + all.sorted { $0.memoryBytes > $1.memoryBytes }.prefix(12).map(row).joined(separator: "\n")
+        case "tarefas":
+            let j = center.state.jobs; return j.isEmpty ? "Nenhuma tarefa no Cluster MAC." : j.map { x in "- \(x.name): \(x.text), \(x.done) de \(x.total) prontos" + (x.failed > 0 ? ", \(x.failed) com erro" : "") + (x.remaining.map { ", falta cerca de \(max(1, Int($0 / 60))) min" } ?? "") + (x.cards.isEmpty ? "" : ". Macs: " + x.cards.map { "\($0.name) (\($0.status))" }.joined(separator: ", ")) }.joined(separator: "\n")
+        case "conversas":
+            let words = q.lowercased().split(separator: " ").map(String.init), when = Date.FormatStyle(date: .numeric, time: .shortened, locale: Locale(identifier: "pt_BR"))
+            func head(_ c: Conversation) -> String { "\(c.title) (\(c.place ?? "este Mac"), \(c.last.formatted(when)))" }
+            let hit = chat.all.filter { c in words.allSatisfy { w in c.messages.contains { $0.text.lowercased().contains(w) } } }
+            guard let first = hit.first else { return chat.all.isEmpty ? "Nenhuma conversa no IA Chat." : "Nenhuma conversa com \"\(q)\"." }
+            if words.isEmpty { return "Conversas do IA Chat, das mais novas para as mais antigas. Para ler uma, peça de novo com palavras dela em procurar.\n" + hit.prefix(40).map { "- " + head($0) }.joined(separator: "\n") }
+            return "Conversa: \(head(first))\n\n" + cut(first.messages.map { ($0.role == "user" ? "Pessoa: " : "IA: ") + $0.text }.joined(separator: "\n\n"), 24_000) + (hit.count > 1 ? "\n\nOutras com essas palavras:\n" + hit.dropFirst().prefix(12).map { "- " + head($0) }.joined(separator: "\n") : "")
+        default:
+            var out = [await report(cluster)]
+            if let s = mine {
+                func t(_ v: Double?) -> String { v.map { "\(Int($0.rounded())) °C" } ?? "sem leitura" }
+                out.append("Este Mac agora: CPU \(Int(s.cpuTotalPercent))%, GPU \(Int(s.gpuDevicePercent))%, temperatura da CPU \(t(s.cpuTempC)), da GPU \(t(s.gpuTempC)), do SSD \(t(s.ssdTempC)). macOS \(s.osVersion), ligado há \(Int(s.uptimeSeconds / 3600)) h.")
+                out.append("Memória: \(Formatters.gb(Int64(s.memoryUsedBytes))) usados de \(Formatters.gb(Int64(s.memoryTotalBytes))), pressão \(s.memoryPressureLabel.lowercased()), swap \(Formatters.gb(Int64(s.swapUsedBytes))).")
+                out.append("Disco: \(Formatters.gb(Int64(s.diskFreeBytes))) livres de \(Formatters.gb(Int64(s.diskTotalBytes))). Rede: recebendo \(Formatters.formatMbps(s.netDownBytesPerSec)), enviando \(Formatters.formatMbps(s.netUpBytesPerSec)).")
+                if !s.fans.isEmpty { out.append("Ventoinhas: " + s.fans.map { "\(Int($0.rpm)) rpm" }.joined(separator: ", ")) }
+                if let w = s.systemPowerW { out.append("Energia: \(Formatters.formatWatts(w))" + (s.batteryPercent.map { ", bateria \(Int($0))%" } ?? "")) }
+            }
+            let j = center.state.jobs.filter { $0.phase != "pronto" }; out.append("Tarefas do Cluster MAC em aberto: \(j.count). Conversas no IA Chat: \(chat.all.count).")
+            return out.joined(separator: "\n")
+        }
     }
     #endif
 }

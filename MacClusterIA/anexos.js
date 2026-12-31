@@ -61,4 +61,11 @@ async function read(name, { file, bytes, dir }) {
     return { text, info, seen };
   } finally { if (temp) fs.rmSync(temp, { force: true }); }
 }
-module.exports = { read, decode };
+/** Miniatura de uma imagem, pequena o bastante para ir na conversa. Devolve null se não for imagem ou não abrir. */
+async function thumb(name, { file, bytes, dir }) {
+  const ext = path.extname(name).slice(1).toLowerCase(); if (!IMAGE.test(ext) || (bytes && bytes.length > MOST)) return null;
+  const base = path.join(dir, crypto.randomBytes(8).toString('hex')), out = base + '-mini.jpg', temp = file ? null : `${base}.${ext}`;
+  try { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); if (temp) fs.writeFileSync(temp, bytes, { mode: 0o600 }); await run('/usr/bin/sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '60', '-Z', '260', file || temp, '--out', out], 20_000); const b = fs.readFileSync(out); return b.length < 120_000 ? 'data:image/jpeg;base64,' + b.toString('base64') : null; }
+  catch { return null; } finally { for (const f of [temp, out]) if (f) fs.rmSync(f, { force: true }); }
+}
+module.exports = { read, decode, thumb };

@@ -14,7 +14,7 @@ struct TaskError: LocalizedError, Equatable {
 /// Conversa entre dois Macs: mensagens JSON com o tamanho na frente e, quando preciso, um arquivo logo depois.
 final class TaskLink: @unchecked Sendable {
     static let queue = DispatchQueue(label: "com.monitormac.tasks.link", qos: .userInitiated)
-    private static let maxMessage = 1_048_576
+    static let maxMessage = 1_048_576
     private static let chunk = 1_048_576
     let conn: NWConnection
 
@@ -71,9 +71,9 @@ final class TaskLink: @unchecked Sendable {
         try await send(Data(bytes: &size, count: 4) + body)
     }
 
-    func receive<T: Decodable>(_ type: T.Type, timeout: TimeInterval = 45) async throws -> T {
+    func receive<T: Decodable>(_ type: T.Type, timeout: TimeInterval = 45, most: Int = maxMessage) async throws -> T {
         let size = try await receive(4, timeout: timeout).reduce(0) { $0 << 8 | Int($1) }
-        guard size > 0, size <= Self.maxMessage else { throw TaskError(.refused, "Mensagem inválida") }
+        guard size > 0, size <= most else { throw TaskError(.refused, "Mensagem inválida") }
         return try JSONDecoder().decode(type, from: try await receive(size, timeout: timeout))
     }
 

@@ -247,6 +247,7 @@ struct MainWindowView: View {
                 store.setProcessesSectionVisible(section == .processos)
             }
         }
+        .onChange(of: chatPanel.pending, initial: true) { if !store.isRemote, chatPanel.pending != nil { section = .iaCluster; chatPanel.pending = nil } }
         .onChange(of: section) { _, newSection in
             if !store.isRemote {
                 store.setProcessesSectionVisible(newSection == .processos)
@@ -254,6 +255,7 @@ struct MainWindowView: View {
         }
     }
 
+    @ObservedObject private var chatPanel = ChatPanel.shared
     init(section: MainSection = .desempenho, unit: String? = nil, tab: PerformanceTab = .cpu) { _section = State(initialValue: section); _selectedUnit = State(initialValue: unit); _selectedTab = State(initialValue: tab) }
 
     private var extraDisks: [DiskUnit] { let main = store.disks.first(where: \.isInternal)?.id ?? store.disks.first?.id; return store.disks.filter { $0.id != main } }
@@ -739,7 +741,7 @@ struct MainWindowView: View {
                 } else if section == .cluster {
                     TasksView()
                 } else if section == .ia {
-                    AIChatView { section = .iaCluster }
+                    AIChatView(openCluster: { section = .iaCluster })
                 } else if section == .iaCluster {
                     AIView { section = .ia }
                 } else if let u = selectedUnit, let d = store.disks.first(where: { $0.id == u }) {

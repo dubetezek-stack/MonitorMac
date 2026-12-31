@@ -12,9 +12,11 @@ struct AIView: View {
     @AppStorage("MonitorMac.AIModel") private var picked = ""
     @AppStorage("MonitorMac.AIMembers") private var saved = ""
     @AppStorage(AICluster.shareKey) private var shares = true
+    @AppStorage(ChatSync.key) private var talks = true
+    @AppStorage("MonitorMac.AIRemoteShell") private var farShell = false
     @State private var query = ""
 
-    private var members: Binding<Set<String>> { Binding(get: { Set(saved.split(separator: ",").map(String.init)) }, set: { saved = $0.sorted().joined(separator: ",") }) }
+    private var members: Binding<Set<String>> { Binding(get: { Set(saved.split(separator: ",").map(String.init)) }, set: { let x = $0.subtracting([AICluster.onlyHere]); saved = x.isEmpty ? AICluster.onlyHere : x.sorted().joined(separator: ",") }) }
     private var model: AIModel? { models.list.first { $0.id == picked } ?? models.list.first }
     private var chosen: [String] { members.wrappedValue.filter { id in peers.list.contains { $0.id == id && $0.outboundSecret != nil } }.sorted() }
     private var capacity: Int64 { chosen.compactMap { cluster.most($0) }.reduce(alone) { $0 + $1 - AICluster.margin } }
@@ -70,10 +72,12 @@ struct AIView: View {
             HStack(spacing: 14) {
                 Button("Escolher pasta de modelos") { pickFolder() }
                 Picker("Conversa máxima", selection: $cluster.context) { Text("curta").tag(8192); Text("média").tag(16384); Text("longa").tag(32768); Text("muito longa").tag(65536) }.fixedSize()
-                Toggle("Usar todos os Macs marcados, mesmo se couber em menos (mais lento)", isOn: $cluster.useAll).toggleStyle(.checkbox)
+                Picker("Macs", selection: $cluster.useAll) { Text("automático").tag(false); Text("todos os marcados").tag(true) }.fixedSize()
             }.disabled(cluster.isBusy)
             Toggle("Deixar os Macs do cluster e o iPhone conversarem com o modelo ligado aqui", isOn: $shares).toggleStyle(.checkbox)
-            TaskNote("Juntar Macs soma memória, para rodar modelos maiores. Não deixa mais rápido um modelo que já cabe em um Mac só; por isso o app usa só os necessários. Em conversas divididas, modelos do tipo MoE (nome com A3B, por exemplo) respondem bem mais rápido.", AppTheme.textSecondary)
+            Toggle("Mostrar as conversas do IA Chat em todos os aparelhos autorizados, e continuar em qualquer um", isOn: $talks).toggleStyle(.checkbox)
+            Toggle("Deixar outro aparelho autorizar comandos de terminal que rodam neste Mac", isOn: $farShell).toggleStyle(.checkbox).disabled(!talks)
+            TaskNote("Juntar Macs soma memória, para rodar modelos maiores. Não deixa mais rápido um modelo que já cabe em um Mac só; por isso, no automático, o app usa só os necessários. A opção todos os marcados usa cada Mac que você escolheu acima, com resposta mais lenta. Em conversas divididas, modelos do tipo MoE (nome com A3B, por exemplo) respondem bem mais rápido.", AppTheme.textSecondary)
         }
     }
 

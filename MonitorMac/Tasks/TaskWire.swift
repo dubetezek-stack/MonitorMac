@@ -75,7 +75,7 @@ enum TaskWire {
     static let pairService = "_mmparear._tcp"
 
     struct Request: Codable, Sendable {
-        var op: String // info, cena, limpar, fazer, vigia, velocidade, ia, tunel, estado, comando, chat, chat-estado, chat-relatorio
+        var op: String // info, cena, limpar, fazer, vigia, velocidade, ia, tunel, estado, comando, chat, chat-estado, chat-relatorio, conversas
         var from: String
         var nonce = UUID().uuidString
         var proof = Data()

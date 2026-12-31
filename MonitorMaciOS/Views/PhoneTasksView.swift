@@ -22,7 +22,7 @@ final class PhoneTasks: ObservableObject {
     func active() {
         endBackground()
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: states.values.flatMap(\.jobs).map { "previsao-" + $0.id })
-        TaskBrowser.shared.start()
+        TaskBrowser.shared.start(); ChatSync.shared.start()
         guard loop == nil else { return }
         loop = Task { [weak self] in while !Task.isCancelled { await self?.poll(); try? await Task.sleep(for: .seconds(2)) } }
     }
@@ -38,7 +38,7 @@ final class PhoneTasks: ObservableObject {
         bg = UIApplication.shared.beginBackgroundTask { [weak self] in Task { @MainActor in self?.suspend() } }
         if bg == .invalid { suspend() }
     }
-    private func suspend() { loop?.cancel(); loop = nil; TaskBrowser.shared.stop(); endBackground() }
+    private func suspend() { loop?.cancel(); loop = nil; ChatSync.shared.stop(); TaskBrowser.shared.stop(); endBackground() }
     private func endBackground() { if bg != .invalid { UIApplication.shared.endBackgroundTask(bg); bg = .invalid } }
 
     #if DEBUG

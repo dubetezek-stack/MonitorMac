@@ -42,6 +42,7 @@ final class TaskWorker: ObservableObject {
     var state: () -> CenterState = { CenterState(name: "", jobs: []) }
     var command: (String, String) -> Void = { _, _ in }
     var brain: AICluster? // o modelo que este Mac pode oferecer
+    var talks: ChatSync? // as conversas de todos os aparelhos
     var shares: () -> Bool = { AICluster.shares }
     private var chats = 0
     private var offer: AIShare? { shares() ? brain?.share : nil }
@@ -223,6 +224,8 @@ final class TaskWorker: ObservableObject {
                     guard chats < 6 else { throw TaskError(.refused, "Muitas conversas ao mesmo tempo. Tente daqui a pouco.") }
                     chats += 1; defer { chats -= 1 }; try await brain.serve(link)
                 } catch { try? await link.send(json: ChatLine(error: error.localizedDescription)) }
+            case "conversas" where !peer.isPhone || phone:
+                guard let talks else { throw TaskError(.refused, "Pedido desconhecido") }; try await talks.serve(link, from: peer.id) { [weak self] in !peer.isPhone || self?.phone == true }; return
             case "comando" where phone && peer.isPhone:
                 command(q.job ?? "", q.command ?? ""); try await link.send(json: TaskWire.Reply(state: state()))
             case _ where peer.isPhone || !helps: throw TaskError(.worker, "Este Mac não está ajudando agora")

@@ -1,8 +1,8 @@
 # MacClusterIA
 
-Um agente de programação no Antigravity e no VS Code, com a IA que roda nos seus próprios Macs, sem internet.
+Um agente de programação no Antigravity e no VS Code, com a IA que roda nos seus próprios Macs. Só a busca na internet, quando ligada, sai deles.
 
-1. Escreva a primeira mensagem: o modelo liga sozinho e responde (o MonitorMac abre se estiver fechado). Para escolher outro, clique no nome do modelo, embaixo da conversa. A lista mostra quantos GB vão para cada Mac. Para programar, use conversa máxima **média** ou **longa**.
+1. Escreva a primeira mensagem: o modelo liga sozinho e responde (o MonitorMac abre se estiver fechado). Para escolher outro, clique no nome do modelo, dentro da caixa de mensagem. A lista mostra quantos GB vão para cada Mac. Para programar, use conversa máxima **média** ou **longa**.
 2. No editor, abra a pasta do projeto e clique no ícone do MacClusterIA (ou `Cmd+Option+M`). O botão no topo abre a conversa em uma aba.
 
 ## O que ele faz
@@ -11,25 +11,27 @@ Um agente de programação no Antigravity e no VS Code, com a IA que roda nos se
 - Cria e edita arquivos, mostrando a diferença em verde e vermelho. **Desfazer** volta tudo o que a tarefa mudou.
 - Roda comandos, como os testes, e usa o resultado para continuar.
 - `@arquivo` junta um arquivo ou uma pasta à pergunta. O arquivo aberto e o trecho selecionado também podem ir.
-- Recebe arquivos de fora do projeto: PDF, Word, Excel, PowerPoint, imagem e texto. Use o clipe, cole, ou arraste segurando `Shift`. Tudo é lido neste Mac. De uma imagem ele lê só o texto; não enxerga a foto.
+- Recebe arquivos de fora do projeto: PDF, Word, Excel, PowerPoint, imagem e texto. Use o botão `+`, cole, ou arraste segurando `Shift`. Tudo é lido neste Mac. De uma imagem ele lê só o texto; não enxerga a foto.
+- Busca na internet e lê páginas e PDFs públicos quando precisa, pelo DuckDuckGo. Desligue no botão `+`. Pede o MonitorMac 2.4.0.
+- Consulta o MonitorMac: uso, temperatura, memória, programas abertos, Macs do cluster, tarefas e as conversas do IA Chat. Só lê. Pede o MonitorMac 2.4.0.
 - Segue as instruções de `AGENTS.md` ou `CLAUDE.md`, se o projeto tiver.
 - Guarda as conversas de cada projeto só neste Mac.
 
 ## Esforço
 
-O botão **Esforço** define quanto o modelo pensa antes de responder. Só aparecem os níveis que o modelo ligado aceita:
+No botão do modelo, o controle **Esforço** define quanto o modelo pensa antes de responder. Só aparecem os níveis que o modelo ligado aceita:
 
 | Modelo | Níveis |
 |---|---|
 | Qwen4 35B | Direto, Baixo, Alto, Máximo |
 | gpt-oss | Baixo, Médio, Alto |
 | Qwen3 | Direto, Pensar |
-| Qwen2.5 Coder | não tem; o botão some |
+| Qwen2.5 Coder | não tem; o controle some |
 
 ## Macs e ajustes
 
-- **Macs**, no painel do modelo: quem está no ar, a ligação, a temperatura, a memória livre e quanto do modelo está em cada um. Pede o MonitorMac 2.3.0 ou mais novo.
-- **Ajustes**, no botão do topo: atualizar sozinho pelo GitHub, procurar versão agora e quando ligar o modelo sozinho (ao enviar, ao abrir a conversa ou nunca).
+- **Macs**, no botão ao lado do modelo: quem está no ar, a ligação, a temperatura, a memória livre e quanto do modelo está em cada um. Em **Automático**, o modelo usa o mínimo de Macs, que é o mais rápido. Em **Escolher**, você marca quais entram, até todos. Escolher pede o MonitorMac 2.4.0.
+- **Ajustes**, no botão da caixa de mensagem: atualizar sozinho pelo GitHub, procurar versão agora e quando ligar o modelo sozinho (ao enviar, ao abrir a conversa ou nunca).
 
 Se a conexão entre os Macs cair no meio de uma resposta, a extensão espera o cluster se refazer e pede de novo.
 
@@ -37,15 +39,18 @@ Se a conexão entre os Macs cair no meio de uma resposta, a extensão espera o c
 
 | Modo | Editar arquivos | Rodar comandos |
 |---|---|---|
-| Perguntar antes de editar | pergunta | pergunta |
+| Perguntar | pergunta | pergunta |
 | Editar sozinho | não pergunta | pergunta |
+| Full | não pergunta | não pergunta |
 | Só planejar | não edita | não roda |
+
+O **Full** pede uma confirmação na primeira vez em cada projeto e fica fora do `Shift+Tab`, para ninguém entrar nele sem querer. Mesmo nele, os comandos mais óbvios de apagar o disco ou a sua pasta pessoal inteira ainda perguntam. **Desfazer** volta os arquivos editados, mas não o que um comando fez.
 
 ## Segurança
 
 - Só mexe dentro da pasta aberta no editor e nunca na pasta `.git`.
-- Arquivos que podem fazer o editor rodar programas, como os de `.vscode`, sempre pedem autorização.
+- Arquivos que podem fazer o editor rodar programas, como os de `.vscode`, pedem autorização em todos os modos, menos no Full.
 - Em pasta que você não marcou como confiável, só lê.
 - Um comando autorizado roda com as mesmas permissões que você tem no Terminal. Confira antes de clicar em **Rodar**.
 
-Para instalar: Extensões, menu `…`, **Instalar do VSIX**, e escolha o arquivo `MacClusterIA-2.2.1.vsix`. Depois disso ela se atualiza sozinha pelos releases do GitHub. Para cuidar disso à mão, desligue **Atualizar sozinho pelo GitHub** em Ajustes.
+Para instalar: Extensões, menu `…`, **Instalar do VSIX**, e escolha o arquivo `MacClusterIA-2.4.0.vsix`. Depois disso ela se atualiza sozinha pelos releases do GitHub. Para cuidar disso à mão, desligue **Atualizar sozinho pelo GitHub** em Ajustes.

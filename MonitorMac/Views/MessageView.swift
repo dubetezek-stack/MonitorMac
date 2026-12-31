@@ -7,6 +7,9 @@ struct MessageView: View {
     var redo: (() -> Void)?
     var asking: String?
     var decide: (Bool) -> Void = { _ in }
+    /// Aparelho onde a conversa mora, se não for este
+    var place: String?
+    var mayAllow = true
     @State private var open = false
     @State private var copied: String?
 
@@ -58,8 +61,11 @@ struct MessageView: View {
         let waiting = s.id == asking
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 7) {
-                Image(systemName: s.isTerminal ? "terminal" : "memorychip").foregroundStyle(waiting ? AppTheme.cpuSuper : AppTheme.cpuPerf)
-                Text(waiting ? "A IA quer rodar este comando neste Mac" : s.isTerminal ? "Terminal" : "Estado dos Macs").fontWeight(.semibold); Spacer()
+                Image(systemName: s.isTerminal ? "terminal" : s.name == WebTools.search ? "magnifyingglass" : s.name == WebTools.page ? "globe" : "memorychip").foregroundStyle(waiting ? AppTheme.cpuSuper : AppTheme.cpuPerf)
+                Text(waiting ? "A IA quer rodar este comando \(place.map { "em \($0)" } ?? "neste Mac")" : s.isTerminal ? "Terminal" : s.name == WebTools.search ? "Busca na internet" : s.name == WebTools.page ? "Página da internet" : "Estado dos Macs").fontWeight(.semibold).layoutPriority(1)
+                if s.name == WebTools.search { Text(s.value("busca")).foregroundStyle(AppTheme.textSecondary).lineLimit(1).truncationMode(.tail) }
+                if s.name == WebTools.page { let a = s.value("endereco"); if let u = URL(string: a), u.scheme?.hasPrefix("http") == true { Link(u.host() ?? a, destination: u).foregroundStyle(AppTheme.cpuPerf).lineLimit(1) } else { Text(a).lineLimit(1) } }
+                Spacer()
                 switch s.state {
                 case .running: if writing { ProgressView().controlSize(.mini) }
                 case .done: Image(systemName: "checkmark").foregroundStyle(AppTheme.gpuDevice).accessibilityLabel("Feito")
@@ -69,7 +75,8 @@ struct MessageView: View {
                 }
             }
             if s.isTerminal { Text(s.command).font(.system(size: 12.5, design: .monospaced)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).padding(10).background(Color(hex: 0x0D0F13)).clipShape(RoundedRectangle(cornerRadius: 7)) }
-            if waiting { HStack { Button("Rodar") { decide(true) }.buttonStyle(.borderedProminent).tint(AppTheme.cpuPerf); Button("Não rodar") { decide(false) }; Text("Confira antes: ele pode mudar ou apagar arquivos.").foregroundStyle(AppTheme.textSecondary) } }
+            if waiting, !mayAllow { HStack { Text("Autorize em \(place ?? "outro Mac").").foregroundStyle(AppTheme.textSecondary).fixedSize(horizontal: false, vertical: true); Spacer(); Button("Não rodar") { decide(false) }.buttonStyle(.bordered) } }
+            else if waiting { HStack { Button("Rodar") { decide(true) }.buttonStyle(.borderedProminent).tint(AppTheme.cpuPerf); Button("Não rodar") { decide(false) }; Text("Confira antes: ele pode mudar ou apagar arquivos.").foregroundStyle(AppTheme.textSecondary) } }
             else if let o = s.output, s.state != .denied { DisclosureGroup("Ver o resultado") { ScrollView { Text(o).font(.system(size: 11.5, design: .monospaced)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: 220) }.foregroundStyle(AppTheme.textSecondary) }
         }.font(.system(size: 12)).padding(12).background(AppTheme.bgCard).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous)).overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(waiting ? AppTheme.cpuSuper.opacity(0.7) : AppTheme.borderHairline))
     }
