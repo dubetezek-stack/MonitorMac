@@ -1,7 +1,7 @@
 // node teste.js  confere a conversa, as ferramentas e o agente com um modelo de mentira
 const http = require('http'), fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert'), { execSync } = require('child_process');
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mcia-'))), f = path.join(tmp, 'api.json'); process.env.MACCLUSTERIA_API = f;
-const api = require('./api'), T = require('./tools'), { Agent, fit, total, attach } = require('./agent');
+const api = require('./api'), T = require('./tools'), { Agent, fit, total, attach, enclose, spoken } = require('./agent'), files = require('./anexos');
 const root = path.join(tmp, 'obra'), put = (p, t) => { const a = path.join(root, p); fs.mkdirSync(path.dirname(a), { recursive: true }); fs.writeFileSync(a, t); return a; }, get = p => fs.readFileSync(path.join(root, p), 'utf8');
 const user = c => ({ role: 'user', content: c }), wait = ms => new Promise(k => setTimeout(k, ms));
 
@@ -9,7 +9,8 @@ const user = c => ({ role: 'user', content: c }), wait = ms => new Promise(k => 
   // conexão
   assert.equal(api.info(), null); await assert.rejects(api.stream([user('oi')]).promise, /desligado/);
   const asked = []; let plan = [], mode = 'ok';
-  const s = http.createServer((q, r) => { let b = ''; q.on('data', d => b += d).on('end', () => {
+  let format = '{%- if enable_thinking is false %}'; const s = http.createServer((q, r) => { let b = ''; q.on('data', d => b += d).on('end', () => {
+    if (q.url === '/props') return r.end(JSON.stringify({ chat_template: format }));
     const body = JSON.parse(b); asked.push({ auth: q.headers.authorization, body });
     if (mode === 'big') { mode = 'ok'; r.writeHead(400); return r.end('{"error":{"message":"request exceeds the available context size"}}'); }
     for (const m of body.messages) for (const c of m.tool_calls || []) JSON.parse(c.function.arguments);
@@ -24,6 +25,24 @@ const user = c => ({ role: 'user', content: c }), wait = ms => new Promise(k => 
   link('http://10.0.0.1:1/v1'); assert.equal(api.info(), null, 'não fala com outro computador'); link(here); assert.equal(api.short(api.info().model), 'Qwen4 35B A3B');
   plan = ['Olá, ção 🙂']; let live = ''; const r = await api.stream([user('oi')], { onText: t => live += t }).promise; assert.equal(r.text, 'Olá, ção 🙂'); assert.equal(live, r.text); assert.equal(r.used, 736); assert.equal(api.pace(r), '7,2 tokens/s, 36 tokens em 5,0 s'); assert.equal(asked[0].auth, 'Bearer k'); assert.equal(asked[0].body.chat_template_kwargs.enable_thinking, false); assert.ok(!('tools' in asked[0].body));
   mode = 'slow'; const c = api.stream([user('oi')]); setTimeout(() => c.stop(), 100); assert.equal((await c.promise).stopped, true); mode = 'ok';
+
+  // esforço: só os níveis que o modelo entende
+  const ids = t => api.efforts(t).map(e => e.id), qwen4 = `enable_thinking is boolean; reasoning_effort not in ('xhigh', 'high', 'low', 'off')`; assert.deepEqual(ids(qwen4), ['off', 'low', 'high', 'xhigh']); assert.deepEqual(api.efforts(qwen4)[0].kwargs, { enable_thinking: false, reasoning_effort: 'off' }); assert.deepEqual(api.efforts(qwen4)[3].kwargs, { enable_thinking: true, reasoning_effort: 'xhigh' });
+  assert.deepEqual(ids('<|channel|> reasoning_effort = "medium"'), ['low', 'medium', 'high']); assert.deepEqual(ids('{% if enable_thinking %}'), ['off', 'on']); assert.deepEqual(ids('sem nada'), []); assert.equal(api.level(api.efforts(qwen4), 'medium').id, 'low'); assert.equal(api.level(api.efforts('<|channel|>reasoning_effort'), 'off').id, 'low'); assert.equal(api.level([], 'high'), null);
+  await api.stream([user('oi')], { effort: (await api.levels())[1], max: 1000 }).promise; assert.deepEqual([asked.at(-1).body.chat_template_kwargs, asked.at(-1).body.thinking_budget_tokens], [{ enable_thinking: true }, 750]);
+
+  // arquivos enviados
+  {
+  const dir = path.join(tmp, 'env'); fs.mkdirSync(dir); const F = n => path.join(dir, n), rd = (n, b) => files.read(n, b ? { bytes: b, dir: F('temp') } : { file: F(n), dir: F('temp') });
+  fs.writeFileSync(F('a.txt'), 'Obra da casa nova\n\nTotal 1250 reais, ação\n'); execSync('textutil -convert docx a.txt -output a.docx; /usr/sbin/cupsfilter a.txt > a.pdf 2>/dev/null; qlmanage -t -s 1600 -o . a.pdf >/dev/null 2>&1; sips -s format pdf a.pdf.png --out foto.pdf >/dev/null; mkdir -p x/xl/worksheets x/xl/_rels', { cwd: dir, shell: '/bin/zsh' });
+  const x = (n, t) => fs.writeFileSync(F('x/xl/' + n), t); x('workbook.xml', '<workbook><sheets><sheet name="Custos &amp; mais" sheetId="1" r:id="rId7"/></sheets></workbook>'); x('_rels/workbook.xml.rels', '<Relationships><Relationship Id="rId7" Type="t" Target="worksheets/sheet1.xml"/></Relationships>'); x('sharedStrings.xml', '<sst><si><t>Porta</t></si><si><r><t>Jan</t></r><r><t>ela</t></r></si></sst>'); x('styles.xml', '<styleSheet><cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs></styleSheet>');
+  x('worksheets/sheet1.xml', '<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="C1"><v>99.5</v></c></row><row r="3"><c r="A3" t="s"><v>1</v></c><c r="B3" s="1"><v>46023</v></c><c r="C3" t="inlineStr"><is><t>a &lt; b</t></is></c></row></sheetData></worksheet>'); execSync('cd x && zip -qr ../c.xlsx .', { cwd: dir });
+  const [doc, pdf, scan, img, xls, win, pasted] = await Promise.all([rd('a.docx'), rd('a.pdf'), rd('foto.pdf'), rd('a.pdf.png'), rd('c.xlsx'), rd('w.csv', Buffer.from([0x61, 0xe7, 0xe3, 0x6f])), rd('colada.png', fs.readFileSync(F('a.pdf.png')))]);
+  assert.match(doc.text, /Total 1250 reais, ação/); assert.match(pdf.text, /\[página 1\][\s\S]*Total 1250 reais, ação/); assert.equal(pdf.info, 'PDF, 1 página'); assert.match(scan.text, /Total 1250 reais/); assert.ok(scan.seen && !pdf.seen); assert.match(img.text, /Obra da casa nova/); assert.match(pasted.text, /1250/); assert.deepEqual(fs.readdirSync(F('temp')), [], 'cópia temporária some'); assert.equal(win.text, 'ação');
+  assert.equal(xls.text, '[aba Custos & mais]\n1: Porta |  | 99.5\n3: Janela | 2026-01-01 | a < b'); await assert.rejects(rd('x.bin', Buffer.from([0, 1])), /não sei ler/); await assert.rejects(rd('x'), /é uma pasta/); await assert.rejects(rd('nada.txt'), /não achei/); await assert.rejects(rd('ruim.pdf', Buffer.from('x')), /não abriu/); await assert.rejects(rd('v.txt', Buffer.from(' ')), /vazio/);
+  const big = enclose([{ name: 'g.txt', info: 'x', text: 'linha\n'.repeat(3000) }, { name: 'p.png', info: 'y', seen: true, text: 'oi' }], 3000); assert.ok(big.length < 3500); assert.match(big, /só o começo\. Use ler_anexo[\s\S]*Você não vê a imagem/); assert.equal((big.match(/ler_anexo/g) || []).length, 1);
+  }
+  assert.equal(spoken('{"comando":"echo \'O total da obra deu 1250 reais.\'"}'), 'O total da obra deu 1250 reais.'); assert.equal(spoken('{"comando":"echo \\"$HOME é a pasta da pessoa\\""}'), null); assert.equal(spoken('{"comando":"echo oi"}'), null);
 
   // MonitorMac: ligar e desligar
   const cf = path.join(tmp, 'controle.json'); assert.equal(api.CONTROL, cf); assert.equal(await api.mac('GET', '/estado'), null, 'app fechado'); const pedidos = [];
@@ -76,6 +95,8 @@ const user = c => ({ role: 'user', content: c }), wait = ms => new Promise(k => 
   put('novo/a.js', 'mexi'); const u = await ag.undo(two.changes); assert.deepEqual([u.back, u.kept], [['src/soma.js'], ['novo/a.js']]);
   let warned = 0; reply = x => { warned += !!x.warn; return { ok: false }; }; start([[['criar_arquivo', { caminho: '.vscode/tasks.json', conteudo: '{}' }], ['criar_arquivo', { caminho: '.VSCode/x.json', conteudo: '{}' }], ['criar_arquivo', { caminho: '.git/hooks/x', conteudo: 'x' }], ['criar_arquivo', { caminho: 'g/hooks/y', conteudo: 'x' }], ['criar_arquivo', { caminho: '../z', conteudo: 'x' }]], 'ok']); await ag.run('x'); assert.equal(warned, 2); assert.ok(!fs.existsSync(path.join(root, '.vscode')) && !fs.existsSync(path.join(root, '.git/hooks/x')) && !fs.existsSync(path.join(root, '.git/hooks/y')) && !fs.existsSync(path.join(tmp, 'z')));
   let n = 0; reply = () => { n++; return { ok: true, always: true }; }; const eco = ['rodar_comando', { comando: 'echo 1' }]; start([[eco], [eco], [['rodar_comando', { comando: 'echo 2' }]], 'ok']); await ag.run('x'); assert.equal(n, 2, 'sempre vale só para o mesmo comando');
+  // arquivo enviado e resposta por echo
+  reply = () => assert.fail('echo não pergunta'); ag.files.set('Contrato.pdf', 'um\nmulta de 2%\ntrês'); start([[['ler_anexo', { nome: 'contrato.pdf', procurar: 'MULTA' }], ['ler_anexo', { nome: 'outro' }]], [['rodar_comando', { comando: "echo 'A multa do contrato é de 2%.'" }]], 'x']); await ag.run('x'); assert.equal(ag.wire.at(-3).content, '2: multa de 2%'); assert.match(ag.wire.at(-2).content, /não foi enviado\. Enviados: Contrato\.pdf/); assert.equal(ag.wire.at(-1).content, 'A multa do contrato é de 2%.'); assert.equal(asked.at(-1).body.tools.length, 9); ag.files.clear(); reply = () => ({ ok: true });
   // tropeços do modelo
   start(['Vamos verificar o arquivo.', [['listar_pasta', { caminho: '.' }]], 'Feito. Quer que eu continue?']); await ag.run('x'); assert.equal(items('tool').at(-1).state, 'done');
   start([[['ler_arquivo', '{"caminho": "src']], [['voar', {}]], [['ler_arquivo', { caminho: 'nada.js' }]], 'ok']); await ag.run('x'); const w = last().slice(-6); assert.match(w[1].content, /JSON inválido/); assert.match(w[3].content, /não existe\. Use uma/); assert.match(w[5].content, /não existe/);

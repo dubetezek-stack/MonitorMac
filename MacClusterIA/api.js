@@ -14,12 +14,32 @@ function info() {
 /** "Qwen4-35B-A3B-UD-Q4_K_M" vira "Qwen4 35B A3B" */
 const short = n => String(n || '').replace(/[-_.](UD|I?Q\d|BF16|F16|it|Instruct).*$/i, '').replace(/-/g, ' ');
 
+// MARK: Esforço. Só aparecem os níveis que o próprio modelo entende.
+const EFFORT = { off: ['Direto', 'Responde sem pensar. O mais rápido.'], minimal: ['Mínimo', 'Pensa o mínimo.'], low: ['Baixo', 'Pensa pouco. Bom para mudanças simples.'], medium: ['Médio', 'Equilíbrio entre pensar e responder.'], on: ['Pensar', 'Pensa antes de responder. Demora mais.'], high: ['Alto', 'Pensa bastante. Para erros difíceis.'], xhigh: ['Máximo', 'Pensa o quanto precisar. Pode demorar vários minutos.'], max: ['Máximo', 'Pensa o quanto precisar. Pode demorar vários minutos.'] };
+const RANK = { off: 0, minimal: 1, low: 2, medium: 3, on: 3.5, high: 4, xhigh: 5, max: 6 };
+/** Os níveis, lidos do formato de conversa que veio dentro do modelo. */
+function efforts(t) {
+  const has = x => new RegExp(`['"]${x}['"]`).test(t), sw = /enable_thinking/.test(t), l = (id, kwargs) => ({ id, kwargs });
+  if (!/reasoning_effort/.test(t)) return sw ? [l('off', { enable_thinking: false }), l('on', { enable_thinking: true })] : [];
+  const found = /<\|channel\|>/.test(t) ? [] : Object.keys(EFFORT).filter(x => x !== 'off' && x !== 'on' && has(x)), out = (found.length > 1 ? found : ['low', 'medium', 'high']).map(x => l(x, { ...(sw ? { enable_thinking: true } : {}), reasoning_effort: x }));
+  if (sw || has('off')) out.unshift(l('off', { ...(sw ? { enable_thinking: false } : {}), ...(has('off') ? { reasoning_effort: 'off' } : {}) })); return out;
+}
+/** O nível escolhido, ou o mais perto dele que este modelo tem. */
+const level = (list, want) => [...list].sort((a, b) => Math.abs(RANK[a.id] - RANK[want]) - Math.abs(RANK[b.id] - RANK[want]) || RANK[a.id] - RANK[b.id])[0] || null;
+let known = { key: '' };
+/** Pergunta ao motor uma vez por modelo ligado. */
+function levels() {
+  const i = info(); if (!i) return Promise.resolve([]); const key = i.url + i.key + i.model; if (known.key === key) return known.list;
+  const u = new URL(i.url), list = new Promise((ok, no) => http.get({ host: u.hostname, port: u.port, path: '/props', timeout: 8000, headers: { Authorization: 'Bearer ' + i.key } }, res => { const all = []; res.on('data', d => all.push(d)).on('error', no).on('end', () => { try { ok(efforts(String(JSON.parse(Buffer.concat(all).toString('utf8')).chat_template || ''))); } catch (e) { no(e); } }); }).on('timeout', function () { this.destroy(new Error('tempo')); }).on('error', no)).catch(() => { if (known.key === key) known = { key: '' }; return []; });
+  known = { key, list }; return list;
+}
+
 /** Uma resposta do modelo, aos poucos. Devolve { promise, stop }. A promessa traz { text, thought, calls, speed, tokens, used, finish, stopped }. */
-function stream(messages, { tools = null, think = false, max = 0, onText = () => {}, onThought = () => {}, onPace = () => {}, onCall = () => {} } = {}) {
+function stream(messages, { tools = null, effort = null, max = 0, onText = () => {}, onThought = () => {}, onPace = () => {}, onCall = () => {} } = {}) {
   const i = info(); let req, stopped = false;
   const promise = new Promise((ok, no) => {
     if (!i) return no(new Error(OFF));
-    const body = JSON.stringify({ stream: true, stream_options: { include_usage: true }, timings_per_token: true, messages, ...(tools && tools.length ? { tools } : {}), ...(max ? { max_tokens: max } : {}), ...(think ? {} : { chat_template_kwargs: i.quick || {} }) });
+    const body = JSON.stringify({ stream: true, stream_options: { include_usage: true }, timings_per_token: true, messages, ...(tools && tools.length ? { tools } : {}), ...(max ? { max_tokens: max } : {}), chat_template_kwargs: effort ? effort.kwargs : i.quick || {}, ...(effort && effort.id !== 'off' && max ? { thinking_budget_tokens: max * 0.75 | 0 } : {}) /* sempre sobra espaço para a resposta */ });
     const u = new URL(i.url + '/chat/completions'), calls = []; let text = '', thought = '', speed = 0, tokens = 0, used = 0, finish = '', rest = '', bad = '';
     const done = () => ok({ text, thought, calls: calls.filter(c => c && c.name), speed, tokens, used, finish, stopped });
     req = http.request({ host: u.hostname, port: u.port, path: u.pathname, method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), Authorization: 'Bearer ' + i.key } }, res => {
@@ -68,4 +88,4 @@ function mac(method, route, body) {
     req.end(data);
   });
 }
-module.exports = { mac, CONTROL, info, stream, pace, short, FILE, OFF };
+module.exports = { efforts, level, levels, EFFORT, mac, CONTROL, info, stream, pace, short, FILE, OFF };

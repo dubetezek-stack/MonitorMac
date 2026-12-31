@@ -10,7 +10,9 @@ final class AIControl {
     let cluster: AICluster, models: AIModels, file: URL
     var pick: (AIModel) -> Void = { UserDefaults.standard.set($0.id, forKey: "MonitorMac.AIModel") }
     private var listener: NWListener?
-    private var asked = Date.distantPast
+    private var asked = Date.distantPast, toured = Date.distantPast
+    /// A última resposta de cada Mac. `nil` por dentro: perguntou e ele não respondeu.
+    private var seen: [String: WorkerInfo?] = [:]
     private let key = (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
 
     init(cluster: AICluster = .shared, models: AIModels = .shared, file: URL = AIFiles.folder.appendingPathComponent("controle.json")) { self.cluster = cluster; self.models = models; self.file = file }
@@ -61,8 +63,11 @@ final class AIControl {
         case "POST /ligar":
             guard let m = models.list.first(where: { $0.id == q["id"] as? String }) else { return (404, ["erro": "Este modelo não está mais neste Mac"]) }
             guard AIFiles.engineVersion != nil else { return (409, ["erro": "Esta cópia do MonitorMac veio sem o motor de IA"]) }
-            if let n = q["contexto"] as? Int, Self.sizes.contains(where: { $0.0 == n }) { cluster.context = n }
+            let size = (q["contexto"] as? Int).flatMap { n in Self.sizes.contains { $0.0 == n } ? n : nil } ?? cluster.context
+            if cluster.isBusy, cluster.model?.id == m.id, cluster.context == size { return (200, state()) } // duas janelas do editor pediram o mesmo: não começa de novo
+            cluster.context = size
             pick(m); cluster.power(m); return (200, state())
+        case "GET /macs": return (200, ["macs": macs()])
         case "POST /desligar": cluster.stop(); return (200, state())
         default: return (404, ["erro": "pedido desconhecido"])
         }
@@ -70,11 +75,26 @@ final class AIControl {
 
     static let sizes = [(8192, "curta"), (16384, "média"), (32768, "longa"), (65536, "muito longa")]
 
+    /// Cada Mac do cluster, para a pessoa ver no editor. Os outros respondem em segundo plano; aqui vai o que já se sabe.
+    func macs() -> [[String: Any]] {
+        let others = cluster.peers.list.filter { $0.outboundSecret != nil && !$0.isPhone }, chosen = Set(cluster.chosen), here = TaskQueue.localID, mine = MacTools.mine
+        if Date().timeIntervalSince(toured) > 10 { toured = Date(); for p in others { Task { let i = await cluster.look(p.id); seen[p.id] = .some(i) } } }
+        func row(_ id: String, _ name: String, _ more: [String: Any?]) -> [String: Any] {
+            var o = more.compactMapValues { $0 }; o["id"] = id; o["nome"] = name; o["maximo"] = cluster.most(id) ?? o["maximo"]
+            if cluster.isBusy, let b = cluster.loads[id] { o["modelo"] = b }; return o
+        }
+        return [row(here, cluster.peers.myName, ["este": true, "estado": "no ar", "usar": true, "chip": mine?.chipName, "temp": mine?.cpuTempC, "livre": AIFiles.room()])] + others.map { p in
+            let known = seen[p.id], i = known ?? nil, old = i != nil && i?.engine != AIFiles.engineVersion
+            return row(p.id, p.name, ["estado": known == nil ? "procurando" : i == nil ? "sem resposta" : old ? "outra versão" : "no ar", "usar": chosen.contains(p.id), "chip": i?.chip, "temp": i?.temp, "livre": i?.room, "maximo": i?.gpuBytes, "ligacao": i == nil ? nil : cluster.dialer.via[p.id]?.name])
+        }
+    }
+
     func state() -> [String: Any] {
         if Date().timeIntervalSince(asked) > 20 { asked = Date(); cluster.refresh(); models.scan() }
         let ids = cluster.chosen, names = Dictionary(cluster.peers.list.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }).merging([TaskQueue.localID: cluster.peers.myName]) { $1 }
         func shares(_ s: [String: Int64], _ order: [String]) -> [[String: Any]] { order.compactMap { id in s[id].map { ["nome": names[id] ?? "Mac", "bytes": $0] } } }
-        var out: [String: Any] = ["contexto": cluster.context, "contextos": Self.sizes.map { ["valor": $0.0, "nome": $0.1] as [String: Any] }]
+        var out: [String: Any] = ["contexto": cluster.context, "contextos": Self.sizes.map { ["valor": $0.0, "nome": $0.1] as [String: Any] }, "app": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""]
+        if let p = UserDefaults.standard.string(forKey: "MonitorMac.AIModel") { out["preferido"] = p }
         switch cluster.state { case .off: out["estado"] = "desligado"; case .starting(let s): out["estado"] = "ligando"; out["texto"] = s; case .on: out["estado"] = "ligado"; case .failed(let s): out["estado"] = "falhou"; out["texto"] = s }
         if cluster.isBusy, let m = cluster.model { out["modelo"] = m.id; out["macs"] = shares(cluster.loads, cluster.parts.map(\.id)) }
         let waiting = ids.contains { cluster.memory[$0] == nil } // Mac dormindo ou ainda sem resposta: não dá para dizer que não cabe

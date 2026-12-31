@@ -2,7 +2,7 @@
   "name": "macclusteria",
   "displayName": "MacClusterIA",
   "description": "Agente de programação no editor com a IA que roda nos seus próprios Macs, sem internet.",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "publisher": "monitormac",
   "license": "MIT",
   "icon": "media/icone.png",
@@ -64,6 +64,14 @@
         "category": "MacClusterIA"
       },
       {
+        "command": "macclusteria.enviar",
+        "title": "MacClusterIA: Enviar arquivos…"
+      },
+      {
+        "command": "macclusteria.procurar",
+        "title": "MacClusterIA: Procurar atualização"
+      },
+      {
         "command": "macclusteria.explicar",
         "title": "MacClusterIA: Explicar a seleção"
       },
@@ -120,6 +128,21 @@
           "type": "boolean",
           "default": true,
           "description": "Instalar sozinho as versões novas publicadas no GitHub do MonitorMac."
+        },
+        "macclusteria.ligarSozinho": {
+          "type": "string",
+          "default": "enviar",
+          "enum": [
+            "enviar",
+            "abrir",
+            "nao"
+          ],
+          "enumDescriptions": [
+            "Quando você envia a primeira mensagem.",
+            "Assim que a conversa aparece, se o MonitorMac estiver aberto. Já ocupa a memória.",
+            "Nunca. Você liga pelo nome do modelo, embaixo da conversa."
+          ],
+          "description": "Quando ligar o modelo de IA sozinho."
         }
       }
     }

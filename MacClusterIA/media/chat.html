@@ -2,21 +2,24 @@
 <html lang="pt-BR">
 <head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="{{csp}}"><link rel="stylesheet" href="{{css}}"></head>
 <body>
-<header><button id="historia" class="topo" aria-haspopup="true" title="Conversas"><span id="titulo">Conversa nova</span><i class="seta"></i></button><button id="nova" class="mudo" title="Conversa nova" aria-label="Conversa nova">+</button></header>
+<header><button id="historia" class="topo" aria-haspopup="true" title="Conversas"><span id="titulo">Conversa nova</span><i class="seta"></i></button><button id="engrenagem" class="mudo" title="Ajustes e atualizações" aria-label="Ajustes e atualizações"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.5h6.2M11.8 4.5H14M2 11.5h2.2M7.8 11.5H14"/><circle cx="10" cy="4.5" r="1.8"/><circle cx="6" cy="11.5" r="1.8"/></svg><i id="novidade" hidden></i></button><button id="nova" class="mudo" title="Conversa nova" aria-label="Conversa nova">+</button></header>
 <div id="painel" hidden></div>
 <main id="lista"></main>
 <div id="pedido" role="alertdialog" aria-label="Autorização" hidden></div>
 <form id="form">
   <div id="fila" hidden></div>
   <div id="achados" role="listbox" hidden></div>
-  <div id="modelos" role="dialog" aria-label="Modelos" hidden></div>
+  <div id="modelos" role="dialog" aria-label="Modelos, Macs e ajustes" hidden></div>
+  <div id="niveis" role="menu" aria-label="Esforço" hidden></div>
   <div class="caixa">
+    <div id="anexos" hidden></div>
     <textarea id="texto" rows="1" aria-label="Mensagem"></textarea>
     <div class="linha">
+      <button type="button" id="anexar" class="ficha icone" title="Enviar arquivos: PDF, Word, Excel, imagem ou texto. Também dá para colar, ou arrastar segurando Shift." aria-label="Enviar arquivos"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.2 7.3 7.9 12.6a3.1 3.1 0 0 1-4.4-4.4l5.6-5.6a2.1 2.1 0 0 1 3 3L6.6 11a1 1 0 0 1-1.5-1.5l5-4.9"/></svg></button>
       <button type="button" id="arroba" class="ficha" title="Juntar um arquivo do projeto">@</button>
       <button type="button" id="arquivo" class="ficha corta"></button>
       <span class="vao"></span>
-      <button type="button" id="pensar" class="ficha" title="Pensa antes de responder. Demora mais.">Pensar</button>
+      <button type="button" id="esforco" class="ficha" aria-haspopup="true" title="Quanto o modelo pensa antes de responder" hidden></button>
       <button type="submit" id="enviar" aria-label="Enviar"></button>
     </div>
   </div>

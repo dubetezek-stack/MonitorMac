@@ -18,7 +18,8 @@ const WRITE = [
   tool('criar_arquivo', 'Cria um arquivo com o conteúdo completo. Para mudar um que já existe, prefira editar_arquivo.', { caminho: s('Arquivo'), conteudo: s('Conteúdo completo') }, ['caminho', 'conteudo']),
   tool('rodar_comando', 'Roda um comando zsh e devolve o que ele mostrou. Já roda na raiz do projeto: não use cd para chegar nela. A pessoa vê o comando e decide. Não serve para comandos que pedem teclado ou ficam abertos.', { comando: s('O comando completo') }, ['comando']),
 ];
-const NAMES = new Set([...READ, ...WRITE].map(t => t.function.name));
+const FILES = [tool('ler_anexo', 'Lê um arquivo que a pessoa enviou na conversa, por partes ou procurando um texto.', { nome: s('Nome do arquivo enviado'), inicio: n('Primeira linha, a partir de 1'), fim: n('Última linha'), procurar: s('Mostra só as linhas com este texto (opcional)') }, ['nome'])];
+const NAMES = new Set([...READ, ...WRITE, ...FILES].map(t => t.function.name));
 
 class ToolError extends Error {}
 const fail = m => { throw new ToolError(m); };
@@ -186,4 +187,4 @@ function written(t) {
   return rest.slice(first).trim() ? null : { calls: out, text: rest.trim() };
 }
 
-module.exports = { READ, WRITE, NAMES, Project, ToolError, text, cut, list, slice, find, grep, replace, diff, refusal, shell, written };
+module.exports = { READ, WRITE, FILES, NAMES, Project, ToolError, text, cut, list, slice, find, grep, replace, diff, refusal, shell, written };

@@ -29,7 +29,7 @@ class Agent {
   /**
    * host: roots(), trusted(), read(abs) (o texto que está no editor, se aberto), write(abs, texto), remove(abs), errors(abs|null), emit(evento)
    */
-  constructor({ api, host }) { this.api = api; this.host = host; this.mode = 'perguntar'; this.think = false; this.seconds = 180; this.reset(); }
+  constructor({ api, host }) { this.api = api; this.host = host; this.mode = 'perguntar'; this.effort = 'off'; this.files = new Map(); this.seconds = 180; this.reset(); }
   reset(wire = []) { this.stop(); this.wire = wire; this.seen = new Set(); this.allowed = new Set(); this.ratio = 3; this.full = 0; this.intro = null; }
 
   get project() { const r = this.host.roots(), k = r.join('\n'); if (!this._p || this._k !== k) { this._p = new T.Project(r); this._k = k; } return this._p; }
@@ -59,7 +59,7 @@ Você tem ferramentas para trabalhar no projeto. Regras:
 - Cite arquivos como \`pasta/arquivo.js:12\`.
 - No fim, diga em poucas linhas o que mudou.` + (!w ? '\nEsta pasta ainda não é confiável no editor: você só pode ler.' : this.mode === 'plano' ? '\nModo só planejar: não mude nada. Leia o que precisar e apresente um plano curto, com os arquivos e as mudanças.' : '') + this.intro : '\nNenhuma pasta está aberta no editor, então você só pode conversar. Para mexer em um projeto, a pessoa precisa abrir uma pasta.');
   }
-  get tools() { return !this.project.roots.length ? [] : this.mode === 'plano' || !this.host.trusted() ? T.READ : [...T.READ, ...T.WRITE]; }
+  get tools() { return [...(!this.project.roots.length ? [] : this.mode === 'plano' || !this.host.trusted() ? T.READ : [...T.READ, ...T.WRITE]), ...(this.files.size ? T.FILES : [])]; }
 
   /** Uma tarefa inteira. `content` é o que o modelo lê. */
   async run(content) {
@@ -69,6 +69,7 @@ Você tem ferramentas para trabalhar no projeto. Regras:
         if (round >= 60) { note = 'Parei depois de 60 passos. Escreva "continue" para seguir'; break; }
         const r = await this.reply(); words += r.tokens; if (r.speed) fast = r.speed;
         let { calls, text } = r; if (!calls.length && this.tools.length) { const w = T.written(text); if (w) { calls = w.calls; text = w.text; emit({ type: 'item', item: { id: r.item, kind: 'text', text } }); } }
+        const said = calls.length === 1 && calls[0].name === 'rodar_comando' && spoken(calls[0].args); if (said) { calls = []; emit({ type: 'item', item: { id: r.item, kind: 'text', text: text = text.trim() ? `${text.trim()}\n\n${said}` : said } }); }
         calls = calls.slice(0, 8).map(c => ({ id: 'c' + id(), type: 'function', function: { name: c.name, arguments: c.args || '{}' } })); let broken = new Set();
         for (const c of calls) { try { const a = JSON.parse(c.function.arguments); if (!a || typeof a !== 'object' || Array.isArray(a)) throw 0; } catch { c.function.arguments = '{}'; broken.add(c.id); } } // o motor recusa a conversa se o pedido guardado for inválido
         if (text.trim() || calls.length) this.wire.push({ role: 'assistant', content: text, ...(calls.length ? { tool_calls: calls } : {}) });
@@ -91,12 +92,12 @@ Você tem ferramentas para trabalhar no projeto. Regras:
   }
 
   async reply() {
-    const emit = this.host.emit, context = this.api.info()?.context || 8192, tools = this.tools, head = { role: 'system', content: await this.system() }, fixed = head.content.length + JSON.stringify(tools).length, room = Math.min(8192, context * 0.3 | 0);
+    const emit = this.host.emit, context = this.api.info()?.context || 8192, tools = this.tools, head = { role: 'system', content: await this.system() }, fixed = head.content.length + JSON.stringify(tools).length, effort = this.api.level(await this.api.levels(), this.effort), deep = effort && effort.id !== 'off', room = Math.min(deep ? 16384 : 8192, context * (deep ? 0.4 : 0.3) | 0);
     let budget = Math.max(3000, (context - room - 200) * this.ratio - fixed), lost;
     for (let go = 0; go < 4; go++) {
       const item = id(), mind = id(); this.wire = fit(this.wire, budget); let said = false, thought = false, last = 0;
       const chars = fixed + total(this.wire); if (this.halted) return { calls: [], text: '', tokens: 0, item };
-      this.live = this.api.stream([head, ...this.wire], { tools, think: this.think, max: room,
+      this.live = this.api.stream([head, ...this.wire], { tools, effort, max: room,
         onText: t => { if (!said) { if (!t.trim()) return; said = true; emit({ type: 'item', item: { id: item, kind: 'text', text: '' } }); } emit({ type: 'delta', id: item, text: t }); },
         onThought: t => { if (!thought) { thought = true; emit({ type: 'item', item: { id: mind, kind: 'thought', text: '' } }); } emit({ type: 'delta', id: mind, text: t }); },
         onPace: p => { if (Date.now() - last > 250) { last = Date.now(); emit({ type: 'pace', text: this.api.pace(p) }); } },
@@ -116,7 +117,7 @@ Você tem ferramentas para trabalhar no projeto. Regras:
 
   async perform(c) {
     const name = c.function.name, a = JSON.parse(c.function.arguments), p = this.project, context = this.api.info()?.context || 8192, most = Math.max(2500, Math.min(40_000, context * 0.7 | 0)), git = this.host.trusted();
-    const item = { id: id(), kind: 'tool', name, target: String(a.caminho ?? a.padrao ?? a.texto ?? a.comando ?? '').slice(0, 4000), state: 'running' }, show = o => { Object.assign(item, o); this.host.emit({ type: 'item', item: { ...item } }); };
+    const item = { id: id(), kind: 'tool', name, target: String(a.caminho ?? a.padrao ?? a.texto ?? a.comando ?? a.nome ?? '').slice(0, 4000), state: 'running' }, show = o => { Object.assign(item, o); this.host.emit({ type: 'item', item: { ...item } }); };
     try {
       if (!this.tools.some(t => t.function.name === name)) T.NAMES.has(name) ? fail('Agora você só pode ler.') : fail(`A ferramenta ${name} não existe. Use uma destas: ${this.tools.map(t => t.function.name).join(', ')}.`);
       if (name === 'rodar_comando') return await this.command(a.comando, item, show, most);
@@ -127,6 +128,7 @@ Você tem ferramentas para trabalhar no projeto. Regras:
       if (name === 'procurar_arquivos') r = await T.find(p, a.padrao, git);
       if (name === 'procurar_texto') r = await T.grep(p, a.texto, a.pasta, git, () => this.halted);
       if (name === 'ver_erros') { const e = this.host.errors(a.caminho ? p.resolve(a.caminho) : null); r = { out: e.map(x => `${p.rel(x.path)}:${x.line}: ${x.error ? 'erro' : 'aviso'}: ${x.text}`).slice(0, 60).join('\n') || 'O editor não aponta nenhum erro nos arquivos abertos. Isso não roda os testes: para isso, use rodar_comando.', sum: e.length ? `${e.length} ${e.length === 1 ? 'problema' : 'problemas'}` : 'nenhum' }; }
+      if (name === 'ler_anexo') { const k = find(this.files, a.nome), t = this.files.get(k); if (t === undefined) fail(`Esse arquivo não foi enviado. Enviados: ${[...this.files.keys()].join(', ')}.`); const q = String(a.procurar || '').toLowerCase(); if (q) { const hit = t.split('\n').flatMap((l, i) => l.toLowerCase().includes(q) ? [`${i + 1}: ${l.trim().slice(0, 400)}`] : []); r = { out: hit.slice(0, 60).join('\n') || 'Nada encontrado.', sum: `${hit.length} ${hit.length === 1 ? 'resultado' : 'resultados'}` }; } else r = T.slice(t, a.inicio, a.fim, most); }
       const out = T.cut(r.out, most + 400); show({ state: 'done', sum: r.sum, output: T.cut(r.out, 8000) }); return out;
     } catch (e) { const why = e instanceof T.ToolError ? e.message : `Não deu certo: ${e.message}`; show({ state: 'failed', sum: why }); return 'Erro: ' + why; }
   }
@@ -172,6 +174,14 @@ Você tem ferramentas para trabalhar no projeto. Regras:
   }
 }
 const fail = m => { throw new T.ToolError(m); };
+const find = (files, n) => files.has(n) ? n : [...files.keys()].find(k => k.toLowerCase() === path.basename(String(n || '')).toLowerCase());
+/** Modelos menores às vezes "respondem" com um echo do próprio texto. Isso é a resposta, não um comando. */
+function spoken(args) { let c; try { c = JSON.parse(args).comando; } catch { return null; } const m = String(c || '').trim().match(/^echo\s+(?:'([^']*)'|"([^"$`\\]*)")$/), s = m && (m[1] ?? m[2]); return s && s.length > 20 ? s : null; }
+
+/** Os arquivos enviados, com o quanto couber. O resto fica na ferramenta ler_anexo. */
+function enclose(list, most) {
+  let left = most; return list.map((f, i) => { const r = T.slice(f.text, 1, 0, Math.max(600, left / (list.length - i) | 0)); left = Math.max(0, left - r.out.length); return `\n\nArquivo enviado pela pessoa: ${f.name} (${f.info})${f.seen ? '. Você não vê a imagem, só o texto lido dela, que pode ter erros' : ''}\n\`\`\`\n${r.out}\n\`\`\`${/^(linhas \d|só o começo)/.test(r.sum) ? '\nIsso é só o começo. Use ler_anexo para ver o resto ou procurar um texto nele.' : ''}`; }).join('');
+}
 
 /** "@pasta/arquivo.js" no texto vira o conteúdo junto da pergunta. */
 async function attach(text, project, read, most) {
@@ -180,4 +190,4 @@ async function attach(text, project, read, most) {
   return { content: out.length ? `${text}\n\n${out.join('\n\n')}` : text, count: out.length };
 }
 
-module.exports = { Agent, fit, total, attach, MODES };
+module.exports = { enclose, spoken, Agent, fit, total, attach, MODES };

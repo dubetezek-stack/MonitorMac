@@ -297,9 +297,11 @@ enum TasksSelfTest {
         let bad = await ask("GET", "/estado", key: "x"), web = await ask("POST", "/desligar", key: key, origin: "https://site.com"); check(bad.0 == 401 && web.0 == 401, "sem a chave ou vindo de um site, recusa")
         _ = await wait(8) { !ms.list.isEmpty }; let s = await ask("GET", "/estado", key: key); check(s.0 == 200 && s.1["estado"] as? String == "desligado" && (s.1["modelos"] as? [[String: Any]])?.count == ms.list.count, "lista \(ms.list.count) modelos")
         for m in s.1["modelos"] as? [[String: Any]] ?? [] { say("      \(m["nome"] ?? "") \(m["onde"] ?? "") \((m["macs"] as? [[String: Any]] ?? []).map { "\($0["nome"] ?? "") \(Formatters.gb($0["bytes"] as? Int64 ?? 0))" })") }
+        let l = await ask("GET", "/macs", key: key), one = (l.1["macs"] as? [[String: Any]])?.first; check(l.0 == 200 && one?["este"] as? Bool == true && (one?["livre"] as? Int64 ?? 0) > 0 && (one?["maximo"] as? Int64 ?? 0) > 0, "lista os Macs do cluster")
         let no = await ask("POST", "/ligar", ["id": "/etc/passwd"], key: key); check(no.0 == 404 && !c.isBusy, "só liga modelo da lista")
         guard let model, ms.list.contains(where: { $0.id == model }) else { return }
         let on = await ask("POST", "/ligar", ["id": model, "contexto": 8192], key: key); check(on.1["estado"] as? String == "ligando" && chosen == model && c.context == 8192, "ligando pela extensão"); check(await wait(60) { c.isOn }, "ligou: \(c.state)")
+        let again = await ask("POST", "/ligar", ["id": model, "contexto": 8192], key: key); check(again.1["estado"] as? String == "ligado", "pedir de novo o mesmo modelo não religa")
         let now = await ask("GET", "/estado", key: key), use = (now.1["macs"] as? [[String: Any]])?.first?["bytes"] as? Int64 ?? 0, plan = AICluster.need(ms.list.first { $0.id == model }!, context: 8192); check(use > 1_000_000_000 && Double(abs(use - plan)) < 0.35 * Double(plan), "memória de verdade \(Formatters.gb(use)), previsão \(Formatters.gb(plan))")
         let off = await ask("POST", "/desligar", key: key); check(off.1["estado"] as? String == "desligado" && !c.isBusy, "desligou pela extensão"); _ = await wait(6) { !AIFiles.isOpen(18765) }
     }
