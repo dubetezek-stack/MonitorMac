@@ -334,6 +334,9 @@ final class TaskQueue: ObservableObject, Identifiable {
 
     private func sign(_ q: inout TaskWire.Request, _ id: String) { if let s = peers.list.first(where: { $0.id == id })?.outboundSecret { q.sign(s) } }
 
+    /// A rede mudou: volta a tentar todos os caminhos já, sem esperar os 30 s.
+    func forgive() { badRoutes = [:] }
+
     /// Tenta do caminho mais rápido para o mais lento. Se um cair, usa o próximo e volta a tentar o rápido depois de 30 s.
     private func connect(_ id: String) async throws -> TaskLink {
         guard let peer = peers.list.first(where: { $0.id == id }), let secret = peer.outboundSecret else { throw TaskError(.worker, "Este Mac não está mais autorizado") }

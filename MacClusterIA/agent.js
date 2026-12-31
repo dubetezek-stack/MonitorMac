@@ -63,11 +63,12 @@ Você tem ferramentas para trabalhar no projeto. Regras:
 
   /** Uma tarefa inteira. `content` é o que o modelo lê. */
   async run(content) {
-    this.halted = false; this.changes = new Map(); this.wire.push({ role: 'user', content }); const emit = this.host.emit, t0 = Date.now(), past = []; let words = 0, fast = 0, note = '', bad = false, again = 0;
+    this.halted = false; this.changes = new Map(); this.wire.push({ role: 'user', content }); const emit = this.host.emit, t0 = Date.now(), past = []; let revived = 0, words = 0, fast = 0, note = '', bad = false, again = 0;
     try {
       for (let round = 0; ; round++) {
         if (round >= 60) { note = 'Parei depois de 60 passos. Escreva "continue" para seguir'; break; }
-        const r = await this.reply(); words += r.tokens; if (r.speed) fast = r.speed;
+        let r; try { r = await this.reply(); } catch (e) { if (e.big || this.halted || revived++ >= 3 || !await this.host.revive?.()) throw e; if (e.item) emit({ type: 'item', item: { id: e.item, kind: 'text', text: '' } }); if (this.halted) break; continue; } // o cluster se refez: pede de novo
+        words += r.tokens; if (r.speed) fast = r.speed;
         let { calls, text } = r; if (!calls.length && this.tools.length) { const w = T.written(text); if (w) { calls = w.calls; text = w.text; emit({ type: 'item', item: { id: r.item, kind: 'text', text } }); } }
         const said = calls.length === 1 && calls[0].name === 'rodar_comando' && spoken(calls[0].args); if (said) { calls = []; emit({ type: 'item', item: { id: r.item, kind: 'text', text: text = text.trim() ? `${text.trim()}\n\n${said}` : said } }); }
         calls = calls.slice(0, 8).map(c => ({ id: 'c' + id(), type: 'function', function: { name: c.name, arguments: c.args || '{}' } })); let broken = new Set();
@@ -105,7 +106,7 @@ Você tem ferramentas para trabalhar no projeto. Regras:
       try {
         const r = await this.live.promise; if (r.used) { this.full = Math.min(1, r.used / context); const read = r.used - r.tokens; if (read > 500) this.ratio = Math.max(2, Math.min(4, chars / read * 0.95)); emit({ type: 'full', value: this.full }); }
         return { ...r, item };
-      } catch (e) { lost = e; if (!e.big) throw e; budget = Math.min(budget, chars - fixed) * 0.55; } finally { this.live = null; }
+      } catch (e) { lost = e; if (said) e.item = item; if (!e.big) throw e; budget = Math.min(budget, chars - fixed) * 0.55; } finally { this.live = null; }
     }
     throw lost;
   }

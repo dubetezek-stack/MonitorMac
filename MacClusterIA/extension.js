@@ -45,7 +45,7 @@ class Chat {
       },
       settle: async abs => { try { await vscode.workspace.openTextDocument(vscode.Uri.file(abs)); } catch { return; } await new Promise(ok => { const t = setTimeout(done, 1500), w = vscode.languages.onDidChangeDiagnostics(e => { if (e.uris.some(u => u.fsPath === abs)) setTimeout(done, 250); }); function done() { clearTimeout(t); w.dispose(); ok(); } }); },
       preview: (i, rel, before, after) => { const name = path.basename(rel); this.texts.set(`/${i}/antes/${name}`, before); this.texts.set(`/${i}/depois/${name}`, after); if (this.texts.size > 120) for (const k of [...this.texts.keys()].slice(0, 20)) this.texts.delete(k); },
-      emit: e => this.event(e),
+      emit: e => this.event(e), revive: () => this.revive(),
     };
   }
 
@@ -112,12 +112,12 @@ class Chat {
   /** O último que a pessoa usou aqui, o escolhido no MonitorMac ou o primeiro que cabe. */
   best(s) { const fit = s.modelos.filter(m => m.onde !== 'nao'), by = i => i && fit.find(m => m.id === i); return by(this.ctx.globalState.get('modelo')) || by(s.preferido) || fit[0] || null; }
   /** Antes de responder: se o modelo está desligado, liga e espera, contando o andamento na conversa. */
-  async ready() {
-    if (api.info()) return; if (this.start === 'nao') throw new Error(api.OFF);
+  async ready(again = false) {
+    if (api.info()) return; if (!again && this.start === 'nao') throw new Error(api.OFF);
     const item = { id: id(), kind: 'ligar', state: 'running', name: 'o modelo', text: 'Falando com o MonitorMac' }, t0 = Date.now(), show = o => { if (Object.keys(o).some(k => o[k] !== item[k]) || !this.now.items.some(x => x.id === item.id)) this.event({ type: 'item', item: Object.assign(item, o) }); }, nap = () => new Promise(k => setTimeout(k, 600)); show({}); this.waking = true;
     try {
       let s = await this.wake();
-      if (s.estado !== 'ligado' && s.estado !== 'ligando' && !this.quit) { const b = this.best(s); if (!b) throw new Error(s.modelos.length ? 'Nenhum modelo cabe na memória com a conversa máxima atual. Escolha uma menor ou baixe um modelo menor.' : 'Nenhum modelo neste Mac. Baixe um no MonitorMac, em IA Config.'); s = await api.mac('POST', '/ligar', { id: b.id }); }
+      if (s.estado !== 'ligado' && s.estado !== 'ligando' && !this.quit && !again) { const b = this.best(s); if (!b) throw new Error(s.modelos.length ? 'Nenhum modelo cabe na memória com a conversa máxima atual. Escolha uma menor ou baixe um modelo menor.' : 'Nenhum modelo neste Mac. Baixe um no MonitorMac, em IA Config.'); s = await api.mac('POST', '/ligar', { id: b.id }); }
       for (;;) {
         if (!s) throw new Error('O MonitorMac fechou antes de ligar o modelo.'); this.mac = s; this.refresh(); const m = s.modelos.find(x => x.id === s.modelo); if (this.quit) return show({ state: 'denied', text: '' });
         if (s.estado === 'ligado' && api.info()) { show({ state: 'done', name: m ? api.short(m.nome) : item.name, text: `${Math.max(1, Math.round((Date.now() - t0) / 1000))} s` }); break; }
@@ -128,6 +128,14 @@ class Chat {
     this.efforts = await api.levels();
   }
 
+  /** A resposta caiu no meio. Se o MonitorMac está refazendo o cluster, espera e diz que dá para continuar. */
+  async revive() {
+    for (let i = 0; i < 8 && !this.quit; i++) {
+      const s = await api.mac('GET', '/estado').catch(() => null); if (!s) return false; if (s.estado === 'ligando') { await this.ready(true); return !this.quit && !!api.info(); }
+      if (s.estado !== 'ligado') return false; await new Promise(k => setTimeout(k, 500));
+    }
+    return !this.quit && !!api.info();
+  }
   /** Pergunta o estado ao MonitorMac. Rápido enquanto liga, devagar no resto, nada com a conversa escondida. */
   async look() {
     clearTimeout(this.timer); if (this.gone) return; const old = JSON.stringify(this.mac || null);

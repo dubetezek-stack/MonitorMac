@@ -286,5 +286,7 @@ final class TaskBrowser: ObservableObject {
         guard let m = macs.first(where: { $0.id == id }), let e = m.taskEndpoint else { return [] }
         return LocalNet.routes(m.addresses, port: m.port, mine: nets, speeds: m.speeds) + [TaskRoute(endpoint: e, kind: .auto)]
     }
+    /// O macOS nem sempre avisa quando o Thunderbolt volta, porque a internet continua no Wi-Fi.
+    func refresh() async { let n = await Task.detached { LocalNet.all() }.value; if n != nets { nets = n } }
     func best(_ id: String) -> TaskRoute.Kind? { routes(id).first?.kind }
 }

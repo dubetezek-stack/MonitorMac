@@ -1,4 +1,6 @@
 import Foundation
+import IOKit.ps
+import IOKit.pwr_mgt
 import Network
 
 struct PairPrompt: Identifiable, Equatable {
@@ -14,7 +16,7 @@ struct HelpingNow: Identifiable, Equatable { let id: UUID; let name: String; let
 @MainActor
 final class TaskWorker: ObservableObject {
     static let shared = TaskWorker(peers: .shared, gate: .shared)
-    private static let helpKey = "MonitorMac.TasksHelp", phoneKey = "MonitorMac.TasksPhone", hiddenKey = "MonitorMac.TasksHidden"
+    private static let helpKey = "MonitorMac.TasksHelp", phoneKey = "MonitorMac.TasksPhone", hiddenKey = "MonitorMac.TasksHidden", readyKey = "MonitorMac.StayReady"
 
     let peers: TaskPeers
     let gate: LaneGate
@@ -22,6 +24,13 @@ final class TaskWorker: ObservableObject {
     @Published private(set) var phone = false
     /// Aparece para os outros Macs e para o iPhone, para poder ser adicionado. Entrar sempre depende de confirmar aqui.
     @Published private(set) var visible = false
+    /// Na tomada, não deixa este Mac dormir enquanto ele ajuda o cluster. A tela pode apagar ou mostrar a proteção de tela: a IA continua.
+    @Published var ready = UserDefaults.standard.object(forKey: readyKey) as? Bool ?? true { didSet { if remembers { UserDefaults.standard.set(ready, forKey: Self.readyKey) }; keepReady() } }
+    @Published private(set) var awake = false
+    var plugged: () -> Bool = { IOPSGetProvidingPowerSourceType(IOPSCopyPowerSourcesInfo()?.takeRetainedValue())?.takeUnretainedValue() as String? == kIOPSACPowerValue }
+    private var hold: StayAwake?
+    private var pulse: Task<Void, Never>?
+    private var told: [LocalNet] = []
     let ai = AIHelper()
     @Published private(set) var lending: String?
     /// Trabalhando ou conversando para outro aparelho
@@ -61,6 +70,18 @@ final class TaskWorker: ObservableObject {
         if remember { UserDefaults.standard.set(helps, forKey: Self.helpKey); UserDefaults.standard.set(phone, forKey: Self.phoneKey); UserDefaults.standard.set(!visible, forKey: Self.hiddenKey) }
         if !helps { stopCurrent() }
         if helps || phone || visible { listen() } else { close() }
+        keepReady()
+    }
+
+    /// Dormir desliga o Thunderbolt, e isso derruba também a conexão entre os outros Macs do cluster.
+    private func keepReady() {
+        let on = ready && helps && peers.list.contains { $0.inboundSecret != nil && !$0.isPhone } && plugged()
+        if on, hold == nil { hold = StayAwake("Pronto para o cluster de IA") }; if on { StayAwake.wakeFully() }
+        if !on, let h = hold { h.end(); hold = nil }
+        if awake != on { awake = on }
+        if !helps { pulse?.cancel(); pulse = nil } else if pulse == nil {
+            pulse = Task { [weak self] in while !Task.isCancelled { try? await Task.sleep(for: .seconds(10)); guard let self, !Task.isCancelled else { return }; self.keepReady(); let n = await Task.detached { LocalNet.all() }.value; if n != self.told { self.told = n; self.advertise() } } } // o macOS nem sempre avisa que o Thunderbolt voltou
+        }
     }
 
     func stopCurrent() { runners.values.forEach { $0.stop() }; ai.close() }
@@ -211,7 +232,7 @@ final class TaskWorker: ObservableObject {
             case "fazer": try await work(q, link, peer)
             case "vigia": // fica acordado enquanto a tarefa do outro Mac durar
                 try await link.send(json: TaskWire.Reply())
-                let a = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Ajudando outro Mac"); defer { ProcessInfo.processInfo.endActivity(a) }
+                let a = StayAwake("Ajudando outro Mac"); defer { a.end() }
                 _ = try? await link.receive(1, timeout: 7 * 86400)
             case "ia": try await lend(link, peer, near: q.near == true)
             case "tunel": try await ai.pipe(link, from: peer.id)
@@ -232,8 +253,8 @@ final class TaskWorker: ObservableObject {
     private func lend(_ link: TaskLink, _ peer: TaskPeer, near: Bool) async throws {
         if let why = gate.refusal(.gpu, remote: true) { throw TaskError(.refused, why) }
         let e = try await ai.open(for: peer.id, keep: !near); gate.enter(.gpu, e); lending = peer.name
-        let awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled, .latencyCritical], reason: "Cluster de IA")
-        defer { gate.leave(.gpu, e); ai.close(); lending = nil; ProcessInfo.processInfo.endActivity(awake) }
+        let awake = StayAwake("Cluster de IA", urgent: true)
+        defer { gate.leave(.gpu, e); ai.close(); lending = nil; awake.end() }
         e.onExit = { _, _ in link.close() }
         try await link.send(json: TaskWire.Reply())
         _ = try? await link.receive(1, timeout: 30 * 86400)
@@ -264,7 +285,7 @@ final class TaskWorker: ObservableObject {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("monitormac-tarefa-\(id.uuidString)", isDirectory: true)
         defer { gate.leave(lane, r); runners[id] = nil; working.removeAll { $0.id == id }; try? FileManager.default.removeItem(at: folder) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        let awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Tarefa de outro Mac"); defer { ProcessInfo.processInfo.endActivity(awake) }
+        let awake = StayAwake("Tarefa de outro Mac"); defer { awake.end() }
 
         let input: URL
         if spec.kind == .blender {
@@ -307,4 +328,26 @@ final class TaskWorker: ObservableObject {
 final class StepState: @unchecked Sendable {
     private let lock = NSLock(); private var v = (0.0, "Começando")
     var value: (Double, String) { get { lock.withLock { v } } set { lock.withLock { v = newValue } } }
+}
+
+/// Segura o Mac acordado enquanto há trabalho. Chamado pela rede, o Mac acorda só pela metade (tela apagada, "DarkWake") e volta a dormir em segundos, mesmo com o pedido comum de não dormir.
+/// Por isso há também o pedido mais forte, que só vale na tomada, e o despertar completo. Fechar a tampa continua fazendo dormir.
+final class StayAwake {
+    private var activity: NSObjectProtocol?, strong = IOPMAssertionID(0)
+    init(_ reason: String, urgent: Bool = false) {
+        activity = ProcessInfo.processInfo.beginActivity(options: urgent ? [.userInitiated, .idleSystemSleepDisabled, .latencyCritical] : [.userInitiated, .idleSystemSleepDisabled], reason: reason)
+        IOPMAssertionCreateWithName(kIOPMAssertionTypePreventSystemSleep as CFString, IOPMAssertionLevel(kIOPMAssertionLevelOn), reason as CFString, &strong)
+        Self.wakeFully()
+    }
+    func end() { if let a = activity { ProcessInfo.processInfo.endActivity(a); activity = nil }; if strong != 0 { IOPMAssertionRelease(strong); strong = 0 } }
+    deinit { end() }
+
+    /// Sem a capacidade de vídeo (bit 2) o Mac está acordado só pela metade.
+    static func isHalf(_ capabilities: Int, lidClosed: Bool) -> Bool { capabilities & 2 == 0 && !lidClosed }
+    static func wakeFully() {
+        let root = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain")); guard root != 0 else { return }; defer { IOObjectRelease(root) }
+        func read(_ k: String) -> Any? { IORegistryEntryCreateCFProperty(root, k as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() }
+        guard let c = read("System Capabilities") as? Int, isHalf(c, lidClosed: read("AppleClamshellState") as? Bool ?? false) else { return }
+        var id = IOPMAssertionID(0); IOPMAssertionDeclareUserActivity("Cluster de IA chamou este Mac" as CFString, kIOPMUserActiveLocal, &id)
+    }
 }

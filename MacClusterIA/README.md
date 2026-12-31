@@ -31,6 +31,8 @@ O botão **Esforço** define quanto o modelo pensa antes de responder. Só apare
 - **Macs**, no painel do modelo: quem está no ar, a ligação, a temperatura, a memória livre e quanto do modelo está em cada um. Pede o MonitorMac 2.3.0 ou mais novo.
 - **Ajustes**, no botão do topo: atualizar sozinho pelo GitHub, procurar versão agora e quando ligar o modelo sozinho (ao enviar, ao abrir a conversa ou nunca).
 
+Se a conexão entre os Macs cair no meio de uma resposta, a extensão espera o cluster se refazer e pede de novo.
+
 ## Modos (`Shift+Tab`)
 
 | Modo | Editar arquivos | Rodar comandos |
@@ -46,4 +48,4 @@ O botão **Esforço** define quanto o modelo pensa antes de responder. Só apare
 - Em pasta que você não marcou como confiável, só lê.
 - Um comando autorizado roda com as mesmas permissões que você tem no Terminal. Confira antes de clicar em **Rodar**.
 
-Para instalar: Extensões, menu `…`, **Instalar do VSIX**, e escolha o arquivo `MacClusterIA-2.2.0.vsix`. Depois disso ela se atualiza sozinha pelos releases do GitHub. Para cuidar disso à mão, desligue **Atualizar sozinho pelo GitHub** em Ajustes.
+Para instalar: Extensões, menu `…`, **Instalar do VSIX**, e escolha o arquivo `MacClusterIA-2.2.1.vsix`. Depois disso ela se atualiza sozinha pelos releases do GitHub. Para cuidar disso à mão, desligue **Atualizar sozinho pelo GitHub** em Ajustes.

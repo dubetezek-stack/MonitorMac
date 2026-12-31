@@ -70,7 +70,7 @@ struct AIView: View {
             HStack(spacing: 14) {
                 Button("Escolher pasta de modelos") { pickFolder() }
                 Picker("Conversa máxima", selection: $cluster.context) { Text("curta").tag(8192); Text("média").tag(16384); Text("longa").tag(32768); Text("muito longa").tag(65536) }.fixedSize()
-                Toggle("Usar todos os Macs marcados, mesmo se couber em menos", isOn: $cluster.useAll).toggleStyle(.checkbox)
+                Toggle("Usar todos os Macs marcados, mesmo se couber em menos (mais lento)", isOn: $cluster.useAll).toggleStyle(.checkbox)
             }.disabled(cluster.isBusy)
             Toggle("Deixar os Macs do cluster e o iPhone conversarem com o modelo ligado aqui", isOn: $shares).toggleStyle(.checkbox)
             TaskNote("Juntar Macs soma memória, para rodar modelos maiores. Não deixa mais rápido um modelo que já cabe em um Mac só; por isso o app usa só os necessários. Em conversas divididas, modelos do tipo MoE (nome com A3B, por exemplo) respondem bem mais rápido.", AppTheme.textSecondary)
@@ -144,7 +144,7 @@ struct MemoryCard: View {
             ForEach(ids, id: \.self) { id in Divider(); row(id, cluster.peers.list.first { $0.id == id }?.name ?? "Mac", free: cluster.rooms[id]) }
             Divider()
             HStack { Text("Total para a IA").fontWeight(.semibold); Spacer(); Text(Formatters.gb(([TaskQueue.localID] + ids).compactMap { cluster.most($0) }.reduce(0, +))).fontWeight(.semibold).monospacedDigit() }
-            TaskNote(cluster.isBusy ? "Para mudar, desligue o modelo." : "Automático: o app divide pelo que está livre em cada Mac na hora de ligar. Manual: a IA usa no máximo o valor escolhido, e quem tem mais recebe uma parte maior do modelo. Cada Mac guarda \(Formatters.gb(AICluster.margin)) desse valor como folga.", AppTheme.textSecondary)
+            TaskNote(cluster.isBusy ? "Para mudar, desligue o modelo." : "Automático: o app usa o mínimo de Macs e dá a parte maior ao mais forte, que responde mais rápido assim. Manual: a IA usa no máximo o valor escolhido. Cada Mac guarda \(Formatters.gb(AICluster.margin)) desse valor como folga.", AppTheme.textSecondary)
         }
     }
 

@@ -161,7 +161,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         RemoteTelemetryServer.shared.configure(store: store)
         RemoteMacBrowser.shared.start()
         UpdateManager.shared.idle = {
-            !AICluster.shared.isBusy && AIModels.shared.downloading == nil && TaskWorker.shared.lending == nil && !TaskWorker.shared.isBusy && !TaskCenter.shared.jobs.contains { $0.isActive } && !NSApp.isActive
+            !AICluster.shared.isBusy && AIModels.shared.downloading == nil && TaskWorker.shared.lending == nil && !TaskWorker.shared.isBusy && !TaskCenter.shared.jobs.contains { $0.isActive } && (!NSApp.isActive || LaneGate.shared.idleSeconds() > 300) // num Mac sem ninguém usando, o app pode ficar na frente para sempre
         }
         UpdateManager.shared.startAutoCheck()
         AIControl.shared.start()

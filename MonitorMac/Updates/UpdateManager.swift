@@ -342,56 +342,14 @@ final class UpdateManager: ObservableObject {
         var req = URLRequest(url: url, timeoutInterval: 60.0)
         req.setValue("MonitorMac/\(currentVersion)", forHTTPHeaderField: "User-Agent")
 
-        let (asyncBytes, response) = try await URLSession.shared.bytes(for: req)
+        let (temp, response) = try await URLSession.shared.download(for: req, delegate: DownloadProgress { p in Task { @MainActor [weak self] in if let self, case .downloading(let now) = self.status, p > now { self.status = .downloading(p) } } })
+        defer { try? FileManager.default.removeItem(at: temp) }
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
             let code = (response as? HTTPURLResponse)?.statusCode ?? -1
-            throw NSError(
-                domain: "MonitorMacUpdate",
-                code: code,
-                userInfo: [NSLocalizedDescriptionKey: "Download inválido (HTTP \(code))."]
-            )
+            throw NSError(domain: "MonitorMacUpdate", code: code, userInfo: [NSLocalizedDescriptionKey: "Download inválido (HTTP \(code))."])
         }
-
-        let fm = FileManager.default
-        try? fm.removeItem(at: destURL)
-        guard fm.createFile(atPath: destURL.path, contents: nil) else {
-            throw NSError(
-                domain: "MonitorMacUpdate",
-                code: -2,
-                userInfo: [NSLocalizedDescriptionKey: "Não foi possível criar o arquivo de cache."]
-            )
-        }
-
-        let handle = try FileHandle(forWritingTo: destURL)
-        defer { try? handle.close() }
-
-        let totalExpected = response.expectedContentLength
-        var written: Int64 = 0
-        var lastReportedProgress: Double = -1
-        var buffer = Data()
-        buffer.reserveCapacity(32 * 1024)
-
-        for try await byte in asyncBytes {
-            buffer.append(byte)
-            if buffer.count >= 32 * 1024 {
-                try handle.write(contentsOf: buffer)
-                written += Int64(buffer.count)
-                buffer.removeAll(keepingCapacity: true)
-                let progress: Double = totalExpected > 0
-                    ? min(max(Double(written) / Double(totalExpected), 0), 1)
-                    : min(Double(written) / (4.0 * 1024.0 * 1024.0), 0.95)
-                if progress - lastReportedProgress >= 0.01 {
-                    lastReportedProgress = progress
-                    status = .downloading(progress)
-                }
-            }
-        }
-
-        if !buffer.isEmpty {
-            try handle.write(contentsOf: buffer)
-            written += Int64(buffer.count)
-            buffer.removeAll(keepingCapacity: false)
-        }
+        try? FileManager.default.removeItem(at: destURL)
+        try FileManager.default.moveItem(at: temp, to: destURL)
 
         status = .downloading(1.0)
         Self.stripQuarantine(at: destURL.path)
@@ -501,5 +459,20 @@ final class UpdateManager: ObservableObject {
             .replacingOccurrences(of: "\"", with: "\\\"")
             .replacingOccurrences(of: "$", with: "\\$")
             .replacingOccurrences(of: "`", with: "\\`")
+    }
+}
+
+/// Andamento do download, de 1% em 1%.
+private final class DownloadProgress: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let tell: @Sendable (Double) -> Void
+    private var watch: NSKeyValueObservation?
+    private let lock = NSLock()
+    private var last = 0.0
+    init(_ tell: @escaping @Sendable (Double) -> Void) { self.tell = tell }
+    func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
+        watch = task.progress.observe(\.fractionCompleted) { [weak self] p, _ in
+            guard let self else { return }; let v = min(p.fractionCompleted, 1)
+            if self.lock.withLock({ if v - self.last >= 0.01 { self.last = v; return true }; return false }) { self.tell(v) }
+        }
     }
 }

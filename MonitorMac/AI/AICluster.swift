@@ -41,7 +41,12 @@ final class AICluster: ObservableObject {
     private var job: Task<Void, Never>?
     private var run = UUID()
     private let traffic = Traffic()
-    private var awake: NSObjectProtocol?
+    private var awake: StayAwake?
+    private var wanted: [String] = [] // os Macs pedidos ao ligar, para refazer com todos eles
+    private var watcher: Task<Void, Never>?
+    /// Quando cada Mac caiu ("" é o motor). Quem cai demais fica de fora ou não troca mais de caminho.
+    private var drops: [String: [Date]] = [:]
+    private func fell(_ id: String, within s: Double) -> Int { (drops[id] ?? []).filter { Date().timeIntervalSince($0) < s }.count }
 
     init(peers: TaskPeers, gate: LaneGate, api: URL = AIFiles.api) {
         self.peers = peers; apiFile = api
@@ -88,19 +93,32 @@ final class AICluster: ObservableObject {
     /// No Qwen4, cerca de um terço é uma tabela que fica no disco.
     static func need(bytes: Int64, onDisk: Bool, talk: AITalk, context: Int) -> Int64 { Int64(Double(bytes) * (onDisk ? 0.66 : 1.04)) + talk.bytes(context) }
 
-    /// Os Macs necessários. Se cabe em um, um basta, porque sozinho é mais rápido.
-    static func choose(need: Int64, mine: Int64, others: [(id: String, bytes: Int64)], all: Bool) -> [String]? {
-        var have = mine - margin, picked: [String] = []
-        for o in others.sorted(by: { ($0.bytes, $1.id) > ($1.bytes, $0.id) }) where all || have < need { have += o.bytes - margin; picked.append(o.id) }
-        return have >= need ? picked : nil
+    /// Um Mac do cluster na hora de dividir. `bytes`: o máximo dele. `free`: o que está livre agora. `wired`: está no Thunderbolt. `fixed`: a pessoa escolheu o valor.
+    struct Seat: Equatable { var id: String, bytes: Int64, free: Int64 = 0, wired = true, fixed = false; var room: Int64 { max(0, bytes - AICluster.margin) } }
+
+    /// Os Macs necessários, sempre o mínimo: cada Mac espera o anterior, então um a mais deixa a resposta mais lenta (medido no Qwen4 35B: 30 palavras por segundo com 2 Macs, 15 com 3).
+    /// Com o mesmo número, prefere quem está no Thunderbolt e com mais memória livre.
+    static func choose(need: Int64, mine: Int64, others: [Seat], all: Bool) -> [String]? {
+        let big = others.sorted { ($0.bytes, $1.id) > ($1.bytes, $0.id) }, best = others.sorted { ($0.wired ? 1 : 0, $0.free, $0.bytes, $1.id) > ($1.wired ? 1 : 0, $1.free, $1.bytes, $0.id) }
+        for k in (all ? others.count : 0)...others.count {
+            for list in [best, big] where list.prefix(k).reduce(mine - margin, { $0 + $1.room }) >= need { return list.prefix(k).map(\.id) }
+        }
+        return nil
     }
 
-    /// Os Macs que entram e quanto cada um dá. Quem tem valor escolhido à mão entra com ele. Nos outros, primeiro com o que está livre agora; se faltar, conta com o máximo de todos e o macOS abre espaço.
+    /// Quanto cada um dá, com a folga. O Mac de mais memória, que é o mais forte, recebe primeiro: até 80% do que aguenta e três quartos do modelo, ou mais se os outros não derem conta. O resto é dividido entre os outros.
+    static func share(_ need: Int64, _ seats: [Seat]) -> [(id: String, bytes: Int64)] {
+        guard seats.count > 1, let top = seats.indices.max(by: { (seats[$0].bytes, $1) < (seats[$1].bytes, $0) }) else { return seats.map { ($0.id, $0.bytes) } }
+        let rest = seats.indices.filter { $0 != top }.reduce(Int64(0)) { $0 + seats[$1].room }, lead = seats[top]
+        let first = min(lead.room, max(need - rest, min(lead.fixed ? lead.room : lead.room / 5 * 4, need / 4 * 3)))
+        return seats.indices.map { i in (seats[i].id, margin + (i == top ? first : Int64(Double(need - first) * Double(seats[i].room) / Double(max(1, rest))))) }
+    }
+
+    /// Os Macs que entram e quanto cada um dá, este primeiro. Conta com o máximo de cada um: o macOS abre espaço, e isso custa menos que chamar mais um Mac.
     func pick(_ need: Int64, _ ids: [String]) -> [(id: String, bytes: Int64)]? {
-        let here = TaskQueue.localID, mine = most(here) ?? 0, free = limits[here] == nil ? AIFiles.room() : mine, others = ids.compactMap { id in most(id).map { (id: id, bytes: $0) } }
-        let now = others.map { (id: $0.id, bytes: limits[$0.id] == nil ? rooms[$0.id] ?? $0.bytes : $0.bytes) }
-        if let use = Self.choose(need: need, mine: free, others: now, all: useAll) { return [(here, free)] + use.compactMap { id in now.first { $0.id == id } } }
-        return Self.choose(need: need, mine: mine, others: others, all: true).map { use in [(here, mine)] + use.compactMap { id in others.first { $0.id == id } } }
+        let here = TaskQueue.localID, me = Seat(id: here, bytes: most(here) ?? 0, fixed: limits[here] != nil)
+        let others = ids.compactMap { id in most(id).map { Seat(id: id, bytes: $0, free: min($0, rooms[id] ?? $0), wired: fastest(id) == .thunderbolt, fixed: limits[id] != nil) } }
+        return Self.choose(need: need, mine: me.bytes, others: others, all: useAll).map { use in Self.share(need, [me] + use.compactMap { id in others.first { $0.id == id } }) }
     }
 
     /// Quanto do modelo vai para cada Mac, na mesma proporção usada para ligar.
@@ -134,8 +152,9 @@ final class AICluster: ObservableObject {
     /// Liga com os Macs marcados. Se cabe só neste, nem acorda os outros.
     func power(_ m: AIModel) { start(m, with: alone(m) && !useAll ? [] : chosen) }
 
-    func start(_ m: AIModel, with ids: [String]) {
-        stop(); let me = UUID(); run = me; awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled, .latencyCritical], reason: "Cluster de IA"); model = m; state = .starting("Falando com os Macs"); sent = 0; traffic.reset()
+    /// `again`: refazendo sozinho. Espera menos por quem não responde.
+    func start(_ m: AIModel, with ids: [String], again: Bool = false) {
+        stop(); wanted = ids; if !again { drops = [:] }; dialer.forgive(); let me = UUID(); run = me; awake = StayAwake("Cluster de IA", urgent: true); model = m; state = .starting("Falando com os Macs"); sent = 0; traffic.reset()
         job = Task {
             do {
                 // Pergunta a todos ao mesmo tempo; quem estiver dormindo recebe o sinal de acordar e uma espera.
@@ -145,7 +164,7 @@ final class AICluster: ObservableObject {
                     await withTaskGroup(of: Void.self) { g in for id in missing { g.addTask { await self.ask(id) } } }
                     guard run == me else { return }
                     missing = missing.filter { id in memory[id] == nil && !(problems[id] ?? "").contains("MonitorMac lá") && peers.list.contains { $0.id == id && $0.macs != nil } }
-                } while !missing.isEmpty && Date().timeIntervalSince(t0) < 45
+                } while !missing.isEmpty && Date().timeIntervalSince(t0) < (again ? 20 : 45)
                 guard run == me else { return }
                 let here = TaskQueue.localID, others = ids.compactMap { id in most(id).map { (id: id, bytes: $0) } }, need = Self.need(m, context: context), mine = most(here) ?? 0
                 guard let use = pick(need, ids) else {
@@ -162,6 +181,7 @@ final class AICluster: ObservableObject {
                     let p = try await door(id); doors["\(p)"] = id; rpc.append("127.0.0.1:\(p)"); parts.append(Part(id: id, name: name, bytes: bytes, route: dialer.via[id]))
                 }
                 guard run == me else { return }
+                if parts.count > 1 { watcher = Task { await self.follow(m, me) } }
                 loads = Self.split(need, parts.map { ($0.id, $0.bytes) }) // previsão até o motor dizer
                 try await launch(m, rpc, me)
             } catch { if run == me { fail(error.localizedDescription) } }
@@ -173,17 +193,58 @@ final class AICluster: ObservableObject {
     private func fail(_ why: String) { run = UUID(); clear(); state = .failed(why) }
 
     private func clear() {
-        if let a = awake { ProcessInfo.processInfo.endActivity(a); awake = nil }
+        watcher?.cancel(); watcher = nil
+        awake?.end(); awake = nil
         if let l = server?.log { lastLog = l }; server?.stop(now: !leases.isEmpty); server = nil; listeners.forEach { $0.cancel() }; listeners = []; leases.values.forEach { $0.close() }; leases = [:]; parts = []; loads = [:]; port = 0; pace = nil
         try? FileManager.default.removeItem(at: apiFile)
     }
 
     private func lost(_ id: String, _ name: String, _ who: UUID) {
         guard run == who, leases[id] != nil, let m = model else { return }
-        let rest = parts.map(\.id).filter { $0 != id && $0 != TaskQueue.localID }
-        // Volta sozinho com os que ficaram, depois que a memória de todos for liberada.
-        let me = UUID(); run = me; clear(); state = .starting("\(name) saiu. Refazendo o cluster sem ele")
-        job = Task { try? await Task.sleep(for: .seconds(4)); if run == me { start(m, with: rest) } }
+        drops[id, default: []].append(Date()); let out = fell(id, within: 300) > 3, ids = out ? wanted.filter { $0 != id } : wanted
+        redo(m, ids, out ? "\(name) caiu várias vezes. Refazendo o cluster sem ele" : "A conexão com \(name) caiu. Refazendo o cluster", cable: parts.contains { $0.route == .thunderbolt } && !out ? id : nil)
+    }
+
+    /// Solta a memória de todos e liga de novo. `cable`: dá alguns segundos para o Thunderbolt deste Mac voltar, porque refazer pelo Wi-Fi demora bem mais.
+    private func redo(_ m: AIModel, _ ids: [String], _ text: String, cable: String? = nil) {
+        let me = UUID(); run = me; clear(); state = .starting(text)
+        job = Task {
+            let t0 = Date()
+            repeat { try? await Task.sleep(for: .seconds(4)); await TaskBrowser.shared.refresh() } while run == me && !Task.isCancelled && Date().timeIntervalSince(t0) < 14 && cable.map { fastest($0) != .thunderbolt } ?? false
+            if run == me { start(m, with: ids, again: true) }
+        }
+    }
+
+    /// O motor parou sem ninguém pedir. Com outros Macs, quase sempre foi a conexão, que ele percebe antes do app.
+    private func crashed(_ m: AIModel, _ why: String) {
+        let text = Self.explain(why); drops["", default: []].append(Date())
+        guard parts.count > 1, text.hasPrefix("O motor de IA parou"), fell("", within: 300) <= 3 else { return fail(text) }
+        redo(m, wanted, "A conexão entre os Macs falhou. Refazendo o cluster", cable: parts.first { $0.route == .thunderbolt }?.id)
+    }
+
+    private func fastest(_ id: String) -> TaskRoute.Kind? { dialer.routes(id).first?.kind }
+    /// Vale refazer o cluster para usar este caminho? Só para Thunderbolt, ou para cabo quando está no Wi-Fi.
+    static func better(_ new: TaskRoute.Kind?, than old: TaskRoute.Kind?) -> Bool { guard let new, let old else { return false }; return new.rawValue < old.rawValue && new != .wifi }
+
+    /// Enquanto o modelo está ligado: se um caminho mais rápido voltar, muda para ele assim que ninguém estiver esperando resposta.
+    private func follow(_ m: AIModel, _ me: UUID) async {
+        var firm = 0, quiet = 0
+        while run == me, !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(4)); guard run == me, !Task.isCancelled else { return }
+            await TaskBrowser.shared.refresh(); let busy = isOn ? await isAnswering() : false; guard run == me else { return }
+            quiet = busy ? 0 : quiet + 1
+            guard let slow = parts.first(where: { Self.better(fastest($0.id), than: $0.route) && fell($0.id, within: 600) < 3 }), let new = fastest(slow.id) else { firm = 0; continue }
+            firm += 1; guard firm >= 2, quiet >= 2 || !isOn else { continue }
+            dialer.forgive(); guard (try? await dialer.info(slow.id)) != nil, dialer.via[slow.id] == new else { firm = 0; continue } // anunciado não basta: tem que responder por ele
+            guard run == me, !Task.isCancelled else { return }
+            redo(m, wanted, "\(new.name) com \(slow.name) voltou. Mudando para ele"); return
+        }
+    }
+
+    private func isAnswering() async -> Bool {
+        var r = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/slots")!, timeoutInterval: 3); r.setValue("Bearer " + key, forHTTPHeaderField: "Authorization"); r.cachePolicy = .reloadIgnoringLocalCacheData
+        guard let (d, _) = try? await URLSession.shared.data(for: r), let l = (try? JSONSerialization.jsonObject(with: d)) as? [[String: Any]] else { return true } // sem resposta, não mexe
+        return l.contains { $0["is_processing"] as? Bool == true }
     }
 
     /// Porta neste Mac que leva, por dentro da conexão cifrada, até o motor do outro.
@@ -216,7 +277,7 @@ final class AICluster: ObservableObject {
         if !rpc.isEmpty { args += ["--rpc", rpc.joined(separator: ","), "-ts", (parts.dropFirst() + parts.prefix(1)).map { "\(max(1, ($0.bytes - Self.margin) / 1_000_000))" }.joined(separator: ",")] } // na ordem do motor: os outros Macs e depois este
         if m.arch.hasPrefix("qwen4") { args += ["--load-mode", "mmap", "--lazy-mode", "on", "-ot", "per_layer_token_embd=CPU"] } else if !rpc.isEmpty { args += ["--load-mode", "dio"] } // a tabela grande fica no disco e é lida aos poucos. Nos outros, ler direto do disco enche melhor o Thunderbolt (medido: 14 em vez de 8,7 Gb/s)
         let e = EngineProcess(); server = e
-        e.onExit = { [weak self] asked, why in Task { @MainActor in if !asked, self?.run == me { self?.fail(Self.explain(why)) } } }
+        e.onExit = { [weak self] asked, why in Task { @MainActor in if !asked, self?.run == me { self?.crashed(m, why) } } }
         try e.start("llama-server", args, read: [m.file.deletingLastPathComponent()])
         let t0 = Date(); var seen: [(Date, Int64)] = []
         while run == me {

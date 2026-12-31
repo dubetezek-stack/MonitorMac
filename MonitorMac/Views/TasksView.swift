@@ -270,6 +270,8 @@ struct TasksView: View {
             Toggle(isOn: Binding(get: { worker.phone }, set: { worker.set(phone: $0) })) { Text("Acompanhar e controlar pelo iPhone") }.toggleStyle(.switch)
             if let l = worker.lending { note("Emprestando memória para a IA de \(l).", AppTheme.gpuDevice) }
             if worker.helps {
+                Toggle(isOn: $worker.ready) { Text("Não deixar este Mac dormir enquanto estiver na tomada") }.toggleStyle(.switch)
+                note(worker.ready ? "A tela pode apagar ou mostrar a proteção de tela, e a IA continua funcionando." : "Se ele dormir, o Thunderbolt desliga e o cluster cai.", worker.ready ? AppTheme.textSecondary : AppTheme.thermalOrange)
                 Text("O que os outros Macs podem usar aqui").foregroundStyle(AppTheme.textSecondary).padding(.top, 4)
                 HStack(spacing: 16) { lane("GPU", \.gpu); lane("CPU", \.cpu); lane("Chip de vídeo", \.media); lane("Chip de IA", \.neural) }
                 Toggle("Só quando ninguém estiver usando este Mac (5 minutos parado)", isOn: $gate.settings.idleOnly).toggleStyle(.checkbox)
