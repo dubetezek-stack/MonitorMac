@@ -2,7 +2,7 @@ import Foundation
 import CryptoKit
 
 /// Mac autorizado. `inbound`: pode mandar tarefas para este Mac. `outbound`: aceita tarefas deste Mac.
-struct TaskPeer: Codable, Identifiable, Equatable {
+struct TaskPeer: Codable, Identifiable, Hashable {
     let id: String
     var name: String
     var inboundSecret: Data?

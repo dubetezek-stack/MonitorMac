@@ -43,18 +43,18 @@ final class RemoteAI: ObservableObject {
         await withTaskGroup(of: Void.self) { g in for p in peers.list where p.outboundSecret != nil && !p.isPhone { g.addTask { let r = try? await self.call(p.id, "chat-estado"); await self.set(p.id, r?.ai) } } }
     }
 
-    func call(_ id: String, _ op: String) async throws -> TaskWire.Reply {
-        let l = try await open(id, op); defer { l.close() }
-        let r = try await l.receive(TaskWire.Reply.self, timeout: 15); guard r.ok else { throw TaskError(.refused, r.error ?? "Sem resposta") }; return r
+    func call(_ id: String, _ op: String, job: String? = nil, command: String? = nil, timeout: TimeInterval = 15) async throws -> TaskWire.Reply {
+        let l = try await open(id, op, job: job, command: command); defer { l.close() }
+        let r = try await l.receive(TaskWire.Reply.self, timeout: timeout); guard r.ok else { throw TaskError(.refused, r.error ?? "Sem resposta") }; return r
     }
 
     /// Pelo caminho mais rápido que responder, com o pedido já enviado.
-    func open(_ id: String, _ op: String) async throws -> TaskLink {
+    func open(_ id: String, _ op: String, job: String? = nil, command: String? = nil) async throws -> TaskLink {
         guard let s = peers.list.first(where: { $0.id == id })?.outboundSecret else { throw TaskError(.refused, "Este Mac não está mais autorizado") }
         var last: Error = TaskError(.lost, "\(name(id)) está fora da rede"); let all = routes(id)
         for (i, w) in all.enumerated() {
             let l = TaskLink(NWConnection(to: w.endpoint, using: TaskLink.secure([(peers.myID, s)])))
-            do { try await l.open(timeout: i == all.count - 1 ? 8 : 2.5); var q = TaskWire.Request(op, from: peers.myID); q.sign(s); try await l.send(json: q); return l } catch { l.close(); last = error }
+            do { try await l.open(timeout: i == all.count - 1 ? 8 : 2.5); var q = TaskWire.Request(op, from: peers.myID); q.job = job; q.command = command; q.sign(s); try await l.send(json: q); return l } catch { l.close(); last = error }
             try Task.checkCancellation()
         }
         throw last

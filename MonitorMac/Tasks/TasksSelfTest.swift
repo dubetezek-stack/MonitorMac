@@ -39,6 +39,7 @@ enum TasksSelfTest {
             case "--ia-rede": await sharedChat(rest[0])
             case "--ia-conversas": await everywhere()
             case "--ia-web": await web()
+            case "--tasks-iphone": await iphone(rest.first)
             case "--ia-baixa": await fetch(rest[0])
             case "--tasks-phone": await phoneHost(URL(fileURLWithPath: rest[0]), URL(fileURLWithPath: rest[1]))
             default: say("modo desconhecido")
@@ -149,7 +150,8 @@ enum TasksSelfTest {
             func phone(_ op: String, as from: String? = nil, _ s: Data? = nil) async -> TaskWire.Reply? { var q = TaskWire.Request(op, from: from ?? pf.myID); q.sign(s ?? sf); q.spec = TaskSpec(kind: .photos); return try? await raw(q, at(w.taskPort), id: pf.myID, secret: sf) }
             check(await phone("estado")?.state?.name == "Mac A", "iPhone acompanha")
             for op in ["info", "fazer", "cena", "velocidade", "vigia", "ia", "tunel"] { let r = await phone(op); if r?.ok != false { check(false, "iPhone conseguiu \(op)") } }; check(true, "iPhone não manda trabalho")
-            check(await phone("info", as: pa.myID)?.ok == false, "iPhone não se passa pelo Mac")
+            check(await phone("info", as: pa.myID)?.ok == false, "iPhone não se passa pelo Mac"); check(await phone("apps")?.ok == false, "pedido de apps sem modelo é recusado")
+            for op in ["apps", "icone"] { var m = TaskWire.Request(op, from: pa.myID); m.job = "iPhone18,2|27.2.1"; m.sign(sa!); check((try? await raw(m, at(w.taskPort), id: pa.myID, secret: sa!))?.ok == false, "só o iPhone pede \(op)") }
             var q = TaskWire.Request("comando", from: pa.myID); q.sign(sa!); check((try? await raw(q, at(w.taskPort), id: pa.myID, secret: sa!))?.ok == false, "Mac autorizado não usa os comandos do iPhone")
         } catch { check(false, "iPhone: \(error.localizedDescription)") }
         do { _ = try await raw(.init("info", from: pa.myID), at(w.taskPort), id: pa.myID, secret: Data(repeating: 7, count: 32)); check(false, "intruso entrou") } catch { check(true, "segredo errado é recusado") }
@@ -410,6 +412,18 @@ enum TasksSelfTest {
         w.revoke(ps[1].myID); check(await wait(8) { !sy[1].near.contains(ps[0].myID) }, "Mac desautorizado sai"); sy.forEach { $0.stop() }
     }
 
+    /// Apps abertos do iPhone. Com "modelo|sistema", lê também o aparelho de verdade.
+    private static func iphone(_ phone: String?) async {
+        typealias A = PhoneInspector.Apps.App; typealias P = PhoneInspector.Running.Process
+        func app(_ id: String, _ n: String, hidden: Bool = false, removable: Bool = true) -> A { A(bundleIdentifier: id, name: n, version: "1", url: "file:///private/var/containers/Bundle/\(n)%20X.app/", hidden: hidden, removable: removable, appClip: false) }
+        func run(_ n: String, _ pid: Int, _ tail: String = "") -> P { P(executable: "file:///var/containers/Bundle/\(n)%20X.app/\(tail.isEmpty ? n : tail)", processIdentifier: pid) }
+        let l = PhoneInspector.join([app("a", "A"), app("b", "B"), app("c", "C"), app("d", "D", hidden: true), app("e", "E", removable: false), app("com.apple.Preferences", "P", removable: false)], [run("A", 5), run("A", 90), run("B", 40), run("C", 7, "PlugIns/W.appex/W"), run("D", 8), run("E", 9), run("P", 60), P(executable: nil, processIdentifier: 1)])
+        check(l.map(\.name) == ["A", "P", "B"] && l[0].pid == 90, "só apps de verdade, o mais novo primeiro: \(l.map(\.name))")
+        check(PhoneInspector.isBundle("net.whatsapp.WhatsApp") && !["", "-x", "../a", "a b", "a;b", ".a"].contains(where: PhoneInspector.isBundle), "nome de app conferido")
+        if (try? await PhoneInspector.shared.icon("../../x", "iPhone18,2|1")) != nil { check(false, "aceitou nome estranho") }
+        do { _ = try await PhoneInspector.shared.apps("iPhone1,1|1.0"); check(false, "achou um iPhone que não existe") } catch { check(true, "aparelho desconhecido: \(error.localizedDescription)") }
+        if let phone { let t = Date(); do { let a = try await PhoneInspector.shared.apps(phone); check(a.count > 3, "\(a.count) apps abertos em \(String(format: "%.1f", Date().timeIntervalSince(t))) s"); let t2 = Date(), d = try await PhoneInspector.shared.icon(a[0].id, phone); check(d.starts(with: [0x89, 0x50]), "ícone com \(d.count) bytes em \(String(format: "%.1f", Date().timeIntervalSince(t2))) s") } catch { check(false, error.localizedDescription) } }
+    }
     /// Endereços que podem e que não podem, leitura de HTML e uma busca de verdade.
     static func web() async {
         for x in ["127.0.0.1", "10.1.2.3", "192.168.0.1", "172.20.1.1", "169.254.169.254", "100.70.0.1", "0.0.0.0", "::1", "fe80::1", "fd00::1", "::ffff:192.168.0.1", "64:ff9b::7f00:1", "224.0.0.1", "x"] { check(!WebTools.isPublic(x), "bloqueia \(x)") }

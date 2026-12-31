@@ -1,0 +1,41 @@
+import SwiftUI
+
+/// Dados de mentira para conferir as telas no simulador. Não existe na versão instalada.
+@MainActor
+enum Demo {
+    #if DEBUG
+    private static let env = ProcessInfo.processInfo.environment
+    static var on: Bool { env["DEMO"] != nil }
+    static var tab: Tab? { env["DEMO"].flatMap { Tab(rawValue: $0) } ?? (on ? .chats : nil) }
+    static var chat: Bool { env["DEMO"]?.hasPrefix("conversa") == true }
+    static var page: TaskPeer? { env["DEMO"] == "mac" ? TaskPeers.shared.list.last : nil }
+    private static var done = false
+    static func fill() {
+        guard on, !done else { return }; done = true; let s = ChatStore.shared, now = Date()
+        UserDefaults.standard.set(now.timeIntervalSince1970 - 40000, forKey: "Conversas.desde")
+        s.all.forEach { s.remove($0.id) }; guard env["DEMO"] != "vazio" else { return }
+        func conv(_ q: String, _ a: String, _ place: String?, _ ago: Double, _ steps: [ToolStep]? = nil) -> Conversation { let home = place.map { "demo-" + $0 } ?? s.me; return Conversation(date: now, messages: [.init(role: "user", text: q), .init(role: "assistant", text: a, note: "28,4 tokens/s, 312 tokens em 11,0 s", steps: steps)], home: home, place: place ?? "iPhone", rev: 1, changed: now.addingTimeInterval(-ago)) }
+        var first = conv("Como está a temperatura dos Macs agora?", "Tudo tranquilo:\n\n- **MacBook Pro:** 58 °C\n- **MacBook Air:** 47 °C\n- **Mac mini:** 44 °C\n\nO Pro está mais quente porque está rodando o modelo.", "MacBook Pro", 60, [ToolStep(name: MacTools.status, args: "{}", output: "ok", state: .done)])
+        first.messages += [.init(role: "user", text: "E dá para usar o Air para as fotos?"), .init(role: "assistant", text: "Dá sim. Ele tem 9 GB livres.\n\n```swift\nlet livres = 9.1\nprint(\"\\(livres) GB\")\n```", note: "27,9 tokens/s, 84 tokens em 3,0 s")]
+        let writing = conv("Resuma o contrato de locação em cinco pontos", "Vou ler o arquivo e separar o que importa", "MacBook Air", 5)
+        for c in [first, writing, conv("Ideias para a fachada do prédio", "Três caminhos: ripado de madeira, concreto aparente com jardineiras ou branco com esquadrias pretas.", "Mac mini", 5400), conv("Lista de compras para sábado", "Separei por corredor: frutas, laticínios, limpeza.", nil, 90000), conv("Por que o céu é azul?", "Porque a luz azul se espalha mais no ar do que a vermelha.", "MacBook Pro", 300000)] { _ = s.take(c) }
+        _ = s.take(ChatLive(conv: writing.id, seq: 1, message: writing.messages.last, writing: true, pace: .init(perSecond: 28.4, tokens: 40)))
+        ChatSeen.shared.mark(s.all.first { $0.id == first.id }!)
+        if chat { s.current = env["DEMO"] == "conversanova" ? nil : first.id }
+        let gb: Int64 = 1_000_000_000, macs: [(String, String, Double, Double, Int64, Int64, Double)] = [("MacBook Pro", "Apple M5 Pro", 34, 71, 24, 19, 58), ("MacBook Air", "Apple M5", 12, 8, 16, 7, 47), ("Mac mini", "Apple M4", 91, 22, 16, 11, 66)]
+        for p in TaskPeers.shared.list { TaskPeers.shared.remove(p.id, inbound: false) }
+        for (i, m) in macs.enumerated() {
+            let id = "demo-" + m.0; TaskPeers.shared.add(id: id, name: m.0 + " de Fulano", secret: Data(repeating: 1, count: 32), inbound: false)
+            let job = CenterState.Job(id: "j", name: "Sala, luz da tarde", kind: .blender, phase: "rodando", text: "Trabalhando", done: 14, failed: 0, total: 40, remaining: 1260, cards: [.init(id: "a", name: "Mac mini", status: "Quadro 15", progress: 0.4, temp: 66, route: "Cabo de rede", done: 14, out: false)])
+            let ai = i == 0 ? AIShare(model: "Qwen4-35B-A3B-UD-Q4_K_M", context: 32768, macs: ["a", "b", "c"], quick: Data("{}".utf8)) : nil
+            PhoneTasks.shared.demo(id, CenterState(name: m.0, jobs: i == 2 ? [job] : [], ai: ai, load: MacLoad(memTotal: m.4 * gb, memUsed: m.5 * gb, swap: gb, pressure: 40, level: 1, cpu: m.2, gpu: m.3, diskFree: 210 * gb), temp: m.6, chip: m.1))
+        }
+        PhoneApps.shared.demo(["WhatsApp", "Fotos", "Safari", "Mapas", "Música", "Notas", "Banco", "Câmera", "Spotify", "YouTube"].enumerated().map { PhoneApp(id: "demo.\($0.offset * 7)", name: $0.element, version: "1.\($0.offset)", pid: 99 - $0.offset) })
+    }
+    #else
+    static let on = false, chat = false
+    static let tab: Tab? = nil
+    static let page: TaskPeer? = nil
+    static func fill() {}
+    #endif
+}

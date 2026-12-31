@@ -35,6 +35,7 @@
 		B000000000000000000000E0 /* TaskLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000E0 /* TaskLink.swift */; };
 		B000000000000000000000E1 /* TaskPeers.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000E1 /* TaskPeers.swift */; };
 		B000000000000000000000E2 /* BlenderRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000E2 /* BlenderRunner.swift */; };
+		B0000000000000000000D14F /* PhoneInspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000D13F /* PhoneInspector.swift */; };
 		B000000000000000000000E3 /* TaskWorker.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000E3 /* TaskWorker.swift */; };
 		B000000000000000000000E4 /* TaskQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000E4 /* TaskQueue.swift */; };
 		B000000000000000000000E5 /* TasksSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000E5 /* TasksSelfTest.swift */; };
@@ -104,7 +105,15 @@
 		I00000000000000000000010 /* MonitorMaciOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000080 /* MonitorMaciOSApp.swift */; };
 		I00000000000000000000011 /* IOSMacBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000081 /* IOSMacBrowser.swift */; };
 		I00000000000000000000012 /* IOSRemoteStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000082 /* IOSRemoteStore.swift */; };
-		I00000000000000000000013 /* MacListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000083 /* MacListView.swift */; };
+		B0000000000000000000D02F /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000D01F /* RootView.swift */; };
+		B0000000000000000000D04F /* ChatsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000D03F /* ChatsView.swift */; };
+		B0000000000000000000D06F /* MacsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000D05F /* MacsView.swift */; };
+		B0000000000000000000D08F /* MacSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000D07F /* MacSheets.swift */; };
+		B0000000000000000000D0AF /* PhoneView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000D09F /* PhoneView.swift */; };
+		B0000000000000000000D0CF /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000D0BF /* SettingsView.swift */; };
+		B0000000000000000000D0EF /* Demo.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000D0DF /* Demo.swift */; };
+		B0000000000000000000D10F /* PhoneExtras.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000D0FF /* PhoneExtras.swift */; };
+		B0000000000000000000D12F /* Dictation.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000D11F /* Dictation.swift */; };
 		I00000000000000000000014 /* MacDashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000084 /* MacDashboardView.swift */; };
 		I00000000000000000000015 /* LocaliPhoneMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000087 /* LocaliPhoneMonitor.swift */; };
 		I00000000000000000000016 /* LocaliPhoneDashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000088 /* LocaliPhoneDashboardView.swift */; };
@@ -204,6 +213,7 @@
 		F000000000000000000000E0 /* TaskLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskLink.swift; sourceTree = "<group>"; };
 		F000000000000000000000E1 /* TaskPeers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskPeers.swift; sourceTree = "<group>"; };
 		F000000000000000000000E2 /* BlenderRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlenderRunner.swift; sourceTree = "<group>"; };
+		F0000000000000000000D13F /* PhoneInspector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneInspector.swift; sourceTree = "<group>"; };
 		F000000000000000000000E3 /* TaskWorker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskWorker.swift; sourceTree = "<group>"; };
 		F000000000000000000000E4 /* TaskQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskQueue.swift; sourceTree = "<group>"; };
 		F000000000000000000000E5 /* TasksSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TasksSelfTest.swift; sourceTree = "<group>"; };
@@ -246,10 +256,18 @@
 		F00000000000000000000080 /* MonitorMaciOSApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorMaciOSApp.swift; sourceTree = "<group>"; };
 		F00000000000000000000081 /* IOSMacBrowser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSMacBrowser.swift; sourceTree = "<group>"; };
 		F00000000000000000000082 /* IOSRemoteStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSRemoteStore.swift; sourceTree = "<group>"; };
-		F00000000000000000000083 /* MacListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacListView.swift; sourceTree = "<group>"; };
+		F0000000000000000000D01F /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
+		F0000000000000000000D03F /* ChatsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatsView.swift; sourceTree = "<group>"; };
+		F0000000000000000000D05F /* MacsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacsView.swift; sourceTree = "<group>"; };
+		F0000000000000000000D07F /* MacSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacSheets.swift; sourceTree = "<group>"; };
+		F0000000000000000000D09F /* PhoneView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneView.swift; sourceTree = "<group>"; };
+		F0000000000000000000D0BF /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		F0000000000000000000D0DF /* Demo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Demo.swift; sourceTree = "<group>"; };
 		F00000000000000000000084 /* MacDashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacDashboardView.swift; sourceTree = "<group>"; };
 		F00000000000000000000085 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		F00000000000000000000086 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		F0000000000000000000D0FF /* PhoneExtras.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneExtras.swift; sourceTree = "<group>"; };
+		F0000000000000000000D11F /* Dictation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Dictation.swift; sourceTree = "<group>"; };
 		F00000000000000000000087 /* LocaliPhoneMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocaliPhoneMonitor.swift; sourceTree = "<group>"; };
 		F00000000000000000000088 /* LocaliPhoneDashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocaliPhoneDashboardView.swift; sourceTree = "<group>"; };
 		F00000000000000000000089 /* IOSRemoteServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSRemoteServer.swift; sourceTree = "<group>"; };
@@ -378,6 +396,7 @@
 				F000000000000000000000E0 /* TaskLink.swift */,
 				F000000000000000000000E1 /* TaskPeers.swift */,
 				F000000000000000000000E2 /* BlenderRunner.swift */,
+				F0000000000000000000D13F /* PhoneInspector.swift */,
 				F000000000000000000000E3 /* TaskWorker.swift */,
 				F000000000000000000000E4 /* TaskQueue.swift */,
 				F000000000000000000000E5 /* TasksSelfTest.swift */,
@@ -479,6 +498,8 @@
 		G00000000000000000000016 /* Telemetry */ = {
 			isa = PBXGroup;
 			children = (
+				F0000000000000000000D0FF /* PhoneExtras.swift */,
+				F0000000000000000000D11F /* Dictation.swift */,
 				F00000000000000000000087 /* LocaliPhoneMonitor.swift */,
 			);
 			path = Telemetry;
@@ -505,7 +526,13 @@
 		G00000000000000000000015 /* Views */ = {
 			isa = PBXGroup;
 			children = (
-				F00000000000000000000083 /* MacListView.swift */,
+				F0000000000000000000D01F /* RootView.swift */,
+				F0000000000000000000D03F /* ChatsView.swift */,
+				F0000000000000000000D05F /* MacsView.swift */,
+				F0000000000000000000D07F /* MacSheets.swift */,
+				F0000000000000000000D09F /* PhoneView.swift */,
+				F0000000000000000000D0BF /* SettingsView.swift */,
+				F0000000000000000000D0DF /* Demo.swift */,
 				F000000000000000000000EB /* PhoneTasksView.swift */,
 				F000000000000000000000CC /* PhoneChatView.swift */,
 				F00000000000000000000084 /* MacDashboardView.swift */,
@@ -711,6 +738,7 @@
 				B000000000000000000000E0 /* TaskLink.swift in Sources */,
 				B000000000000000000000E1 /* TaskPeers.swift in Sources */,
 				B000000000000000000000E2 /* BlenderRunner.swift in Sources */,
+				B0000000000000000000D14F /* PhoneInspector.swift in Sources */,
 				B000000000000000000000E3 /* TaskWorker.swift in Sources */,
 				B000000000000000000000E4 /* TaskQueue.swift in Sources */,
 				B000000000000000000000E5 /* TasksSelfTest.swift in Sources */,
@@ -776,7 +804,15 @@
 				I00000000000000000000010 /* MonitorMaciOSApp.swift in Sources */,
 				I00000000000000000000011 /* IOSMacBrowser.swift in Sources */,
 				I00000000000000000000012 /* IOSRemoteStore.swift in Sources */,
-				I00000000000000000000013 /* MacListView.swift in Sources */,
+				B0000000000000000000D02F /* RootView.swift in Sources */,
+				B0000000000000000000D04F /* ChatsView.swift in Sources */,
+				B0000000000000000000D06F /* MacsView.swift in Sources */,
+				B0000000000000000000D08F /* MacSheets.swift in Sources */,
+				B0000000000000000000D0AF /* PhoneView.swift in Sources */,
+				B0000000000000000000D0CF /* SettingsView.swift in Sources */,
+				B0000000000000000000D0EF /* Demo.swift in Sources */,
+				B0000000000000000000D10F /* PhoneExtras.swift in Sources */,
+				B0000000000000000000D12F /* Dictation.swift in Sources */,
 				I000000000000000000000E0 /* TaskLink.swift in Sources */,
 				I000000000000000000000E1 /* TaskPeers.swift in Sources */,
 				I000000000000000000000E7 /* TaskWire.swift in Sources */,

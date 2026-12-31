@@ -27,33 +27,55 @@ struct MessageView: View {
 
     var body: some View { if m.role == "user" { mine } else { theirs } }
 
+    #if os(iOS)
+    private static let size: CGFloat = 16.5, small: CGFloat = 12.5
+    #else
+    private static let size: CGFloat = 14, small: CGFloat = 11
+    #endif
+
     private var mine: some View {
         VStack(alignment: .trailing, spacing: 6) {
             if let f = m.file { Label(f, systemImage: "doc.text").font(.system(size: 11.5)).foregroundStyle(AppTheme.textSecondary) }
-            Text(m.text).font(.system(size: 14)).lineSpacing(3).textSelection(.enabled).padding(.horizontal, 14).padding(.vertical, 10).background(AppTheme.cpuPerf.opacity(0.2)).clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+            Text(m.text).font(.system(size: Self.size)).lineSpacing(3).textSelection(.enabled).padding(.horizontal, 14).padding(.vertical, 10)
+            #if os(iOS)
+                .foregroundStyle(.white).background(LinearGradient(colors: [Color(hex: 0x2F86F6), Color(hex: 0x1D63D8)], startPoint: .top, endPoint: .bottom)).clipShape(UnevenRoundedRectangle(topLeadingRadius: 19, bottomLeadingRadius: 19, bottomTrailingRadius: 5, topTrailingRadius: 19, style: .continuous))
+            #else
+                .background(AppTheme.cpuPerf.opacity(0.2)).clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+            #endif
         }.frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 70)
     }
 
+    #if os(iOS)
+    private var theirs: some View {
+        said.padding(.horizontal, 14).padding(.vertical, 11).background(Color(hex: 0x22262F)).clipShape(UnevenRoundedRectangle(topLeadingRadius: 19, bottomLeadingRadius: 5, bottomTrailingRadius: 19, topTrailingRadius: 19, style: .continuous))
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 26)
+    }
+    #else
     private var theirs: some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: "point.3.filled.connected.trianglepath.dotted").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white).frame(width: 27, height: 27).background(LinearGradient(colors: [AppTheme.cpuPerf, AppTheme.gpuTiler], startPoint: .topLeading, endPoint: .bottomTrailing)).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            said.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 3)
+        }
+    }
+    #endif
+
+    private var said: some View {
             VStack(alignment: .leading, spacing: 10) {
                 if let t = m.thinking { DisclosureGroup(writing && m.text.isEmpty ? "Pensando" : "Ver o que pensou", isExpanded: $open) { Text(t).font(.system(size: 12)).foregroundStyle(AppTheme.textSecondary).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.font(.system(size: 12)).foregroundStyle(AppTheme.textSecondary) }
                 ForEach(m.steps ?? []) { step($0) }
                 ForEach(Array(Self.blocks(m.text).enumerated()), id: \.offset) { _, b in
-                    if b.code { code(b.text, b.lang) } else { Text(Self.rich(b.text)).font(.system(size: 14)).lineSpacing(4).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
+                    if b.code { code(b.text, b.lang) } else { Text(Self.rich(b.text)).font(.system(size: Self.size)).lineSpacing(4).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
                 }
                 if writing && asking == nil && m.text.isEmpty && (m.thinking == nil || m.steps != nil) { ProgressView().controlSize(.small).frame(height: 24) }
                 if !writing && !m.text.isEmpty {
                     HStack(spacing: 14) {
                         Button { copy(m.text) } label: { Label(copied == m.text ? "Copiado" : "Copiar", systemImage: copied == m.text ? "checkmark" : "doc.on.doc") }
                         if let redo { Button(action: redo) { Label("Refazer", systemImage: "arrow.clockwise") } }
-                        if let n = m.note { Text(n).foregroundStyle(AppTheme.textMuted) }
-                    }.buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(AppTheme.textSecondary)
+                        if let n = m.note { Text(n.replacingOccurrences(of: #"^(.+? tokens/s), .+$"#, with: Self.size > 15 ? "$1" : "$0", options: .regularExpression)).foregroundStyle(AppTheme.textMuted).lineLimit(1) }
+                    }.buttonStyle(.plain).font(.system(size: Self.small)).foregroundStyle(AppTheme.textSecondary)
                 } else if writing, let n = m.note { Text(n).font(.system(size: 11)).monospacedDigit().foregroundStyle(AppTheme.textSecondary)
                 } else if !writing, let n = m.note { TaskNote(n, AppTheme.thermalOrange) }
-            }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 3)
-        }
+            }
     }
 
     /// Consulta ou comando. O botão só aparece no pedido que está esperando de verdade.
@@ -78,7 +100,7 @@ struct MessageView: View {
             if waiting, !mayAllow { HStack { Text("Autorize em \(place ?? "outro Mac").").foregroundStyle(AppTheme.textSecondary).fixedSize(horizontal: false, vertical: true); Spacer(); Button("Não rodar") { decide(false) }.buttonStyle(.bordered) } }
             else if waiting { HStack { Button("Rodar") { decide(true) }.buttonStyle(.borderedProminent).tint(AppTheme.cpuPerf); Button("Não rodar") { decide(false) }; Text("Confira antes: ele pode mudar ou apagar arquivos.").foregroundStyle(AppTheme.textSecondary) } }
             else if let o = s.output, s.state != .denied { DisclosureGroup("Ver o resultado") { ScrollView { Text(o).font(.system(size: 11.5, design: .monospaced)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: 220) }.foregroundStyle(AppTheme.textSecondary) }
-        }.font(.system(size: 12)).padding(12).background(AppTheme.bgCard).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous)).overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(waiting ? AppTheme.cpuSuper.opacity(0.7) : AppTheme.borderHairline))
+        }.font(.system(size: Self.small + 1)).padding(12).background(AppTheme.bgCard).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous)).overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(waiting ? AppTheme.cpuSuper.opacity(0.7) : AppTheme.borderHairline))
     }
 
     private func code(_ t: String, _ lang: String) -> some View {

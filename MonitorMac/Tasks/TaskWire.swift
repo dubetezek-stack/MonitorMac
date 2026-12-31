@@ -68,14 +68,18 @@ struct CenterState: Codable, Equatable, Sendable {
     var name: String
     var jobs: [Job]
     var ai: AIShare? // modelo ligado neste Mac, para o chat do iPhone
+    var load: MacLoad?; var temp: Double?; var chip: String?
 }
+
+/// App aberto no iPhone, visto pelo Mac.
+struct PhoneApp: Codable, Equatable, Identifiable, Sendable { var id: String; var name: String; var version: String?; var pid: Int }
 
 enum TaskWire {
     static let taskService = "_mmtarefa._tcp"
     static let pairService = "_mmparear._tcp"
 
     struct Request: Codable, Sendable {
-        var op: String // info, cena, limpar, fazer, vigia, velocidade, ia, tunel, estado, comando, chat, chat-estado, chat-relatorio, conversas
+        var op: String // info, cena, limpar, fazer, vigia, velocidade, ia, tunel, estado, comando, chat, chat-estado, chat-relatorio, conversas, apps, icone
         var from: String
         var nonce = UUID().uuidString
         var proof = Data()
@@ -109,6 +113,8 @@ enum TaskWire {
         var state: CenterState?
         var ai: AIShare?
         var text: String?
+        var apps: [PhoneApp]?
+        var image: Data?
     }
 
     static func safeExt(_ s: String?) -> String? {

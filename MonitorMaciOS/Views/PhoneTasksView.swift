@@ -52,7 +52,11 @@ final class PhoneTasks: ObservableObject {
     }
     #endif
 
+    #if DEBUG
+    func demo(_ id: String, _ s: CenterState) { states[id] = s; RemoteAI.shared.set(id, s.ai) }
+    #endif
     private func poll() async {
+        if Demo.on { return }
         #if DEBUG
         rehearse()
         #endif
@@ -118,33 +122,11 @@ final class PhoneTasks: ObservableObject {
     func forget(_ id: String) { peers.remove(id, inbound: false); states[id] = nil; errors[id] = nil; RemoteAI.shared.set(id, nil) }
 }
 
-/// Parte "Tarefas" da tela inicial.
-struct PhoneTasksView: View {
+/// Uma tarefa em andamento, com os botões de pausar, continuar e cancelar.
+struct TaskCard: View {
+    let j: CenterState.Job, mac: String
     @ObservedObject private var tasks = PhoneTasks.shared
-    @ObservedObject private var peers = TaskPeers.shared
-    @ObservedObject private var browser = TaskBrowser.shared
-
     var body: some View {
-        let known = peers.list.filter { $0.outboundSecret != nil }, new = browser.macs.filter { m in m.phone && m.pairEndpoint != nil && !known.contains { $0.id == m.id } }
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Cluster MAC").font(.system(size: 17, weight: .bold)).foregroundStyle(AppTheme.textPrimary)
-            if known.isEmpty && new.isEmpty { small("No Mac, abra Cluster MAC e ligue \"Acompanhar e controlar pelo iPhone\".") }
-            ForEach(known) { p in
-                HStack {
-                    Image(systemName: "desktopcomputer").foregroundStyle(AppTheme.cpuPerf); Text(p.name).font(.system(size: 15, weight: .semibold)); Spacer()
-                    Menu { Button("Esquecer este Mac", role: .destructive) { tasks.forget(p.id) } } label: { Image(systemName: "ellipsis").frame(width: 44, height: 30) }.accessibilityLabel("Opções de \(p.name)")
-                }
-                if let s = tasks.states[p.id] { if s.jobs.isEmpty { small("Nenhuma tarefa agora") }; ForEach(s.jobs) { job($0, p.id) } } else { small(tasks.errors[p.id] ?? "Procurando…") }
-            }
-            ForEach(new) { m in HStack { Text(m.name).font(.system(size: 15, weight: .medium)); Spacer(); Button("Autorizar") { tasks.ask(m) }.buttonStyle(.borderedProminent) } }
-        }
-        .foregroundStyle(AppTheme.textPrimary).frame(maxWidth: .infinity, alignment: .leading).padding(16).background(AppTheme.bgCard).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .sheet(isPresented: Binding(get: { tasks.asking != nil }, set: { if !$0 { tasks.close() } })) { sheet.presentationDetents([.medium]) }
-    }
-
-    private func small(_ s: String) -> some View { Text(s).font(.system(size: 13)).foregroundStyle(AppTheme.textSecondary) }
-
-    private func job(_ j: CenterState.Job, _ mac: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack { Image(systemName: j.kind.icon).foregroundStyle(AppTheme.cpuPerf); Text(j.name).font(.system(size: 15, weight: .semibold)).lineLimit(1); Spacer(); Text("\(j.done)/\(j.total)").monospacedDigit() }
             ProgressView(value: Double(min(j.done, j.total)), total: Double(max(1, j.total))).tint(j.phase == "parado" ? AppTheme.thermalOrange : AppTheme.gpuDevice)
@@ -167,17 +149,8 @@ struct PhoneTasksView: View {
         }
         .padding(12).background(AppTheme.bgChart).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
+    private func small(_ s: String) -> some View { Text(s).font(.system(size: 13)).foregroundStyle(AppTheme.textSecondary) }
     private func act(_ t: String, _ c: String, _ j: CenterState.Job, _ mac: String) -> some View { Button(t) { tasks.send(c, job: j.id, to: mac) }.buttonStyle(.bordered) }
-
-    private var sheet: some View {
-        VStack(spacing: 18) {
-            Text("Autorizar \(tasks.asking ?? "")").font(.system(size: 19, weight: .bold))
-            if let c = tasks.code { Text("\(c.prefix(3)) \(c.suffix(3))").font(.system(size: 42, weight: .bold).monospacedDigit()).foregroundStyle(AppTheme.cpuSuper); Text("Confira se o mesmo código aparece na tela do Mac.").multilineTextAlignment(.center) }
-            if let m = tasks.message { Text(m).foregroundStyle(AppTheme.textSecondary).multilineTextAlignment(.center) } else if tasks.code == nil { ProgressView() }
-            if tasks.code != nil && tasks.message == nil { Button("O código é igual") { tasks.confirm(true) }.buttonStyle(.borderedProminent).controlSize(.large) }
-            Button("Fechar") { tasks.close() }
-        }.padding(24).preferredColorScheme(.dark)
-    }
 
     static func time(_ s: Double) -> String { let n = Int(s); return n < 60 ? "\(n) s" : n < 3600 ? "\(n / 60) min" : "\(n / 3600) h \(n % 3600 / 60) min" }
 }

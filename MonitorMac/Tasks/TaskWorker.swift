@@ -212,7 +212,7 @@ final class TaskWorker: ObservableObject {
             guard let peer = peers.list.first(where: { $0.id == q.from }), let secret = peer.inboundSecret, q.isSigned(by: secret) else { throw TaskError(.worker, "Pedido sem autorização") }
             switch q.op {
             case "estado" where phone && peer.isPhone:
-                var s = state(); s.ai = offer; try await link.send(json: TaskWire.Reply(state: s))
+                var s = state(); s.ai = offer; let m = MacTools.mine; s.load = MacTools.load(m); s.temp = m?.cpuTempC; s.chip = m?.chipName; try await link.send(json: TaskWire.Reply(state: s))
             // O chat vale para todo o cluster e para o iPhone, mesmo sem emprestar o Mac para tarefas.
             case "chat-estado" where !peer.isPhone || phone: try await link.send(json: TaskWire.Reply(ai: offer))
             case "chat-relatorio" where !peer.isPhone || phone:
@@ -226,6 +226,8 @@ final class TaskWorker: ObservableObject {
                 } catch { try? await link.send(json: ChatLine(error: error.localizedDescription)) }
             case "conversas" where !peer.isPhone || phone:
                 guard let talks else { throw TaskError(.refused, "Pedido desconhecido") }; try await talks.serve(link, from: peer.id) { [weak self] in !peer.isPhone || self?.phone == true }; return
+            case "apps" where phone && peer.isPhone: try await link.send(json: TaskWire.Reply(apps: try await PhoneInspector.shared.apps(q.job ?? "")))
+            case "icone" where phone && peer.isPhone: try await link.send(json: TaskWire.Reply(image: try await PhoneInspector.shared.icon(q.command ?? "", q.job ?? "")))
             case "comando" where phone && peer.isPhone:
                 command(q.job ?? "", q.command ?? ""); try await link.send(json: TaskWire.Reply(state: state()))
             case _ where peer.isPhone || !helps: throw TaskError(.worker, "Este Mac não está ajudando agora")

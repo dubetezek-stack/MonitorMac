@@ -36,7 +36,7 @@ private struct MainWindowConfigurator: NSViewRepresentable {
 
         func attach(to window: NSWindow) {
             window.isMovable = true
-            window.isMovableByWindowBackground = true
+            window.isMovableByWindowBackground = false // senão, arrastar uma barra ou selecionar um texto leva a janela junto
 
             guard attachedWindow !== window else { return }
             attachedWindow = window
@@ -60,8 +60,7 @@ private struct MainWindowConfigurator: NSViewRepresentable {
                     let loc = event.locationInWindow
                     let size = window.frame.size
                     let edge: CGFloat = 8
-                    guard loc.x >= edge, loc.x <= size.width - edge,
-                          loc.y >= edge, loc.y <= size.height - edge else {
+                    guard loc.x >= edge, loc.x <= size.width - edge, loc.y <= size.height - edge, loc.y >= size.height - Self.top else {
                         return event
                     }
 
@@ -100,6 +99,9 @@ private struct MainWindowConfigurator: NSViewRepresentable {
                 }
             }
         }
+
+        /// Só a faixa do alto move a janela, como nos outros apps.
+        static let top: CGFloat = 48
 
         private static func isInteractiveAppKitView(_ view: NSView) -> Bool {
             var current: NSView? = view

@@ -82,6 +82,8 @@ final class ChatStore: ObservableObject {
     /// Alguma conversa deste aparelho está sendo respondida
     var working: Bool { runs.values.contains { $0.writing || $0.queued } }
     func isWriting(_ c: UUID) -> Bool { runs[c]?.writing ?? live[c]?.writing ?? false }
+    func isQueued(_ c: UUID) -> Bool { runs[c]?.queued ?? live[c]?.queued ?? false }
+    func isAsking(_ c: UUID) -> Bool { (runs[c]?.asking ?? live[c]?.asking) != nil }
     func isMine(_ c: Conversation) -> Bool { c.home == nil || c.home == me }
     /// Fala com os outros aparelhos. `nil`: só este.
     weak var sync: ChatSync?

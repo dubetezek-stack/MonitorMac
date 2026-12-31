@@ -58,8 +58,8 @@ Monitor de desempenho nativo para **macOS** (Swift + SwiftUI) inspirado no **Ger
 
 ### Opção 1: Instalador `.dmg` ou `.pkg`
 Baixe a versão mais recente na aba **Releases** do GitHub:
-- **`MonitorMac-2.4.0.dmg`**: arraste `MonitorMac.app` para `Applications`.
-- **`MonitorMac-2.4.0.pkg`**: assistente padrão do macOS (fecha a versão antiga, substitui `/Applications/MonitorMac.app`, aceita Touch ID e abre a nova versão automaticamente).
+- **`MonitorMac-2.5.0.dmg`**: arraste `MonitorMac.app` para `Applications`.
+- **`MonitorMac-2.5.0.pkg`**: assistente padrão do macOS (fecha a versão antiga, substitui `/Applications/MonitorMac.app`, aceita Touch ID e abre a nova versão automaticamente).
 
 > Como o app é assinado localmente (ad-hoc), na primeira abertura no macOS pode ser necessário clicar com o botão direito → **Abrir** (ou permitir em *Ajustes do Sistema → Privacidade e Segurança*).
 
@@ -77,7 +77,7 @@ open MonitorMac.xcodeproj
 
 # Gerar app Release + instaladores DMG e PKG em dist/
 chmod +x scripts/build_installer.sh
-./scripts/build_installer.sh 2.4.0
+./scripts/build_installer.sh 2.5.0
 ```
 
 ### App para iPhone / iPad (`iPhone Monitor`)
@@ -90,7 +90,11 @@ Para instalar no seu iPhone:
 4. Pressione **⌘R** (a assinatura automática já está configurada).
 5. Na primeira instalação, confie no certificado em *Ajustes → Geral → Gestão de VPN e Dispositivos* no iPhone.
 
-Abas incluídas no iPhone/iPad: **Resumo**, **CPU** (Geral e Por Núcleo), **GPU**, **Memória** (com Pressão e cartão Monitor de Atividade), **Temp. & Fans** (com gráficos de 60s das ventoinhas), **Disco & Rede** e **Processos**.
+Abas do iPhone:
+- **Conversas:** as conversas de todos os aparelhos em uma lista só, com busca, filtros, não lidas e ditado em português feito no próprio aparelho.
+- **Macs:** uso, temperatura, modelo ligado e tarefas de cada Mac autorizado, com pausar, continuar e cancelar.
+- **iPhone:** bateria, processador, memória, espaço, rede, som e tela. Os **apps abertos** aparecem quando há na rede um Mac autorizado com Xcode pareado a este iPhone, porque o iOS não deixa um app ver os outros. "Aberto" quer dizer na memória, não necessariamente na frente.
+- **Ajustes:** modo remoto, PIN, internet nas conversas e versão.
 
 ## Estrutura do Projeto
 
