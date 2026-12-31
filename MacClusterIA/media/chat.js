@@ -43,7 +43,7 @@ function markdown(root, text) {
 }
 
 // MARK: Passos
-const DID = { listar_pasta: ['Vendo a pasta', 'Viu a pasta'], ler_arquivo: ['Lendo', 'Leu'], procurar_arquivos: ['Procurando arquivos', 'Procurou arquivos'], procurar_texto: ['Procurando', 'Procurou'], ver_erros: ['Vendo os erros', 'Viu os erros'], editar_arquivo: ['Editando', 'Editou'], criar_arquivo: ['Criando', 'Criou'], rodar_comando: ['Rodando', 'Rodou'], ler_anexo: ['Lendo', 'Leu'], ver_monitormac: ['Consultando o MonitorMac', 'Consultou o MonitorMac'], buscar_na_web: ['Buscando na internet', 'Buscou na internet'], abrir_pagina: ['Abrindo a página', 'Leu a página'] };
+const DID = { listar_pasta: ['Vendo a pasta', 'Viu a pasta'], ler_arquivo: ['Lendo', 'Leu'], procurar_arquivos: ['Procurando arquivos', 'Procurou arquivos'], procurar_texto: ['Procurando', 'Procurou'], ver_erros: ['Vendo os erros', 'Viu os erros'], editar_arquivo: ['Editando', 'Editou'], criar_arquivo: ['Criando', 'Criou'], rodar_comando: ['Rodando', 'Rodou'], ler_anexo: ['Lendo', 'Leu'], ver_conversas: ['Olhando as outras conversas', 'Olhou as outras conversas'], ver_monitormac: ['Consultando o MonitorMac', 'Consultou o MonitorMac'], buscar_na_web: ['Buscando na internet', 'Buscou na internet'], abrir_pagina: ['Abrindo a página', 'Leu a página'] };
 function diffTable(d, more) { const t = el('div', 'dif'); for (const x of d) t.append(x.k === '~' ? el('div', 'pulo', '⋯') : el('div', x.k === '+' ? 'mais' : x.k === '-' ? 'menos' : '', el('span', 'num', String(x.n)), el('span', 'sinal', x.k), el('span', 'cod', x.s || ' '))); if (more) t.append(el('div', 'pulo', `mais ${more} linhas; veja no editor`)); return t; }
 const fold = (title, body, open) => { const d = el('details', '', el('summary', '', title), body); d.open = open; return d; };
 function step(x, was) {
@@ -121,13 +121,22 @@ const full = () => box.value.trim() || (st.files || []).some(f => f.state !== 'e
 function go() { const has = full(), stop = st.busy && !has, b = $('enviar'); b.className = stop ? 'parar' : has ? 'pronto' : ''; b.setAttribute('aria-label', stop ? 'Parar' : 'Enviar'); b.title = stop ? 'Parar (Esc)' : 'Enviar'; b.disabled = !stop && !has; }
 const grow = () => { box.style.height = 'auto'; box.style.height = Math.min(box.scrollHeight, 220) + 'px'; go(); };
 
+const day = t => new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+/** Histórico daqui, os outros chats deste projeto, ou de todos. */
+const chatTabs = now => segments('h', [['aqui', 'MacClusterIA'], ['outros', 'Outros chats'], ['todos', 'Todos os projetos']], now, v => v === 'aqui' ? say('historico') : say('outros', { todos: v === 'todos' }), 'Quais conversas');
 window.addEventListener('message', ({ data: m }) => {
   if (m.type === 'conversa') { items = new Map(); waiting = null; list.replaceChildren(); $('titulo').textContent = m.title || 'Conversa nova'; for (const x of m.items) put(x, true); ask(); welcome(); down(); $('painel').hidden = true; }
   if (m.type === 'titulo') $('titulo').textContent = m.title;
   if (m.type === 'item') { put(m.item); welcome(); } if (m.type === 'delta') delta(m.id, m.text); if (m.type === 'pace') { $('ritmo').textContent = m.text.split(',').slice(0, 2).join(','); context(); }
   if (m.type === 'devolver' && !box.value.trim()) { box.value = m.text; grow(); }
   if (m.type === 'estado') { st = m; state(); }
-  if (m.type === 'historico') { const p = $('painel'), day = t => new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); p.replaceChildren(...(m.list.length ? m.list.map(c => el('div', c.id === m.now ? 'conversa agora' : 'conversa', button('corta', c.title || 'Sem título', () => say('ir', { id: c.id })), el('span', 'soma', day(c.date)), button('mudo', '×', () => say('apagar', { id: c.id }), 'Apagar a conversa'))) : [el('p', 'nota', 'Nenhuma conversa neste projeto ainda.')])); p.hidden = false; }
+  if (m.type === 'historico') { const p = $('painel'); p.replaceChildren(chatTabs('aqui'), ...(m.list.length ? m.list.map(c => el('div', c.id === m.now ? 'conversa agora' : 'conversa', button('corta', c.title || 'Sem título', () => say('ir', { id: c.id })), el('span', 'soma', day(c.date)), button('mudo', '×', () => say('apagar', { id: c.id }), 'Apagar a conversa'))) : [el('p', 'nota', 'Nenhuma conversa neste projeto ainda.')])); p.hidden = false; }
+  if (m.type === 'outros') {
+    const p = $('painel'), find = el('input', 'achar'); find.placeholder = 'Procurar pelo título'; find.setAttribute('aria-label', 'Procurar pelo título');
+    const rows = m.list.map(c => { const b = button('outra', '', () => { say('juntar', { id: c.id }); p.hidden = true; box.focus(); }, 'Juntar à pergunta: ' + c.title); b.append(el('span', 'corta', c.title), el('span', 'soma', [c.onde, c.projeto, c.viva ? 'em uso agora' : day(c.date)].filter(Boolean).join(', '))); return b; });
+    find.oninput = () => rows.forEach((r, i) => { r.hidden = !`${m.list[i].title} ${m.list[i].onde} ${m.list[i].projeto}`.toLowerCase().includes(find.value.toLowerCase()); });
+    p.replaceChildren(chatTabs(m.todos ? 'todos' : 'outros'), el('p', 'nota', 'Clique para juntar a conversa à sua pergunta.'), find, ...(rows.length ? rows : [el('p', 'nota', 'Nenhuma conversa aqui ainda.')])); p.hidden = false; p.scrollTop = 0;
+  }
   if (m.type === 'achados' && menu && m.q === menu.q) { menu.list = m.list; menu.at = 0; drawMenu(); }
 });
 
@@ -187,7 +196,7 @@ function setSheet() {
 
 const modeSheet = () => [head('Modo', 'Shift+Tab troca'), ...Object.entries(MODE).map(([k, [n, about]]) => { const b = option('m' + k, k, n, about, k === (st.mode || 'perguntar'), () => { say('modo', { mode: k }); sheet(null); box.focus(); }); b.classList.add(k); return b; })];
 const plain = (k, ic, n, about, act) => { const b = option(k, ic, n, about, false, act); b.setAttribute('role', 'menuitem'); b.removeAttribute('aria-checked'); return b; };
-const moreSheet = () => [plain('enviar', 'clipe', 'Enviar arquivos', 'PDF, Word, Excel, imagem ou texto. Também dá para colar, ou arrastar segurando Shift', () => { sheet(null); say('anexar'); }), st.folder ? plain('citar', 'arroba', 'Citar um arquivo do projeto', 'O mesmo que digitar @', () => { sheet(null); cite(); }) : null, st.file ? el('div', 'grupo', toggle('aberto', 'Mandar o arquivo aberto', st.useFile, () => say('usarArquivo'), st.file)) : null, el('div', 'grupo', toggle('internet', 'Buscar na internet', st.internet !== false, () => say('internet'), 'O modelo procura e lê páginas quando precisa. Só a busca sai dos seus Macs, pelo DuckDuckGo'))];
+const moreSheet = () => [plain('enviar', 'clipe', 'Enviar arquivos', 'PDF, Word, Excel, imagem ou texto. Também dá para colar, ou arrastar segurando Shift', () => { sheet(null); say('anexar'); }), st.folder ? plain('citar', 'arroba', 'Citar um arquivo do projeto', 'O mesmo que digitar @', () => { sheet(null); cite(); }) : null, st.file ? el('div', 'grupo', toggle('aberto', 'Mandar o arquivo aberto', st.useFile, () => say('usarArquivo'), st.file)) : null, el('div', 'grupo', toggle('internet', 'Buscar na internet', st.internet !== false, () => say('internet'), 'O modelo procura e lê páginas quando precisa. Só a busca sai dos seus Macs, pelo DuckDuckGo'), toggle('chats', 'Ler os outros chats', st.chats !== false, () => say('chats'), 'O modelo consulta as conversas do Claude Code, do Antigravity e do IA Chat neste Mac'))];
 
 const SHEETS = { modelo: ['Modelo e esforço', modelSheet], macs: ['Macs do cluster', macSheet], ajustes: ['Ajustes', setSheet], modo: ['Modo', modeSheet], mais: ['Juntar arquivos', moreSheet] };
 /** Abre, fecha (null) ou redesenha (`again`) a folha. */

@@ -14,6 +14,7 @@ Um agente de programação no Antigravity e no VS Code, com a IA que roda nos se
 - Recebe arquivos de fora do projeto: PDF, Word, Excel, PowerPoint, imagem e texto. Use o botão `+`, cole, ou arraste segurando `Shift`. Tudo é lido neste Mac. De uma imagem ele lê só o texto; não enxerga a foto.
 - Busca na internet e lê páginas e PDFs públicos quando precisa, pelo DuckDuckGo. Desligue no botão `+`. Pede o MonitorMac 2.4.0.
 - Consulta o MonitorMac: uso, temperatura, memória, programas abertos, Macs do cluster, tarefas e as conversas do IA Chat. Só lê. Pede o MonitorMac 2.4.0.
+- Lê as outras conversas de IA deste Mac, abertas e antigas: MacClusterIA, Claude Code, agente do Antigravity e IA Chat. Basta pedir ("veja o que combinei no Claude"), ou juntar uma pelo histórico, em **Outros chats**. Só lê o que foi dito, esconde senhas e chaves de formato conhecido, e dá para desligar no botão `+`.
 - Segue as instruções de `AGENTS.md` ou `CLAUDE.md`, se o projeto tiver.
 - Guarda as conversas de cada projeto só neste Mac.
 
@@ -53,4 +54,4 @@ O **Full** pede uma confirmação na primeira vez em cada projeto e fica fora do
 - Em pasta que você não marcou como confiável, só lê.
 - Um comando autorizado roda com as mesmas permissões que você tem no Terminal. Confira antes de clicar em **Rodar**.
 
-Para instalar: Extensões, menu `…`, **Instalar do VSIX**, e escolha o arquivo `MacClusterIA-2.4.0.vsix`. Depois disso ela se atualiza sozinha pelos releases do GitHub. Para cuidar disso à mão, desligue **Atualizar sozinho pelo GitHub** em Ajustes.
+Para instalar: Extensões, menu `…`, **Instalar do VSIX**, e escolha o arquivo `MacClusterIA-2.5.0.vsix`. Depois disso ela se atualiza sozinha pelos releases do GitHub. Para cuidar disso à mão, desligue **Atualizar sozinho pelo GitHub** em Ajustes.

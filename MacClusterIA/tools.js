@@ -24,8 +24,9 @@ const NET = [
   tool('abrir_pagina', 'Lê o texto de uma página ou PDF da internet. Só abre endereços que apareceram na busca, em uma página lida ou que a pessoa mandou.', { endereco: s('Endereço completo, começando com https://') }, ['endereco']),
 ];
 const MON = [tool('ver_monitormac', 'Consulta o MonitorMac, o app que cuida destes Macs. "resumo": uso, temperatura, memória, disco, energia, Macs do cluster e modelo de IA. "processos": programas que mais usam CPU e memória. "tarefas": trabalhos do Cluster MAC. "conversas": lista ou lê as conversas do IA Chat.', { parte: s('O que ver', { enum: ['resumo', 'processos', 'tarefas', 'conversas'] }), procurar: s('Em processos ou conversas, só o que tiver estas palavras (opcional)') }, ['parte'])];
+const CHATS = [tool('ver_conversas', 'Lista, procura e lê as outras conversas de IA da pessoa neste Mac, abertas e antigas: MacClusterIA, Claude Code, agente do Antigravity e IA Chat do MonitorMac. Sem id nem procurar: lista. Com procurar: traz os trechos que mais combinam com as palavras. Com id: lê a conversa do fim para o começo. Com id e procurar: só os trechos dela. Quando já tiver o que precisa, responda.', { onde: s('Só deste lugar (opcional)', { enum: ['macclusteria', 'claude', 'antigravity', 'ia_chat'] }), procurar: s('Palavras a achar (opcional)'), id: s('Id que apareceu na lista, para ler a conversa (opcional)'), pagina: n('Ao ler: 1 é a parte mais recente, 2 a anterior, e assim por diante'), todos: { type: 'boolean', description: 'Incluir as conversas de outros projetos' } }, [])];
 const plain = u => u.replace(/#.*$/, '').replace(/[.,;:!?)\]}>"'*`]+$/, '').replace(/\/$/, ''), links = t => (String(t).match(/https?:\/\/[^\s<>"'`]+/g) || []).map(plain);
-const NAMES = new Set([...READ, ...WRITE, ...FILES, ...NET, ...MON].map(t => t.function.name));
+const NAMES = new Set([...READ, ...WRITE, ...FILES, ...NET, ...MON, ...CHATS].map(t => t.function.name));
 
 class ToolError extends Error {}
 const fail = m => { throw new ToolError(m); };
@@ -196,4 +197,4 @@ function written(t) {
   return rest.slice(first).trim() ? null : { calls: out, text: rest.trim() };
 }
 
-module.exports = { MON, NET, links, plain, wipes, READ, WRITE, FILES, NAMES, Project, ToolError, text, cut, list, slice, find, grep, replace, diff, refusal, shell, written };
+module.exports = { CHATS, MON, NET, links, plain, wipes, READ, WRITE, FILES, NAMES, Project, ToolError, text, cut, list, slice, find, grep, replace, diff, refusal, shell, written };
