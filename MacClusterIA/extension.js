@@ -1,30 +1,16 @@
 const vscode = require('vscode'), { execFile } = require('child_process'), crypto = require('crypto'), path = require('path'), fs = require('fs');
-const api = require('./api'), T = require('./tools'), { Agent, attach, enclose, MODES } = require('./agent'), files = require('./anexos'), { Chats, FROM } = require('./chats');
+const api = require('./api'), T = require('./tools'), { Agent, attach, enclose, MODES } = require('./agent'), files = require('./anexos'), { Chats, FROM } = require('./chats'), { Hub, page, TAB } = require('./conversas');
 const { Updates } = require('./atualiza'), START = ['enviar', 'abrir', 'nao'], setting = (k, d) => vscode.workspace.getConfiguration('macclusteria').get(k, d), APP = 'com.monitormac.app';
 const id = () => crypto.randomBytes(6).toString('hex');
 
-/** As conversas deste projeto, um arquivo para cada, só neste Mac. */
-class Store {
-  constructor(dir) { this.dir = dir; try { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); } catch {} }
-  file(i) { return path.join(this.dir, `${String(i).replace(/[^a-f0-9]/g, '')}.json`); }
-  load(i) { try { return JSON.parse(fs.readFileSync(this.file(i), 'utf8')); } catch { return null; } }
-  save(c) { try { const f = this.file(c.id); fs.writeFileSync(f + '.novo', JSON.stringify(c), { mode: 0o600 }); fs.renameSync(f + '.novo', f); } catch (e) { console.error('MacClusterIA', e.message); } }
-  remove(i) { try { fs.unlinkSync(this.file(i)); } catch {} }
-  list() {
-    let all = []; try { all = fs.readdirSync(this.dir).filter(f => /^[a-f0-9]+\.json$/.test(f)); } catch {}
-    const out = all.map(f => { const c = this.load(f.slice(0, -5)); return c && { id: c.id, title: c.title, date: c.date }; }).filter(Boolean).sort((a, b) => b.date - a.date);
-    out.slice(60).forEach(c => this.remove(c.id)); return out.slice(0, 60);
-  }
-}
-
 class Chat {
-  constructor(ctx) {
-    this.ctx = ctx; this.views = new Set(); this.texts = new Map(); this.undo = new Map(); this.queue = []; this.busy = false; this.pace = ''; this.files = []; this.efforts = []; this.cluster = null;
-    this.store = new Store(path.join((ctx.storageUri || ctx.globalStorageUri).fsPath, 'conversas'));
+  constructor(ctx, hub, saved) {
+    this.ctx = ctx; this.hub = hub; this.updates = hub.updates; this.panel = null; this.views = new Set(); this.texts = hub.texts; this.undo = new Map(); this.queue = []; this.busy = false; this.pace = ''; this.files = []; this.efforts = []; this.cluster = null;
+    this.store = hub.store;
     this.agent = new Agent({ api, host: this.host() }); const m = ctx.workspaceState.get('modo'); this.agent.mode = MODES[m] ? m : 'perguntar'; this.agent.effort = ctx.workspaceState.get('esforco', ctx.workspaceState.get('pensar', false) ? 'high' : 'off'); if (!api.EFFORT[this.agent.effort]) this.agent.effort = 'off'; this.useFile = ctx.workspaceState.get('arquivo', true);
-    this.others = new Chats({ roots: () => this.agent.project.roots, own: this.store.dir, skip: () => this.now?.id }); this.agent.chats = ctx.globalState.get('chats', true) !== false;
+    this.others = new Chats({ roots: () => this.agent.project.roots, own: this.store.dir, skip: () => this.now?.id }); this.others.known = hub.others.known; this.agent.chats = ctx.globalState.get('chats', true) !== false;
     this.agent.web = ctx.globalState.get('internet', true) !== false;
-    const last = ctx.workspaceState.get('atual'), c = last && this.store.load(last); c ? this.take(c) : this.fresh();
+    saved ? this.take(saved) : this.fresh();
   }
 
   // MARK: O que o agente enxerga do editor
@@ -62,7 +48,7 @@ class Chat {
   }
 
   event(e) {
-    if (e.type === 'item') { const i = this.now.items.findIndex(x => x.id === e.item.id), item = i < 0 ? { ...e.item } : Object.assign(this.now.items[i], e.item); if (i < 0) this.now.items.push(item); if (item.kind === 'end' || item.state) this.save(); if (item.state === 'asking') this.alert(); }
+    if (e.type === 'item') { const i = this.now.items.findIndex(x => x.id === e.item.id), item = i < 0 ? { ...e.item } : Object.assign(this.now.items[i], e.item); if (i < 0) this.now.items.push(item); if (item.kind === 'end' || item.kind === 'user' || item.state) this.save(); if (item.state === 'asking') this.alert(); }
     if (e.type === 'delta') { const x = this.now.items.find(x => x.id === e.id); if (x) x.text += e.text; }
     if (e.type === 'pace') this.pace = e.text;
     if (e.type === 'mode') { this.ctx.workspaceState.update('modo', e.mode); this.refresh(); }
@@ -70,7 +56,7 @@ class Chat {
     this.post(e);
   }
   /** Pedido esperando com a conversa escondida: avisa uma vez. */
-  async alert() { if ([...this.views].some(v => v.visible) || this.alerted) return; this.alerted = true; if (await vscode.window.showInformationMessage('O MacClusterIA está esperando a sua autorização.', 'Ver') === 'Ver') this.open(); this.alerted = false; }
+  async alert() { if ([...this.views].some(v => v.visible) || this.alerted) return; this.alerted = true; if (await vscode.window.showInformationMessage(`O MacClusterIA está esperando a sua autorização em “${this.name}”.`, 'Ver') === 'Ver') this.open(); this.alerted = false; }
 
   // MARK: Arquivos enviados
 
@@ -100,27 +86,26 @@ class Chat {
     const w = this.agent.wire, done = new Set(w.filter(m => m.role === 'tool').map(m => m.tool_call_id)); // o editor pode ter fechado no meio de um passo
     for (let i = 0; i < w.length; i++) for (const k of [...(w[i].tool_calls || [])].reverse()) if (!done.has(k.id)) w.splice(i + 1, 0, { role: 'tool', tool_call_id: k.id, content: 'Interrompido.' });
   }
-  save() { if (!this.now.items.length) return; this.now.wire = this.agent.wire; this.now.full = this.agent.full; this.now.files = Object.fromEntries(this.agent.files); this.now.date = Date.now(); this.store.save(this.now); this.ctx.workspaceState.update('atual', this.now.id); }
+  save(same = false) { if (!this.now.items.length || this.gone) return; this.now.wire = this.agent.wire; this.now.full = this.agent.full; this.now.files = Object.fromEntries(this.agent.files); if (!same) { this.now.date = Date.now(); this.ctx.workspaceState.update('atual', this.now.id); } this.store.save(this.now); this.hub.touch(); }
   async leave() { if (this.busy) { this.quit = true; this.queue = []; this.agent.stop(); await this.job; } }
-  async clear() { await this.leave(); this.fresh(); this.ctx.workspaceState.update('atual', undefined); this.all(); }
-  async go(i) { if (i === this.now.id) return this.all(); const c = this.store.load(i); if (!c) return; await this.leave(); this.take(c); this.ctx.workspaceState.update('atual', i); this.all(); }
 
   // MARK: Tela
 
   attach(webview, holder) {
-    const v = { webview, get visible() { return holder.visible; } }; this.views.add(v);
-    webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(this.ctx.extensionUri, 'media')] };
-    const uri = f => webview.asWebviewUri(vscode.Uri.joinPath(this.ctx.extensionUri, 'media', f)), nonce = crypto.randomBytes(16).toString('hex');
-    webview.html = fs.readFileSync(path.join(__dirname, 'media', 'chat.html'), 'utf8').replaceAll('{{csp}}', `default-src 'none'; style-src ${webview.cspSource}; img-src ${webview.cspSource} data:; script-src 'nonce-${nonce}'`).replaceAll('{{nonce}}', nonce).replace('{{css}}', uri('chat.css')).replace('{{js}}', uri('chat.js'));
+    const v = { webview, get visible() { return holder.visible; } }; this.views.add(v); page(this.ctx, webview, 'chat');
     this.look(); webview.onDidReceiveMessage(m => this.receive(m, v).catch(e => vscode.window.showErrorMessage('MacClusterIA: ' + e.message)));
     holder.onDidDispose(() => this.views.delete(v));
   }
-  resolveWebviewView(view) { this.side = view; this.attach(view.webview, view); view.onDidDispose(() => { this.side = null; }); view.onDidChangeVisibility(() => { this.refresh(); this.look(); }); }
-  tab() { const p = vscode.window.createWebviewPanel('macclusteria.aba', 'MacClusterIA', vscode.ViewColumn.Beside, { enableScripts: true, retainContextWhenHidden: true }); p.iconPath = vscode.Uri.joinPath(this.ctx.extensionUri, 'media', 'icone.png'); this.attach(p.webview, p); }
-  open() { return vscode.commands.executeCommand('macclusteria.chat.focus'); }
+  open() { return this.hub.show(this); }
+  get name() { return this.now.title || 'Conversa nova'; }
+  get empty() { return !this.now.items.length && !this.busy && !this.files.length; }
+  titled() { if (this.panel) this.panel.title = this.name; this.post({ type: 'titulo', title: this.name }); }
+  /** Saiu da memória. O que foi dito continua guardado. */
+  end() { this.gone = true; clearTimeout(this.timer); this.agent.stop(); }
   post(m, only) { for (const v of only ? [only] : this.views) v.webview.postMessage(m); }
   all(only) { this.post({ type: 'conversa', id: this.now.id, title: this.now.title, items: this.now.items.map(x => x.kind === 'end' ? { ...x, undo: this.undo.has(x.id) } : x) }, only); this.refresh(only); }
   refresh(only) {
+    this.hub.touch();
     const i = api.info(), e = this.editor(), p = this.agent.project;
     this.post({ type: 'estado', on: !!i, model: i && api.short(i.model), macs: i ? i.macs : [], mac: this.mac && { ...this.mac, modelos: this.mac.modelos.map(m => ({ ...m, nome: api.short(m.nome), inteiro: m.nome })) },  context: i && i.context, folder: p.roots.map(r => path.basename(r)).join(', '), trusted: this.agent.host.trusted(), mode: this.agent.mode, internet: this.agent.web, chats: this.agent.chats, todos: this.allMacs, efforts: this.efforts.map(e => ({ id: e.id, nome: api.EFFORT[e.id][0], sobre: api.EFFORT[e.id][1] })), effort: api.level(this.efforts, this.agent.effort)?.id, files: this.files.map(({ id, name, state, info, mini }) => ({ id, name, state, info, mini })), cluster: this.cluster, melhor: this.mac && this.best(this.mac)?.id, start: this.start, update: { ...this.updates?.state, auto: setting('atualizarSozinho', true), agora: this.ctx.extension?.packageJSON?.version }, useFile: this.useFile, file: e && e.name, lines: e && e.lines, busy: this.busy, full: this.agent.full, queue: this.queue.map(q => q.text) }, only);
   }
@@ -161,7 +146,7 @@ class Chat {
     if ([...this.views].some(v => v.visible)) { try { this.mac = await api.mac('GET', '/estado'); } catch { /* tenta de novo */ }
       const e = await api.levels(); if (JSON.stringify(e) !== JSON.stringify(this.efforts)) { this.efforts = e; this.refresh(); }
       if (this.watching) { const c = this.mac && await api.mac('GET', '/macs').then(r => { this.allMacs = r?.todos; return r?.macs; }, () => 'antigo'); if (JSON.stringify(c) !== JSON.stringify(this.cluster)) { this.cluster = c; this.refresh(); } }
-      if (!this.began && this.mac) { this.began = true; const b = this.start === 'abrir' && this.mac.estado === 'desligado' && this.best(this.mac); if (b) try { this.mac = await api.mac('POST', '/ligar', { id: b.id }); } catch { /* a pessoa ainda pode ligar à mão */ } }
+      if (!this.hub.began && this.mac) { this.hub.began = true; const b = this.start === 'abrir' && this.mac.estado === 'desligado' && this.best(this.mac); if (b) try { this.mac = await api.mac('POST', '/ligar', { id: b.id }); } catch { /* a pessoa ainda pode ligar à mão */ } }
       if (JSON.stringify(this.mac || null) !== old) this.refresh(); }
     clearTimeout(this.timer); if (!this.gone) this.timer = setTimeout(() => this.look(), this.mac?.estado === 'ligando' ? 1000 : this.watching ? 3000 : 5000);
   }
@@ -171,13 +156,13 @@ class Chat {
     throw new Error('o MonitorMac não respondeu. Confira se ele está atualizado');
   }
   async power(route, body) {
-    if (this.busy && !(this.waking && route === '/desligar')) return vscode.window.showInformationMessage('Espere a resposta terminar, ou pare antes de trocar o modelo.');
+    if (this.hub.busy && !(this.waking && route === '/desligar')) return vscode.window.showInformationMessage('Espere as respostas terminarem, ou pare antes de trocar o modelo.');
     if (body.id) this.ctx.globalState.update('modelo', body.id); await this.wake(); this.mac = await api.mac('POST', route, body); this.refresh(); this.look();
   }
 
   /** O arquivo aberto e a seleção. A conversa em aba não conta como arquivo. */
   editor() {
-    const e = vscode.window.activeTextEditor || vscode.window.visibleTextEditors.find(x => x.document.uri.scheme === 'file'); if (!e || e.document.uri.scheme !== 'file') return null;
+    const e = this.hub.editor; if (!e || e.document.uri.scheme !== 'file') return null;
     const abs = e.document.uri.fsPath, p = this.agent.project, name = p.roots.some(r => T.Project.inside(r, abs)) ? p.rel(abs) : path.basename(abs), s = e.selection;
     return { e, name, lines: s.isEmpty ? null : [s.start.line + 1, s.end.line + (s.end.character === 0 && s.end.line > s.start.line ? 0 : 1)] };
   }
@@ -190,10 +175,8 @@ class Chat {
       case 'parar': this.quit = true; this.queue = []; this.agent.stop(); return this.refresh();
       case 'responder': return this.agent.decide(m.id, { ok: !!m.ok, always: !!m.always, note: m.note ? String(m.note).slice(0, 2000) : '' });
       case 'modo': return this.mode(m.mode);
-      case 'chats': this.agent.chats = !this.agent.chats; this.ctx.globalState.update('chats', this.agent.chats); return this.refresh();
-      case 'outros': return this.post({ type: 'outros', todos: !!m.todos, list: this.others.list({ all: !!m.todos }).slice(0, 150).map(f => ({ id: f.id, title: f.title, date: f.date, onde: FROM[f.from], projeto: f.here || !f.folder ? '' : path.basename(f.folder), viva: Date.now() - f.date < 600_000 })) }, v);
-      case 'juntar': return this.join(String(m.id));
-      case 'internet': this.agent.web = !this.agent.web; this.ctx.globalState.update('internet', this.agent.web); return this.refresh();
+      case 'chats': { const on = !this.agent.chats; this.ctx.globalState.update('chats', on); return this.hub.each(c => { c.agent.chats = on; c.refresh(); }); }
+      case 'internet': { const on = !this.agent.web; this.ctx.globalState.update('internet', on); return this.hub.each(c => { c.agent.web = on; c.refresh(); }); }
       case 'macs': try { const r = await api.mac('POST', '/macs', { todos: !!m.todos, ...(Array.isArray(m.usar) ? { usar: m.usar.map(String) } : {}) }); if (r) { this.cluster = r.macs; this.allMacs = r.todos; } } catch (e) { vscode.window.showInformationMessage(`Não deu para mudar os Macs: ${e.message}.`); } return this.refresh();
       case 'religar': return this.power('/ligar', { id: String(m.id || ''), religar: true });
       case 'esforco': if (api.EFFORT[m.id]) { this.agent.effort = m.id; this.ctx.workspaceState.update('esforco', m.id); } return this.refresh();
@@ -208,10 +191,8 @@ class Chat {
       case 'recarregar': return vscode.commands.executeCommand('workbench.action.reloadWindow');
       case 'ajuste': { const ok = m.k === 'atualizarSozinho' ? typeof m.v === 'boolean' : m.k === 'ligarSozinho' && START.includes(m.v); if (!ok) return; await vscode.workspace.getConfiguration('macclusteria').update(m.k, m.v, vscode.ConfigurationTarget.Global); this.refresh(); if (m.k === 'atualizarSozinho' && m.v) this.updates?.check(); return; }
       case 'usarArquivo': this.useFile = !this.useFile; this.ctx.workspaceState.update('arquivo', this.useFile); return this.refresh();
-      case 'nova': return this.clear();
-      case 'historico': return this.post({ type: 'historico', list: this.store.list(), now: this.now.id }, v);
-      case 'ir': return this.go(m.id);
-      case 'apagar': if (m.id === this.now.id) await this.clear(); this.store.remove(m.id); return this.post({ type: 'historico', list: this.store.list(), now: this.now.id }, v);
+      case 'nova': return void this.hub.fresh();
+      case 'lista': return vscode.commands.executeCommand('macclusteria.lista.focus');
       case 'copiar': return vscode.env.clipboard.writeText(String(m.text));
       case 'inserir': return this.insert(String(m.text));
       case 'buscar': { const q = String(m.q || ''), hit = p.roots.length ? (q ? (await T.find(p, q.replace(/[*?]/g, ''), this.agent.host.trusted()).catch(() => ({ hit: [] }))).hit : [...new Set(vscode.workspace.textDocuments.filter(d => d.uri.scheme === 'file' && p.roots.some(r => T.Project.inside(r, d.uri.fsPath))).map(d => p.rel(d.uri.fsPath))), ...(await p.files(this.agent.host.trusted())).slice(0, 12).map(f => p.rel(f))]) : []; return this.post({ type: 'achados', q, list: [...new Set(hit)].slice(0, 12) }, v); }
@@ -224,7 +205,6 @@ class Chat {
       case 'olhar': return this.look();
       case 'ligar': return this.power('/ligar', { id: String(m.id || ''), contexto: m.contexto | 0 || undefined });
       case 'desligar': return this.power('/desligar', {});
-      case 'aba': return this.tab();
       case 'site': if (/^https?:\/\//i.test(m.url)) return vscode.env.openExternal(vscode.Uri.parse(m.url));
     }
   }
@@ -239,8 +219,8 @@ class Chat {
     if (k === 'full' && x && !(x.warn && x.name === 'rodar_comando')) this.agent.decide(w, { ok: true }); // o pedido que já estava na tela
     return this.refresh();
   }
-  column() { const t = vscode.window.tabGroups?.activeTabGroup; return t?.activeTab?.input?.viewType?.includes('macclusteria') ? vscode.ViewColumn.One : undefined; }
-  async insert(text) { const f = this.editor(); if (!f) return vscode.window.showInformationMessage('Abra um arquivo para inserir o código.'); await f.e.edit(b => b.replace(f.e.selection, text)); vscode.window.showTextDocument(f.e.document, f.e.viewColumn); }
+column() { return this.hub.column(this); }
+  async insert(text) { const f = this.editor(); if (!f) return vscode.window.showInformationMessage('Abra um arquivo para inserir o código.'); const at = f.e.selection, e = await vscode.window.showTextDocument(f.e.document, { viewColumn: vscode.window.visibleTextEditors.includes(f.e) ? f.e.viewColumn : this.column(), selection: at }); await e.edit(b => b.replace(at, text)); }
 
   // MARK: Tarefas
 
@@ -258,7 +238,7 @@ class Chat {
     try {
       while (q) {
         const item = { id: id(), kind: 'user', text: q.text, file: q.src && (q.src.lines ? `${q.src.name}:${q.src.lines.join('-')}` : q.src.name) }; if (q.files.length) item.files = q.files.map(f => ({ name: f.name, info: f.state === 'pronto' ? f.info : '', mini: f.mini })); if (!this.now.title) { this.now.title = q.text.replace(/\s+/g, ' ').slice(0, 70); }
-        this.pace = ''; this.event({ type: 'item', item }); this.post({ type: 'titulo', title: this.now.title }); this.refresh();
+        this.pace = ''; this.event({ type: 'item', item }); this.titled(); this.refresh();
         try { await this.ready(); } catch (e) { this.event({ type: 'item', item: { id: id(), kind: 'end', bad: true, files: [], note: e.message } }); this.save(); this.files.unshift(...q.files); this.post({ type: 'devolver', text: [q, ...this.queue].map(x => x.text).join('\n\n') }); break; }
         await Promise.all(q.files.map(f => f.job)); if (q.files.length) { q.files = q.files.map(f => f.state === 'pronto' ? this.keep(f) : f); this.event({ type: 'item', item: { ...item, files: q.files.map(f => ({ name: f.name, info: f.info, mini: f.mini, bad: f.state === 'erro' })) } }); }
         if (this.quit) { this.event({ type: 'item', item: { id: id(), kind: 'end', files: [], note: 'Interrompido' } }); this.save(); break; }
@@ -279,20 +259,20 @@ function updater(ctx, net) {
 }
 
 function activate(ctx) {
-  const chat = new Chat(ctx), bar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 90); bar.command = 'macclusteria.abrir';
-  const status = () => { const i = api.info(); bar.text = i ? '$(sparkle) MacClusterIA' : '$(circle-slash) MacClusterIA'; bar.tooltip = i ? `${api.short(i.model)} em ${i.macs.length} ${i.macs.length === 1 ? 'Mac' : 'Macs'}` : 'Modelo desligado. Clique para escolher e ligar.'; bar.show(); chat.refresh(); chat.look(); };
-  let soon; const later = () => { clearTimeout(soon); soon = setTimeout(() => chat.refresh(), 120); };
-  chat.updates = updater(ctx); chat.updates.changed = () => chat.refresh();
-  const check = async () => { const v = await chat.updates.check(); if (v && await vscode.window.showInformationMessage(`O MacClusterIA foi atualizado para a versão ${v}. Recarregue a janela para usar.`, 'Recarregar') === 'Recarregar') vscode.commands.executeCommand('workbench.action.reloadWindow'); }, daily = setInterval(check, 6 * 3600_000); setTimeout(check, 8000).unref?.(); daily.unref?.();
+  const hub = new Hub(ctx, (h, saved) => new Chat(ctx, h, saved)), refresh = () => hub.each(c => c.refresh()), bar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 90); bar.command = 'macclusteria.abrir';
+  const status = () => { const i = api.info(); bar.text = i ? '$(sparkle) MacClusterIA' : '$(circle-slash) MacClusterIA'; bar.tooltip = i ? `${api.short(i.model)} em ${i.macs.length} ${i.macs.length === 1 ? 'Mac' : 'Macs'}` : 'Modelo desligado. Clique para escolher e ligar.'; bar.show(); hub.each(c => { c.refresh(); c.look(); }); };
+  let soon; const later = () => { clearTimeout(soon); soon = setTimeout(refresh, 120); };
+  hub.updates = updater(ctx); hub.updates.changed = refresh;
+  const check = async () => { const v = await hub.updates.check(); if (v && await vscode.window.showInformationMessage(`O MacClusterIA foi atualizado para a versão ${v}. Recarregue a janela para usar.`, 'Recarregar') === 'Recarregar') vscode.commands.executeCommand('workbench.action.reloadWindow'); }, daily = setInterval(check, 6 * 3600_000); setTimeout(check, 8000).unref?.(); daily.unref?.();
   fs.watchFile(api.FILE, { interval: 3000 }, status);
-  const cmd = (n, f) => vscode.commands.registerCommand('macclusteria.' + n, f), about = async text => { await chat.open(); chat.send(text, { file: true }); };
-  ctx.subscriptions.push(bar, { dispose: () => { fs.unwatchFile(api.FILE, status); chat.gone = true; clearTimeout(chat.timer); clearInterval(daily); chat.agent.stop(); } },
-    vscode.workspace.registerTextDocumentContentProvider('macclusteria', { provideTextDocumentContent: u => chat.texts.get(u.path) || '' }),
-    vscode.window.registerWebviewViewProvider('macclusteria.chat', chat, { webviewOptions: { retainContextWhenHidden: true } }),
-    vscode.window.onDidChangeActiveTextEditor(later), vscode.window.onDidChangeTextEditorSelection(later), vscode.workspace.onDidChangeWorkspaceFolders(() => { chat.agent.intro = null; later(); }), vscode.workspace.onDidGrantWorkspaceTrust(later),
-    vscode.workspace.onDidChangeConfiguration(e => { if (e.affectsConfiguration('macclusteria')) chat.refresh(); }), cmd('abrir', () => chat.open()), cmd('enviar', async () => { await chat.open(); return chat.choose(); }), cmd('procurar', async () => { await chat.updates.check({ asked: true }); const u = chat.updates.state; const go = { nova: 'Atualizar', pronta: 'Recarregar' }[u.estado], r = await vscode.window.showInformationMessage({ dia: 'O MacClusterIA está em dia.', nova: `Saiu a versão ${u.versao} do MacClusterIA.`, pronta: `Versão ${u.versao} instalada. Recarregue a janela para usar.` }[u.estado] || `Não consegui procurar: ${u.erro}.`, ...(go ? [go] : [])); if (r && r === go) await (u.estado === 'nova' ? chat.updates.check({ install: true }) : vscode.commands.executeCommand('workbench.action.reloadWindow')); }), cmd('aba', () => chat.tab()), cmd('nova', () => chat.clear()),
+  const cmd = (n, f) => vscode.commands.registerCommand('macclusteria.' + n, f), about = text => { hub.show(hub.current()).send(text, { file: true }); };
+  ctx.subscriptions.push(bar, { dispose: () => { fs.unwatchFile(api.FILE, status); clearTimeout(soon); clearInterval(daily); hub.end(); } },
+    vscode.workspace.registerTextDocumentContentProvider('macclusteria', { provideTextDocumentContent: u => hub.texts.get(u.path) || '' }),
+    vscode.window.registerWebviewViewProvider('macclusteria.lista', hub, { webviewOptions: { retainContextWhenHidden: true } }), vscode.window.registerWebviewPanelSerializer(TAB, hub),
+    vscode.window.onDidChangeActiveTextEditor(() => { hub.note(); later(); }), vscode.window.onDidChangeTextEditorSelection(later), vscode.workspace.onDidChangeWorkspaceFolders(() => { hub.each(c => { c.agent.intro = null; }); hub.touch(); later(); }), vscode.workspace.onDidGrantWorkspaceTrust(later),
+    vscode.workspace.onDidChangeConfiguration(e => { if (e.affectsConfiguration('macclusteria')) refresh(); }), cmd('abrir', () => { hub.show(hub.current()); }), cmd('enviar', () => hub.show(hub.current()).choose()), cmd('procurar', async () => { await hub.updates.check({ asked: true }); const u = hub.updates.state; const go = { nova: 'Atualizar', pronta: 'Recarregar' }[u.estado], r = await vscode.window.showInformationMessage({ dia: 'O MacClusterIA está em dia.', nova: `Saiu a versão ${u.versao} do MacClusterIA.`, pronta: `Versão ${u.versao} instalada. Recarregue a janela para usar.` }[u.estado] || `Não consegui procurar: ${u.erro}.`, ...(go ? [go] : [])); if (r && r === go) await (u.estado === 'nova' ? hub.updates.check({ install: true }) : vscode.commands.executeCommand('workbench.action.reloadWindow')); }), cmd('nova', () => { hub.fresh(); }), cmd('conversas', () => vscode.commands.executeCommand('macclusteria.lista.focus')),
     cmd('explicar', () => about('Explique este trecho de forma simples.')), cmd('corrigir', () => about('Procure erros neste trecho. Para cada um, diga o problema e, se for mesmo um erro, corrija no arquivo.')),
     cmd('alterar', async () => { const want = await vscode.window.showInputBox({ title: 'MacClusterIA', prompt: 'O que mudar neste trecho?', placeHolder: 'Ex.: trate o caso de lista vazia' }); if (want) return about(`Altere este trecho no arquivo: ${want}`); }));
-  status(); return { chat };
+  status(); return { hub, get chat() { return hub.current(); } };
 }
 module.exports = { updater, activate, deactivate() {} };

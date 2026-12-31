@@ -121,22 +121,12 @@ const full = () => box.value.trim() || (st.files || []).some(f => f.state !== 'e
 function go() { const has = full(), stop = st.busy && !has, b = $('enviar'); b.className = stop ? 'parar' : has ? 'pronto' : ''; b.setAttribute('aria-label', stop ? 'Parar' : 'Enviar'); b.title = stop ? 'Parar (Esc)' : 'Enviar'; b.disabled = !stop && !has; }
 const grow = () => { box.style.height = 'auto'; box.style.height = Math.min(box.scrollHeight, 220) + 'px'; go(); };
 
-const day = t => new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-/** Histórico daqui, os outros chats deste projeto, ou de todos. */
-const chatTabs = now => segments('h', [['aqui', 'MacClusterIA'], ['outros', 'Outros chats'], ['todos', 'Todos os projetos']], now, v => v === 'aqui' ? say('historico') : say('outros', { todos: v === 'todos' }), 'Quais conversas');
 window.addEventListener('message', ({ data: m }) => {
-  if (m.type === 'conversa') { items = new Map(); waiting = null; list.replaceChildren(); $('titulo').textContent = m.title || 'Conversa nova'; for (const x of m.items) put(x, true); ask(); welcome(); down(); $('painel').hidden = true; }
+  if (m.type === 'conversa') { items = new Map(); waiting = null; list.replaceChildren(); $('titulo').textContent = m.title || 'Conversa nova'; for (const x of m.items) put(x, true); ask(); welcome(); down(); vs.setState({ id: m.id }); }
   if (m.type === 'titulo') $('titulo').textContent = m.title;
   if (m.type === 'item') { put(m.item); welcome(); } if (m.type === 'delta') delta(m.id, m.text); if (m.type === 'pace') { $('ritmo').textContent = m.text.split(',').slice(0, 2).join(','); context(); }
   if (m.type === 'devolver' && !box.value.trim()) { box.value = m.text; grow(); }
   if (m.type === 'estado') { st = m; state(); }
-  if (m.type === 'historico') { const p = $('painel'); p.replaceChildren(chatTabs('aqui'), ...(m.list.length ? m.list.map(c => el('div', c.id === m.now ? 'conversa agora' : 'conversa', button('corta', c.title || 'Sem título', () => say('ir', { id: c.id })), el('span', 'soma', day(c.date)), button('mudo', '×', () => say('apagar', { id: c.id }), 'Apagar a conversa'))) : [el('p', 'nota', 'Nenhuma conversa neste projeto ainda.')])); p.hidden = false; }
-  if (m.type === 'outros') {
-    const p = $('painel'), find = el('input', 'achar'); find.placeholder = 'Procurar pelo título'; find.setAttribute('aria-label', 'Procurar pelo título');
-    const rows = m.list.map(c => { const b = button('outra', '', () => { say('juntar', { id: c.id }); p.hidden = true; box.focus(); }, 'Juntar à pergunta: ' + c.title); b.append(el('span', 'corta', c.title), el('span', 'soma', [c.onde, c.projeto, c.viva ? 'em uso agora' : day(c.date)].filter(Boolean).join(', '))); return b; });
-    find.oninput = () => rows.forEach((r, i) => { r.hidden = !`${m.list[i].title} ${m.list[i].onde} ${m.list[i].projeto}`.toLowerCase().includes(find.value.toLowerCase()); });
-    p.replaceChildren(chatTabs(m.todos ? 'todos' : 'outros'), el('p', 'nota', 'Clique para juntar a conversa à sua pergunta.'), find, ...(rows.length ? rows : [el('p', 'nota', 'Nenhuma conversa aqui ainda.')])); p.hidden = false; p.scrollTop = 0;
-  }
   if (m.type === 'achados' && menu && m.q === menu.q) { menu.list = m.list; menu.at = 0; drawMenu(); }
 });
 
@@ -203,7 +193,7 @@ const SHEETS = { modelo: ['Modelo e esforço', modelSheet], macs: ['Macs do clus
 function sheet(k, again) {
   if (again && sliding) return; const p = $('folha'), kept = p.scrollTop, had = document.activeElement?.dataset?.k, watch = k === 'macs'; shown = k; p.hidden = !k;
   for (const b of document.querySelectorAll('[data-folha]')) b.setAttribute('aria-expanded', b.dataset.folha === k); if (watch !== watching) { watching = watch; say('cluster', { on: watch }); } if (!k) return;
-  $('painel').hidden = true; menu = null; drawMenu(); p.setAttribute('aria-label', SHEETS[k][0]); p.className = again ? 'folha parada' : 'folha'; p.replaceChildren(...SHEETS[k][1]().filter(Boolean));
+  menu = null; drawMenu(); p.setAttribute('aria-label', SHEETS[k][0]); p.className = again ? 'folha parada' : 'folha'; p.replaceChildren(...SHEETS[k][1]().filter(Boolean));
   const c = p.parentElement.getBoundingClientRect(), b = $(k).getBoundingClientRect(); p.style.maxHeight = Math.max(160, c.top - 16) + 'px'; p.style.left = Math.max(0, Math.min(b.left - c.left, c.width - p.offsetWidth)) + 'px'; p.scrollTop = again ? kept : 0;
   if (had) [...p.querySelectorAll('[data-k]')].find(x => x.dataset.k === had)?.focus(); if (!again) (p.querySelector('.agora[data-k]') || p.querySelector('[data-k]:not(:disabled)'))?.focus({ preventScroll: true });
 }
@@ -219,7 +209,7 @@ for (const t of ['dragenter', 'dragover']) window.addEventListener(t, e => { e.p
 window.addEventListener('dragleave', e => { if (!e.relatedTarget) $('form').classList.remove('solta'); });
 window.addEventListener('drop', e => { e.preventDefault(); $('form').classList.remove('solta'); const d = e.dataTransfer; if (d.files.length) return give(d.files); const l = (d.getData('application/vnd.code.uri-list') || d.getData('text/uri-list')).split(/\r?\n/).filter(u => u && u[0] !== '#'); if (l.length) say('soltarCaminhos', { uris: l }); });
 
-window.addEventListener('click', e => { if (!e.target.isConnected) return; if (shown && !e.target.closest('#folha, [data-folha], #inicio')) sheet(null); if (!$('painel').hidden && !e.target.closest('#painel, #historia')) $('painel').hidden = true; });
+window.addEventListener('click', e => { if (!e.target.isConnected) return; if (shown && !e.target.closest('#folha, [data-folha], #inicio')) sheet(null); });
 
 function send() { const t = box.value; if (!full()) { if (st.busy) say('parar'); return; } if (!st.on && st.start === 'nao') { sheet('modelo'); return; } box.value = ''; grow(); say('enviar', { text: t }); down(); }
 $('form').onsubmit = e => { e.preventDefault(); send(); };
@@ -231,8 +221,8 @@ box.onkeydown = e => {
   if (e.key === 'Tab' && e.shiftKey) { e.preventDefault(); return turn(); }
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (full()) send(); }
 };
-window.addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (shown) { const k = shown; sheet(null); $(k).focus(); } else if (!$('painel').hidden) $('painel').hidden = true; else if (st.busy) say('parar'); });
+window.addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (shown) { const k = shown; sheet(null); $(k).focus(); } else if (st.busy) say('parar'); });
 const cite = () => { const s = box.selectionStart, a = box.value.slice(0, s); box.value = a + (a && !/\s$/.test(a) ? ' @' : '@') + box.value.slice(s); box.focus(); box.selectionStart = box.selectionEnd = a.length + (a && !/\s$/.test(a) ? 2 : 1); grow(); look(); };
-$('arquivo').onclick = () => say('usarArquivo'); $('nova').onclick = () => { say('nova'); box.focus(); };
-$('historia').onclick = () => { sheet(null); if ($('painel').hidden) say('historico'); else $('painel').hidden = true; };
+$('arquivo').onclick = () => say('usarArquivo'); $('nova').onclick = () => say('nova');
+$('historia').onclick = () => { sheet(null); say('lista'); };
 say('pronto');

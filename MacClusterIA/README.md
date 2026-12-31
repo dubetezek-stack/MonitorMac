@@ -3,7 +3,7 @@
 Um agente de programação no Antigravity e no VS Code, com a IA que roda nos seus próprios Macs. Só a busca na internet, quando ligada, sai deles.
 
 1. Escreva a primeira mensagem: o modelo liga sozinho e responde (o MonitorMac abre se estiver fechado). Para escolher outro, clique no nome do modelo, dentro da caixa de mensagem. A lista mostra quantos GB vão para cada Mac. Para programar, use conversa máxima **média** ou **longa**.
-2. No editor, abra a pasta do projeto e clique no ícone do MacClusterIA (ou `Cmd+Option+M`). O botão no topo abre a conversa em uma aba.
+2. No editor, abra a pasta do projeto e clique no ícone do MacClusterIA. A barra lateral mostra as conversas; **Conversa nova** abre um chat em uma aba do editor. `Cmd+Option+M` volta para a última.
 
 ## O que ele faz
 
@@ -14,7 +14,8 @@ Um agente de programação no Antigravity e no VS Code, com a IA que roda nos se
 - Recebe arquivos de fora do projeto: PDF, Word, Excel, PowerPoint, imagem e texto. Use o botão `+`, cole, ou arraste segurando `Shift`. Tudo é lido neste Mac. De uma imagem ele lê só o texto; não enxerga a foto.
 - Busca na internet e lê páginas e PDFs públicos quando precisa, pelo DuckDuckGo. Desligue no botão `+`. Pede o MonitorMac 2.4.0.
 - Consulta o MonitorMac: uso, temperatura, memória, programas abertos, Macs do cluster, tarefas e as conversas do IA Chat. Só lê. Pede o MonitorMac 2.4.0.
-- Lê as outras conversas de IA deste Mac, abertas e antigas: MacClusterIA, Claude Code, agente do Antigravity e IA Chat. Basta pedir ("veja o que combinei no Claude"), ou juntar uma pelo histórico, em **Outros chats**. Só lê o que foi dito, esconde senhas e chaves de formato conhecido, e dá para desligar no botão `+`.
+- Trabalha em mais de uma conversa ao mesmo tempo, cada uma na sua aba. A bolinha na lista mostra quem está trabalhando (azul) e quem espera a sua autorização (laranja). Fechar a aba não para a tarefa. Duas respostas juntas dividem a velocidade do modelo.
+- Lê as outras conversas de IA deste Mac, abertas e antigas: MacClusterIA, Claude Code, agente do Antigravity e IA Chat. Basta pedir ("veja o que combinei no Claude"), ou juntar uma pela barra lateral, em **Outros chats**. Só lê o que foi dito, esconde senhas e chaves de formato conhecido, e dá para desligar no botão `+`.
 - Segue as instruções de `AGENTS.md` ou `CLAUDE.md`, se o projeto tiver.
 - Guarda as conversas de cada projeto só neste Mac.
 
@@ -54,4 +55,4 @@ O **Full** pede uma confirmação na primeira vez em cada projeto e fica fora do
 - Em pasta que você não marcou como confiável, só lê.
 - Um comando autorizado roda com as mesmas permissões que você tem no Terminal. Confira antes de clicar em **Rodar**.
 
-Para instalar: Extensões, menu `…`, **Instalar do VSIX**, e escolha o arquivo `MacClusterIA-2.5.0.vsix`. Depois disso ela se atualiza sozinha pelos releases do GitHub. Para cuidar disso à mão, desligue **Atualizar sozinho pelo GitHub** em Ajustes.
+Para instalar: Extensões, menu `…`, **Instalar do VSIX**, e escolha o arquivo `MacClusterIA-2.6.0.vsix`. Depois disso ela se atualiza sozinha pelos releases do GitHub. Para cuidar disso à mão, desligue **Atualizar sozinho pelo GitHub** em Ajustes.

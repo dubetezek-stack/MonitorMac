@@ -2,7 +2,7 @@
   "name": "macclusteria",
   "displayName": "MacClusterIA",
   "description": "Agente de programação no editor com a IA que roda nos seus próprios Macs, sem internet.",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "publisher": "monitormac",
   "license": "MIT",
   "icon": "media/icone.png",
@@ -18,7 +18,8 @@
   ],
   "main": "./extension.js",
   "activationEvents": [
-    "onStartupFinished"
+    "onStartupFinished",
+    "onWebviewPanel:macclusteria.aba"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -41,20 +42,19 @@
       "macclusteria": [
         {
           "type": "webview",
-          "id": "macclusteria.chat",
-          "name": "Conversa"
+          "id": "macclusteria.lista",
+          "name": "Conversas"
         }
       ]
     },
     "commands": [
       {
         "command": "macclusteria.abrir",
-        "title": "MacClusterIA: Abrir a conversa"
+        "title": "MacClusterIA: Abrir a última conversa"
       },
       {
-        "command": "macclusteria.aba",
-        "title": "Abrir a conversa em uma aba",
-        "icon": "$(open-preview)",
+        "command": "macclusteria.conversas",
+        "title": "Mostrar as conversas",
         "category": "MacClusterIA"
       },
       {
@@ -88,13 +88,8 @@
       "view/title": [
         {
           "command": "macclusteria.nova",
-          "when": "view == macclusteria.chat",
+          "when": "view == macclusteria.lista",
           "group": "navigation"
-        },
-        {
-          "command": "macclusteria.aba",
-          "when": "view == macclusteria.chat",
-          "group": "navigation@2"
         }
       ],
       "editor/context": [
