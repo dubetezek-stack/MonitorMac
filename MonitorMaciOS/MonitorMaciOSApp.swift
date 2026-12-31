@@ -15,6 +15,7 @@ struct MonitorMaciOSApp: App {
                 switch phase {
                 case .active:
                     PhoneTasks.shared.active()
+                    IOSUpdateManager.shared.startAutoCheck()
                     IOSMacBrowser.shared.start()
                     IOSRemoteServer.shared.restoreIfEnabled()
                 case .background:

@@ -83,12 +83,15 @@ final class EngineProcess: TaskRunner, @unchecked Sendable {
     /// Última linha que parece explicar uma falha
     var why: String { let l = log.filter { !$0.contains(".dylib") && !$0.contains("0x0000") }; return String((l.last { s in ["error", "failed", "unable", "abort"].contains { s.lowercased().contains($0) } } ?? l.last ?? "").suffix(220)) }
 
-    func stop() {
+    /// `now`: encerra na hora. O motor do cluster aborta, com relatório de erro, se as conexões somem antes dele.
+    func stop(now: Bool) {
         let p = lock.withLock { () -> Process? in asked = true; return process }
         guard let p, p.isRunning else { return }
+        if now { kill(p.processIdentifier, SIGKILL); return }
         kill(p.processIdentifier, SIGCONT); p.terminate()
         DispatchQueue.global().asyncAfter(deadline: .now() + 3) { if p.isRunning { kill(p.processIdentifier, SIGKILL) } }
     }
+    func stop() { stop(now: false) }
     func setSuspended(_ on: Bool) { if let p = lock.withLock({ process }), p.isRunning { kill(p.processIdentifier, on ? SIGSTOP : SIGCONT) } }
 }
 

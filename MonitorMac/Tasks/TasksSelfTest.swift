@@ -220,14 +220,20 @@ enum TasksSelfTest {
         check(c.isOn, "ligou em \(Int(Date().timeIntervalSince(t))) s: \(c.state)"); for l in c.engineLog where l.contains("buffer size") { say("      motor: " + l.suffix(90)) }; for x in c.parts { say("      \(x.name) [\(x.route?.name ?? "local")] \(Formatters.gb(x.bytes))") }
         guard c.isOn else { for l in c.engineLog.suffix(45) { say("      motor: " + l.prefix(200)) }; c.stop(); return }
         check(c.parts.count == want + 1, "\(c.parts.count) Macs no cluster")
+        let took = AICluster.loads(c.engineLog, doors: Dictionary((c.engineLog.compactMap { $0.firstMatch(of: /127\.0\.0\.1:(\d+)\]/).map { String($0.1) } }).map { ($0, $0) }, uniquingKeysWith: { a, _ in a }), here: "x").values.reduce(0, +), plan = AICluster.need(m, context: c.context); check(took > 0 && c.loads.count == want + 1 && abs(c.loads.values.reduce(0, +) - took) < 2_000_000 && abs(Double(plan - took)) < 0.08 * Double(took), "GB por Mac do motor: \(c.parts.map { "\($0.name) \(Formatters.gb(c.loads[$0.id] ?? 0))" }), soma \(Formatters.gb(took)), previsão \(Formatters.gb(plan))")
         var q = URLRequest(url: URL(string: "http://127.0.0.1:\(c.port)/v1/models")!); q.setValue("Bearer errada", forHTTPHeaderField: "Authorization"); let chat = "http://127.0.0.1:\(c.port)/v1/chat/completions"; q.url = URL(string: chat); q.httpMethod = "POST"; q.httpBody = Data("{}".utf8)
         let code = ((try? await URLSession.shared.data(for: q))?.1 as? HTTPURLResponse)?.statusCode; check(code == 401, "sem a chave não responde (\(code ?? 0))")
         let perm = (try? FileManager.default.attributesOfItem(atPath: c.apiFile.path)[.posixPermissions] as? Int) ?? 0; check(perm == 0o600, "chave só para esta conta")
         let s = ChatStore(cluster: c, file: base.appendingPathComponent("conversas.json"))
+        for n in 0..<(Int(ProcessInfo.processInfo.environment["VEZES"] ?? "") ?? 0) {
+            s.new(); s.send("Em duas frases, para que serve uma laje de cobertura?"); let ended = await wait(40) { !s.writing || s.asking != nil }, x = s.conversation?.messages.last
+            say("      \(n + 1): \(!ended ? "TRAVOU" : s.asking != nil ? "pediu autorização" : "respondeu") \(x?.note ?? "") \((x?.steps ?? []).map { "\($0.name) \($0.args.prefix(120)) \($0.state)" })"); if !ended { bad += 1; for l in c.engineLog.suffix(12) { say("      motor: " + l.prefix(200)) } }; if s.asking != nil { s.decide(false); _ = await wait(30) { !s.writing || s.asking != nil } }; s.stop()
+        }
+        s.new(); s.useMac = false // daqui para baixo, só conversa
         for ask in ["Em duas frases, para que serve uma laje de cobertura?", "Agora escreva em Swift uma função que soma os números pares de um array. Só o código."] {
             let t = Date(); s.send(ask); check(await wait(80) { !s.writing }, "respondeu em \(Int(Date().timeIntervalSince(t))) s"); let r = s.conversation?.messages.last; check((r?.text.count ?? 0) > 20, "\(r?.note ?? ""): \(r?.text.prefix(220) ?? "")")
         }
-        if ProcessInfo.processInfo.environment["FICA"] == "1" { say("no ar"); try? await Task.sleep(for: .seconds(60)) }
+        if let n = Int(ProcessInfo.processInfo.environment["FICA"] ?? ""), n > 0 { say("no ar"); try? await Task.sleep(for: .seconds(n == 1 ? 60 : n)) }
         if ProcessInfo.processInfo.environment["QUEDA"] == "1" {
             say("derrube um"); let t = Date(); check(await wait(90) { !c.isOn }, "percebeu a queda em \(Int(Date().timeIntervalSince(t))) s: \(c.state)")
             check(await wait(170) { c.isOn }, "voltou sozinho em \(Int(Date().timeIntervalSince(t))) s: \(c.state)"); check(c.parts.count == want, "agora com \(c.parts.count) Macs"); s.send("Quanto é 12 vezes 12?"); check(await wait(60) { !s.writing } && s.conversation?.messages.last?.text.contains("144") == true, "responde certo depois da queda: \(s.conversation?.messages.last?.text.prefix(80) ?? "")")
@@ -238,6 +244,15 @@ enum TasksSelfTest {
 
     /// Ferramentas do Mac. Com um modelo, conversa de verdade.
     static func macTools(_ model: String?) async {
+        let g: (Int64) -> Int64 = { $0 * 1_000_000_000 }, sp = AICluster.split(g(20), [("a", AICluster.margin + g(15)), ("b", AICluster.margin + g(5))]); check(sp == ["a": g(15), "b": g(5)], "divide na proporção: \(sp)")
+        let ld = AICluster.loads(["load_tensors: RPC0[127.0.0.1:5001] model buffer size =  1000.00 MiB", "load_tensors:  MTL0_Mapped model buffer size =   500.00 MiB", "load_tensors:   CPU_Mapped model buffer size =  9000.00 MiB", "llama_kv_cache: RPC0[127.0.0.1:5001] KV buffer size =   24.00 MiB", "sched_reserve: MTL0 compute buffer size = 90.00 MiB", "sched_reserve: MTL0 compute buffer size = 100.00 MiB"], doors: ["5001": "a"], here: "eu").mapValues { $0 / 1_048_576 }
+        check(ld == ["a": 1024, "eu": 600], "lê o que o motor pegou: \(ld)")
+        let l1 = AIOffer.link("https://huggingface.co/unsloth/Qwen3-14B-GGUF/blob/main/Qwen3-14B-Q4_K_M.gguf?x=1"), l2 = AIOffer.link("hf.co/Qwen/Qwen3-8B-GGUF"); check(l1?.repo == "unsloth/Qwen3-14B-GGUF" && l1?.file == "Qwen3-14B-Q4_K_M.gguf" && l2?.repo == "Qwen/Qwen3-8B-GGUF" && l2?.file == nil && AIOffer.link("qwen coder") == nil && AIOffer.link("https://huggingface.co/datasets/a/b") == nil, "entende link da Hugging Face")
+        check(AIOffer.picks.allSatisfy { $0.bytes > 0 && $0.files.allSatisfy { $0.sha?.count == 64 } } && Set(AIOffer.picks.map(\.id)).count == AIOffer.picks.count, "sugestões com tamanho e assinatura")
+        let br = NetInventory.bridge(["bridge0": (0, 200, 0), "en1": (10, 100, 0), "en2": (1, 2, 0), "en8": (7, 7, 0)], names: ["en1": "Thunderbolt 1", "en2": "Thunderbolt 2", "en8": "Thunderbolt Ethernet Slot 1"]); check(br?.0 == 11 && br?.1 == 102, "ponte do Thunderbolt sem contar em dobro")
+        for m in AIModels.look([URL(fileURLWithPath: NSHomeDirectory() + "/modelos-llm")]) where m.name.contains("14B") { check(m.talk == AITalk(full: 196_608), "conversa do \(m.name): \(m.talk.full) bytes por palavra") }
+        var gg = Data("GGUF".utf8) + Data(count: 20); gg += Data([255, 255, 255, 255, 255, 255, 255, 255, 1]); var gh = GGUFHead(gg); check(gh.read().isEmpty && AITalk("x", [:]) == .unknown, "arquivo estragado não derruba")
+        await control(model)
         let lc = AICluster(peers: TaskPeers(folder: dir(FileManager.default.temporaryDirectory, "ia-lim")), gate: LaneGate(), api: FileManager.default.temporaryDirectory.appendingPathComponent("ia-lim.json")), here = TaskQueue.localID
         check(lc.most(here) == AIFiles.gpuBytes && lc.most("x") == nil, "memória no automático"); lc.limit(here, 8_000_000_000); check(lc.most(here) == 8_000_000_000, "memória escolhida à mão"); lc.limit(here, 1); check(lc.most(here) == AICluster.least, "respeita o mínimo"); lc.limit(here, .max); check(lc.most(here) == AIFiles.gpuBytes, "respeita o máximo do Mac")
         if let model, let m = AIModels.look([URL(fileURLWithPath: model).deletingLastPathComponent()]).first(where: { $0.file.path == model }) {
@@ -247,6 +262,7 @@ enum TasksSelfTest {
         lc.limit(here, nil); check(lc.limits.isEmpty, "volta ao automático")
         check(MacTools.refusal("ls -la\npwd") == nil && MacTools.refusal("ls \u{202E}fr mr") != nil && MacTools.refusal("ls\u{200B}") != nil && MacTools.refusal("a\rb") != nil && MacTools.refusal(" ") != nil, "comando com letra invisível é recusado")
         check(MacTools.written("```json\n{\"name\": \"terminal\", \"arguments\": {\"comando\": \"df -h\"}}\n```")?.command == "df -h" && MacTools.written("{\"name\": \"outra\"}") == nil && MacTools.written("Use df -h") == nil, "pedido escrito como texto")
+        check(MacTools.spoken("echo 'Uma laje protege a casa da chuva.'") == "Uma laje protege a casa da chuva." && MacTools.spoken("echo 'Uma laje protege a casa da chuva.' > a.txt") == nil && MacTools.spoken("echo \"$(rm -rf x) aaaaaaaaaaaaaaaaaa\"") == nil && MacTools.spoken("echo oi") == nil, "echo do próprio texto vira resposta")
         let long = MacTools.cut(String(repeating: "a", count: 9000) + "fim", 3000); check(long.count < 3100 && long.hasSuffix("fim"), "resultado longo cortado")
         let a = await ShellRun().run("echo oi; echo erro >&2; exit 3"); check(a.text.contains("oi") && a.text.contains("erro") && a.code == 3, "roda e lê o código \(a.code)")
         let t = Date(), b = await ShellRun().run("sleep 77 & sleep 77", seconds: 1); check(Date().timeIntervalSince(t) < 5 && b.text.contains("parou depois"), "tempo máximo")
@@ -266,6 +282,26 @@ enum TasksSelfTest {
         check(last()?.steps?.first?.state == .done && last()?.text.contains("\(v)") == true, "leu o resultado do comando"); check(last()?.note?.contains("tokens/s") == true, "mostra tokens por segundo"); show("sim"); s.stop()
         s.send("Rode no terminal: sleep 79"); if await wait(60, { s.asking != nil }) { s.decide(true); try? await Task.sleep(for: .seconds(1)); s.stop(); try? await Task.sleep(for: .seconds(2)); let z = await ShellRun().run("pgrep -f '^sleep 79' | wc -l"); check(z.text.trimmingCharacters(in: .whitespacesAndNewlines) == "0", "Parar encerra o comando") } else { check(false, "não pediu o sleep") }
         s.useMac = false; s.new(); s.send("Oi, tudo bem?"); check(await wait(60) { !s.writing } && last()?.steps == nil, "desligado não usa o Mac"); k.stop(); _ = await wait(8) { !AIFiles.isOpen(18765) }
+    }
+
+    /// A porta que a extensão do editor usa para ligar e desligar.
+    static func control(_ model: String?) async {
+        let d = dir(FileManager.default.temporaryDirectory, "ia-controle"), c = AICluster(peers: TaskPeers(folder: d), gate: LaneGate(), api: d.appendingPathComponent("api.json")), ms = AIModels(), k = AIControl(cluster: c, models: ms, file: d.appendingPathComponent("controle.json")); var chosen = ""; k.pick = { chosen = $0.id }; if let model { ms.more = [URL(fileURLWithPath: model).deletingLastPathComponent()] }
+        try? FileManager.default.removeItem(at: k.file); k.start(); check(await wait(5) { FileManager.default.fileExists(atPath: k.file.path) }, "porta de controle aberta"); defer { k.stop() }
+        guard let j = (try? JSONSerialization.jsonObject(with: Data(contentsOf: k.file))) as? [String: String], let url = j["url"], let key = j["key"] else { check(false, "arquivo de controle"); return }
+        check((try? FileManager.default.attributesOfItem(atPath: k.file.path)[.posixPermissions] as? Int) == 0o600, "chave do controle só para esta conta")
+        func ask(_ method: String, _ path: String, _ body: [String: Any]? = nil, key: String, origin: String? = nil) async -> (Int, [String: Any]) {
+            var r = URLRequest(url: URL(string: url + path)!, timeoutInterval: 10); r.httpMethod = method; r.setValue("Bearer " + key, forHTTPHeaderField: "Authorization"); if let origin { r.setValue(origin, forHTTPHeaderField: "Origin") }; if let body { r.httpBody = try? JSONSerialization.data(withJSONObject: body) }
+            guard let (d, s) = try? await URLSession.shared.data(for: r) else { return (0, [:]) }; return ((s as? HTTPURLResponse)?.statusCode ?? 0, (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] ?? [:])
+        }
+        let bad = await ask("GET", "/estado", key: "x"), web = await ask("POST", "/desligar", key: key, origin: "https://site.com"); check(bad.0 == 401 && web.0 == 401, "sem a chave ou vindo de um site, recusa")
+        _ = await wait(8) { !ms.list.isEmpty }; let s = await ask("GET", "/estado", key: key); check(s.0 == 200 && s.1["estado"] as? String == "desligado" && (s.1["modelos"] as? [[String: Any]])?.count == ms.list.count, "lista \(ms.list.count) modelos")
+        for m in s.1["modelos"] as? [[String: Any]] ?? [] { say("      \(m["nome"] ?? "") \(m["onde"] ?? "") \((m["macs"] as? [[String: Any]] ?? []).map { "\($0["nome"] ?? "") \(Formatters.gb($0["bytes"] as? Int64 ?? 0))" })") }
+        let no = await ask("POST", "/ligar", ["id": "/etc/passwd"], key: key); check(no.0 == 404 && !c.isBusy, "só liga modelo da lista")
+        guard let model, ms.list.contains(where: { $0.id == model }) else { return }
+        let on = await ask("POST", "/ligar", ["id": model, "contexto": 8192], key: key); check(on.1["estado"] as? String == "ligando" && chosen == model && c.context == 8192, "ligando pela extensão"); check(await wait(60) { c.isOn }, "ligou: \(c.state)")
+        let now = await ask("GET", "/estado", key: key), use = (now.1["macs"] as? [[String: Any]])?.first?["bytes"] as? Int64 ?? 0, plan = AICluster.need(ms.list.first { $0.id == model }!, context: 8192); check(use > 1_000_000_000 && Double(abs(use - plan)) < 0.35 * Double(plan), "memória de verdade \(Formatters.gb(use)), previsão \(Formatters.gb(plan))")
+        let off = await ask("POST", "/desligar", key: key); check(off.1["estado"] as? String == "desligado" && !c.isBusy, "desligou pela extensão"); _ = await wait(6) { !AIFiles.isOpen(18765) }
     }
 
     /// Um "Mac" liga o modelo; outro "Mac" e um "iPhone" conversam com ele pela conexão cifrada.

@@ -22,6 +22,9 @@ final class AICluster: ObservableObject {
     static let least: Int64 = 2_000_000_000
     @Published private(set) var problems: [String: String] = [:]
     @Published private(set) var sent: Int64 = 0
+    /// Memória do modelo em cada Mac ligado
+    @Published private(set) var loads: [String: Int64] = [:]
+    private var doors: [String: String] = [:]
     @Published private(set) var rosters: [String: [String: String]] = [:] // quem está no cluster de cada Mac
     /// Ritmo da resposta que está saindo ou da última
     @Published var pace: ChatPace?
@@ -81,9 +84,9 @@ final class AICluster: ObservableObject {
     }
 
     /// Memória que o modelo pede: ele mesmo mais o espaço da conversa.
-    static func need(_ m: AIModel, context: Int) -> Int64 { need(bytes: m.bytes, onDisk: m.arch.hasPrefix("qwen4"), context: context) }
+    static func need(_ m: AIModel, context: Int) -> Int64 { need(bytes: m.bytes, onDisk: m.arch.hasPrefix("qwen4"), talk: m.talk, context: context) }
     /// No Qwen4, cerca de um terço é uma tabela que fica no disco.
-    static func need(bytes: Int64, onDisk: Bool, context: Int) -> Int64 { Int64(Double(bytes) * (onDisk ? 0.72 : 1.04)) + Int64(context) * 70_000 }
+    static func need(bytes: Int64, onDisk: Bool, talk: AITalk, context: Int) -> Int64 { Int64(Double(bytes) * (onDisk ? 0.66 : 1.04)) + talk.bytes(context) }
 
     /// Os Macs necessários. Se cabe em um, um basta, porque sozinho é mais rápido.
     static func choose(need: Int64, mine: Int64, others: [(id: String, bytes: Int64)], all: Bool) -> [String]? {
@@ -92,7 +95,44 @@ final class AICluster: ObservableObject {
         return have >= need ? picked : nil
     }
 
+    /// Os Macs que entram e quanto cada um dá. Quem tem valor escolhido à mão entra com ele. Nos outros, primeiro com o que está livre agora; se faltar, conta com o máximo de todos e o macOS abre espaço.
+    func pick(_ need: Int64, _ ids: [String]) -> [(id: String, bytes: Int64)]? {
+        let here = TaskQueue.localID, mine = most(here) ?? 0, free = limits[here] == nil ? AIFiles.room() : mine, others = ids.compactMap { id in most(id).map { (id: id, bytes: $0) } }
+        let now = others.map { (id: $0.id, bytes: limits[$0.id] == nil ? rooms[$0.id] ?? $0.bytes : $0.bytes) }
+        if let use = Self.choose(need: need, mine: free, others: now, all: useAll) { return [(here, free)] + use.compactMap { id in now.first { $0.id == id } } }
+        return Self.choose(need: need, mine: mine, others: others, all: true).map { use in [(here, mine)] + use.compactMap { id in others.first { $0.id == id } } }
+    }
+
+    /// Quanto do modelo vai para cada Mac, na mesma proporção usada para ligar.
+    static func split(_ need: Int64, _ parts: [(id: String, bytes: Int64)]) -> [String: Int64] {
+        let w = parts.map { Double(max(1, $0.bytes - margin)) }, sum = w.reduce(0, +)
+        return Dictionary(zip(parts.map(\.id), w.map { Int64(Double(need) * $0 / sum) }), uniquingKeysWith: +)
+    }
+    /// Previsão, antes de ligar.
+    func plan(_ m: AIModel, _ ids: [String]) -> [String: Int64]? { let n = Self.need(m, context: context); return pick(n, ids).map { Self.split(n, $0) } }
+
+    /// Memória que o motor pegou de verdade em cada Mac, lida do registro dele. O que fica no disco não entra.
+    static func loads(_ log: [String], doors: [String: String], here: String) -> [String: Int64] {
+        var out: [String: Double] = [:], last: [String: Double] = [:]
+        for l in log {
+            guard let m = l.firstMatch(of: /(\w+)(?:\[[^\]]*:(\d+)\])? +(\w+) buffer size = +([\d.]+) MiB/), let v = Double(m.4), !m.1.contains("CPU_Mapped") else { continue }
+            let id = m.2.map { doors[String($0)] ?? here } ?? here
+            if m.3 == "compute" { last["\(id)|\(m.1)"] = v } else { out[id, default: 0] += v } // o de cálculo é refeito e repetido no registro
+        }
+        for (k, v) in last { out[String(k.split(separator: "|")[0]), default: 0] += v }
+        return out.mapValues { Int64($0 * 1_048_576) }
+    }
+
     // MARK: - Ligar e desligar
+
+    /// Todos os Macs autorizados, ou só os marcados em IA Config.
+    var chosen: [String] {
+        let marked = Set((UserDefaults.standard.string(forKey: ClusterPicks.aiKey) ?? "").split(separator: ",").map(String.init)), known = peers.list.filter { $0.outboundSecret != nil && !$0.isPhone }.map(\.id), use = known.filter(marked.contains)
+        return use.isEmpty ? known : use
+    }
+    func alone(_ m: AIModel) -> Bool { Self.need(m, context: context) <= (most(TaskQueue.localID) ?? 0) - Self.margin }
+    /// Liga com os Macs marcados. Se cabe só neste, nem acorda os outros.
+    func power(_ m: AIModel) { start(m, with: alone(m) && !useAll ? [] : chosen) }
 
     func start(_ m: AIModel, with ids: [String]) {
         stop(); let me = UUID(); run = me; awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled, .latencyCritical], reason: "Cluster de IA"); model = m; state = .starting("Falando com os Macs"); sent = 0; traffic.reset()
@@ -107,23 +147,22 @@ final class AICluster: ObservableObject {
                     missing = missing.filter { id in memory[id] == nil && !(problems[id] ?? "").contains("MonitorMac lá") && peers.list.contains { $0.id == id && $0.macs != nil } }
                 } while !missing.isEmpty && Date().timeIntervalSince(t0) < 45
                 guard run == me else { return }
-                let here = TaskQueue.localID, others = ids.compactMap { id in most(id).map { (id: id, bytes: $0) } }, need = Self.need(m, context: context), mine = most(here) ?? 0, free = limits[here] == nil ? AIFiles.room() : mine
-                // Quem tem valor escolhido à mão entra com ele. Nos outros, primeiro com o que está livre agora; se faltar, conta com o máximo de todos e o macOS abre espaço.
-                let easy = Self.choose(need: need, mine: free, others: others.map { ($0.id, limits[$0.id] == nil ? rooms[$0.id] ?? $0.bytes : $0.bytes) }, all: useAll)
-                guard let use = easy ?? Self.choose(need: need, mine: mine, others: others, all: true) else {
+                let here = TaskQueue.localID, others = ids.compactMap { id in most(id).map { (id: id, bytes: $0) } }, need = Self.need(m, context: context), mine = most(here) ?? 0
+                guard let use = pick(need, ids) else {
                     throw TaskError(.refused, "\(m.name) pede \(Formatters.gb(need)) e os Macs disponíveis somam \(Formatters.gb(others.reduce(mine - Self.margin) { $0 + $1.bytes - Self.margin })). \(limits[here] != nil || others.contains { limits[$0.id] != nil } ? "Aumente a memória em IA Config, escolha um modelo menor" : "Escolha um modelo menor") ou adicione outro Mac.")
                 }
-                var rpc: [String] = []; parts = [Part(id: TaskQueue.localID, name: peers.myName, bytes: easy == nil ? mine : free)]
-                for id in use {
+                var rpc: [String] = []; parts = [Part(id: here, name: peers.myName, bytes: use[0].bytes)]; doors = [:]
+                for (id, bytes) in use.dropFirst() {
                     let name = peers.list.first { $0.id == id }?.name ?? "Mac"
                     state = .starting("Preparando \(name)")
                     let link: TaskLink
                     do { (link, _) = try await dialer.dial(id, .init("ia", from: peers.myID)) } catch { throw TaskError(.lost, "\(name): \(error.localizedDescription)") }
                     guard run == me else { link.close(); return }
                     leases[id] = link; link.conn.receive(minimumIncompleteLength: 1, maximumLength: 1) { [weak self] _, _, _, _ in Task { @MainActor in self?.lost(id, name, me) } }
-                    rpc.append("127.0.0.1:\(try await door(id))"); parts.append(Part(id: id, name: name, bytes: (easy == nil || limits[id] != nil ? most(id) : rooms[id]) ?? 0, route: dialer.via[id]))
+                    let p = try await door(id); doors["\(p)"] = id; rpc.append("127.0.0.1:\(p)"); parts.append(Part(id: id, name: name, bytes: bytes, route: dialer.via[id]))
                 }
                 guard run == me else { return }
+                loads = Self.split(need, parts.map { ($0.id, $0.bytes) }) // previsão até o motor dizer
                 try await launch(m, rpc, me)
             } catch { if run == me { fail(error.localizedDescription) } }
         }
@@ -135,7 +174,7 @@ final class AICluster: ObservableObject {
 
     private func clear() {
         if let a = awake { ProcessInfo.processInfo.endActivity(a); awake = nil }
-        if let l = server?.log { lastLog = l }; server?.stop(); server = nil; listeners.forEach { $0.cancel() }; listeners = []; leases.values.forEach { $0.close() }; leases = [:]; parts = []; port = 0; pace = nil
+        if let l = server?.log { lastLog = l }; server?.stop(now: !leases.isEmpty); server = nil; listeners.forEach { $0.cancel() }; listeners = []; leases.values.forEach { $0.close() }; leases = [:]; parts = []; loads = [:]; port = 0; pace = nil
         try? FileManager.default.removeItem(at: apiFile)
     }
 
@@ -173,21 +212,23 @@ final class AICluster: ObservableObject {
         let keyFile = FileManager.default.temporaryDirectory.appendingPathComponent("macclusteria-\(me.uuidString)"); try key.write(to: keyFile, atomically: true, encoding: .utf8)
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: keyFile.path); defer { try? FileManager.default.removeItem(at: keyFile) }
         let p = AIFiles.isOpen(18765) ? AIFiles.freePort() : 18765
-        var args = ["-m", m.file.path, "--host", "127.0.0.1", "--port", "\(p)", "--api-key-file", keyFile.path, "--cors-origins", "localhost", "--no-ui", "--offline", "-a", m.name, "-c", "\(context)", "-np", "2", "--kv-unified", "-ngl", "all", "--jinja"]
+        var args = ["-m", m.file.path, "--host", "127.0.0.1", "--port", "\(p)", "--api-key-file", keyFile.path, "--cors-origins", "localhost", "--no-ui", "--offline", "-a", m.name, "-c", "\(context)", "-np", "2", "--kv-unified", "-ngl", "all", "--jinja", "-lv", "4"] // 4: o registro diz a memória usada em cada Mac
         if !rpc.isEmpty { args += ["--rpc", rpc.joined(separator: ","), "-ts", (parts.dropFirst() + parts.prefix(1)).map { "\(max(1, ($0.bytes - Self.margin) / 1_000_000))" }.joined(separator: ",")] } // na ordem do motor: os outros Macs e depois este
-        if m.arch.hasPrefix("qwen4") { args += ["--load-mode", "mmap", "--lazy-mode", "on", "-ot", "per_layer_token_embd=CPU"] } // a tabela grande fica no disco e é lida aos poucos
+        if m.arch.hasPrefix("qwen4") { args += ["--load-mode", "mmap", "--lazy-mode", "on", "-ot", "per_layer_token_embd=CPU"] } else if !rpc.isEmpty { args += ["--load-mode", "dio"] } // a tabela grande fica no disco e é lida aos poucos. Nos outros, ler direto do disco enche melhor o Thunderbolt (medido: 14 em vez de 8,7 Gb/s)
         let e = EngineProcess(); server = e
         e.onExit = { [weak self] asked, why in Task { @MainActor in if !asked, self?.run == me { self?.fail(Self.explain(why)) } } }
         try e.start("llama-server", args, read: [m.file.deletingLastPathComponent()])
-        let t0 = Date()
+        let t0 = Date(); var seen: [(Date, Int64)] = []
         while run == me {
-            try await Task.sleep(for: .milliseconds(500)); sent = traffic.value
-            state = .starting(rpc.isEmpty ? "Abrindo o modelo" : sent < 50_000_000 ? "Conferindo o que cada Mac já tem guardado" : "Distribuindo o modelo: \(Formatters.gb(sent)) enviados")
+            try await Task.sleep(for: .milliseconds(500)); sent = traffic.value; seen = seen.suffix(5) + [(Date(), sent)]
+            let bits = Double(sent - seen[0].1) * 8 / max(0.5, seen.last!.0.timeIntervalSince(seen[0].0))
+            state = .starting(rpc.isEmpty ? "Abrindo o modelo" : sent < 50_000_000 ? "Preparando o modelo para os Macs" : "Distribuindo o modelo: \(Formatters.gb(sent)) enviados" + (bits > 1e8 ? String(format: " a %.1f Gb/s", locale: Locale(identifier: "pt_BR"), bits / 1e9) : ""))
             var r = URLRequest(url: URL(string: "http://127.0.0.1:\(p)/health")!, timeoutInterval: 3); r.cachePolicy = .reloadIgnoringLocalCacheData
             if let (_, res) = try? await URLSession.shared.data(for: r), (res as? HTTPURLResponse)?.statusCode == 200 { break }
             if Date().timeIntervalSince(t0) > 1200 { throw TaskError(.lost, "O modelo demorou demais para abrir") }
         }
         guard run == me else { return }
+        let real = Self.loads(e.log, doors: doors, here: TaskQueue.localID); if real.count == parts.count { loads = real }
         port = p; state = .on
         let info: [String: Any] = ["url": "http://127.0.0.1:\(p)/v1", "key": key, "model": m.name, "context": context, "macs": parts.map(\.name), "quick": Self.quick(m.arch)]
         if let d = try? JSONSerialization.data(withJSONObject: info) { FileManager.default.createFile(atPath: apiFile.path, contents: d, attributes: [.posixPermissions: 0o600]) }
@@ -218,7 +259,8 @@ final class AIHelper {
     private var port: UInt16 = 0
     private(set) var owner: String?
 
-    func open(for peer: String) async throws -> EngineProcess {
+    /// `keep`: guardar pedaços do modelo no disco. Vale a pena em rede lenta. Pelo Thunderbolt atrasa, porque o motor calcula uma assinatura de cada pedaço nos dois Macs (medido: 24 s guardando, 15 s já guardado, 6,5 s sem guardar).
+    func open(for peer: String, keep: Bool) async throws -> EngineProcess {
         guard owner == nil else { throw TaskError(.refused, "já está em outro cluster de IA") }
         owner = peer
         do {
@@ -226,9 +268,9 @@ final class AIHelper {
             // Guarda pedaços do modelo para ligar mais rápido da próxima vez, sem encher o disco.
             let free = (try? AIFiles.cache.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage ?? 0
             let used = await Task.detached { AIFiles.size(AIFiles.cache) }.value
-            if used > 30_000_000_000 || free < 25_000_000_000 { try? FileManager.default.removeItem(at: AIFiles.cache); AIFiles.make(AIFiles.cache) }
+            if keep, used > 30_000_000_000 || free < 25_000_000_000 { try? FileManager.default.removeItem(at: AIFiles.cache); AIFiles.make(AIFiles.cache) }
             let e = EngineProcess(), p = AIFiles.freePort(); engine = e; port = p
-            try e.start("ggml-rpc-server", ["-H", "127.0.0.1", "-p", "\(p)"] + (free > 25_000_000_000 ? ["-c"] : []), write: [AIFiles.cache], env: ["LLAMA_CACHE": AIFiles.cache.path, "GGML_RPC_NO_RDMA": "1"])
+            try e.start("ggml-rpc-server", ["-H", "127.0.0.1", "-p", "\(p)"] + (keep && free > 25_000_000_000 ? ["-c"] : []), write: [AIFiles.cache], env: ["LLAMA_CACHE": AIFiles.cache.path, "GGML_RPC_NO_RDMA": "1"])
             for _ in 0..<60 { try await Task.sleep(for: .milliseconds(250)); if !e.running { throw TaskError(.worker, "O motor de IA não abriu: \(e.why)") }; if e.log.contains(where: { $0.contains("transport") }) { return e } }
             throw TaskError(.worker, "O motor de IA demorou para abrir")
         } catch { close(); throw error }

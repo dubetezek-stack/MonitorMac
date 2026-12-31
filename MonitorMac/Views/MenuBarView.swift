@@ -146,6 +146,18 @@ struct MenuBarPopoverView: View {
                     .controlSize(.mini)
                     Spacer()
                 }
+
+                HStack {
+                    Toggle(isOn: $updateManager.automatic) {
+                        Text("Atualizar sozinho")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(AppTheme.textSecondary)
+                    }
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .help("Baixa a versão nova do GitHub e instala quando o Mac não estiver ocupado")
+                    Spacer()
+                }
             }
 
             HStack(spacing: 8) {

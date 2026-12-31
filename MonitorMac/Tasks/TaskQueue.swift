@@ -361,7 +361,7 @@ final class TaskQueue: ObservableObject, Identifiable {
 
     /// Conecta, faz o pedido e devolve a conexão ainda aberta.
     func dial(_ id: String, _ q: TaskWire.Request) async throws -> (TaskLink, TaskWire.Reply) {
-        var q = q; sign(&q, id); let link = try await connect(id)
+        var q = q; sign(&q, id); let link = try await connect(id); if q.op == "ia" { q.near = via[id] == .thunderbolt }
         do { try await link.send(json: q); return (link, try check(try await link.receive(TaskWire.Reply.self, timeout: 40))) } catch { link.close(); throw error }
     }
 

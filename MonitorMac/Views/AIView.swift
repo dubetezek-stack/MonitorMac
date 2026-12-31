@@ -24,7 +24,7 @@ struct AIView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            ScrollView { VStack(alignment: .leading, spacing: 16) { if let p = worker.prompt { PromptCard(p: p) }; ClusterCard(chosen: members, forAI: true); MemoryCard(cluster: cluster, ids: chosen); mine; online }.padding(22) }
+            ScrollView { VStack(alignment: .leading, spacing: 16) { if let p = worker.prompt { PromptCard(p: p) }; ClusterCard(chosen: members, forAI: true); MemoryCard(cluster: cluster, ids: chosen, model: cluster.isBusy ? cluster.model : model); mine; online }.padding(22) }
         }
         .onAppear { models.scan() }
         .onDrop(of: [.fileURL], isTargeted: nil) { items in for p in items { _ = p.loadObject(ofClass: URL.self) { u, _ in if let u { Task { @MainActor in models.add(u) } } } }; return true }
@@ -87,29 +87,44 @@ struct AIView: View {
         TaskCard("Baixar da internet") {
             if let d = models.downloading {
                 VStack(alignment: .leading, spacing: 5) {
-                    HStack { Text("\(models.stage) \(d.name)").fontWeight(.medium); Spacer(); Text("\(Formatters.gb(models.received)) de \(Formatters.gb(d.bytes))\(models.speed > 0 && d.bytes > 0 ? ", falta \(TasksView.time(Double(d.bytes - models.received) / models.speed))" : "")").monospacedDigit().foregroundStyle(AppTheme.textSecondary); Button("Pausar") { models.cancelDownload() } }
+                    HStack { Text("\(models.stage) \(d.name)").fontWeight(.medium).foregroundStyle(AppTheme.textPrimary); Spacer(); Text("\(Formatters.gb(models.received)) de \(Formatters.gb(d.bytes))\(models.speed > 0 && d.bytes > 0 ? ", falta \(TasksView.time(Double(d.bytes - models.received) / models.speed))" : "")").monospacedDigit().foregroundStyle(AppTheme.textSecondary); Button("Pausar") { models.cancelDownload() } }
                     ProgressView(value: min(1, Double(models.received) / Double(max(1, d.bytes)))).tint(AppTheme.cpuPerf)
-                }
+                    HStack(spacing: 6) { Text("De"); Link(d.page.absoluteString.replacingOccurrences(of: "https://", with: ""), destination: d.page).foregroundStyle(AppTheme.cpuPerf).lineLimit(1).truncationMode(.middle); if models.speed > 0 { Text("a \(String(format: "%.0f", locale: Locale(identifier: "pt_BR"), models.speed / 1e6)) MB/s") } }
+                    HStack(spacing: 6) { Text("Para \(short(d.folder))").lineLimit(1).truncationMode(.middle).textSelection(.enabled); Spacer(); Button("Mostrar no Finder") { NSWorkspace.shared.activateFileViewerSelecting([d.folder]) }.buttonStyle(.link) }
+                }.font(.system(size: 12)).foregroundStyle(AppTheme.textSecondary).padding(12).background(Color.white.opacity(0.04)).clipShape(RoundedRectangle(cornerRadius: 10))
             }
             if let e = models.error { TaskNote(e, AppTheme.thermalOrange) }
-            Text("Sugestões").foregroundStyle(AppTheme.textSecondary)
-            ForEach(AIOffer.picks) { offer($0) }
-            HStack { TextField("Procurar na Hugging Face, ex.: qwen coder", text: $query).textFieldStyle(.roundedBorder).onSubmit { find() }; Button("Procurar") { find() }.disabled(query.isEmpty || models.searching); if models.searching { ProgressView().controlSize(.small) } }
+            if let r = models.ready, models.downloading == nil { HStack { Label("\(r.name) está pronto em Meus modelos", systemImage: "checkmark.circle.fill").foregroundStyle(AppTheme.gpuDevice); Spacer(); Button("Mostrar no Finder") { NSWorkspace.shared.activateFileViewerSelecting([r.folder]) } } }
+            HStack { TextField("Procure pelo nome ou cole um link da Hugging Face", text: $query).textFieldStyle(.roundedBorder).onSubmit { find() }; Button("Procurar") { find() }.disabled(query.isEmpty || models.searching); if models.searching { ProgressView().controlSize(.small) } }
             if let n = models.searchNote { TaskNote(n, AppTheme.textSecondary) }
-            ForEach(models.found) { offer($0) }
+            ForEach(repos, id: \.self) { r in
+                HStack(spacing: 8) { Link(r, destination: URL(string: "https://huggingface.co/" + r)!).foregroundStyle(AppTheme.cpuPerf).font(.system(size: 12, weight: .semibold)).lineLimit(1); if let n = models.counts[r], n > 0 { Text("\(n.formatted(.number.notation(.compactName).locale(Locale(identifier: "pt_BR")))) downloads").font(.system(size: 11)).foregroundStyle(AppTheme.textMuted) } }.padding(.top, 4)
+                ForEach(models.found.filter { $0.repo == r }) { offer($0) }
+            }
+            ForEach([AIOffer.coding, AIOffer.general], id: \.self) { use in
+                Text(use).fontWeight(.semibold).foregroundStyle(AppTheme.textSecondary).padding(.top, 4)
+                ForEach(AIOffer.picks.filter { $0.use == use }) { offer($0) }
+            }
+            Divider()
+            HStack(spacing: 8) { Text("Os downloads ficam em \(short(AIFiles.models))").font(.system(size: 11)).foregroundStyle(AppTheme.textSecondary).lineLimit(1).truncationMode(.middle).textSelection(.enabled); Spacer(); Button("Abrir a pasta") { AIFiles.make(AIFiles.models); NSWorkspace.shared.open(AIFiles.models) } }
             TaskNote("Os modelos vêm da Hugging Face, um site público. O app confere se o arquivo chegou igual ao original e roda o modelo isolado, sem internet e sem acesso às suas pastas.", AppTheme.textSecondary)
         }
     }
+    private var repos: [String] { models.found.map(\.repo).reduce(into: []) { if !$0.contains($1) { $0.append($1) } } }
+    private func short(_ u: URL) -> String { u.path.replacingOccurrences(of: NSHomeDirectory(), with: "~") }
     private func find() { models.search(query, limit: max(capacity, alone)) }
 
     private func offer(_ o: AIOffer) -> some View {
         HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) { Text(o.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle); Text(o.note.isEmpty ? o.repo : o.note).font(.system(size: 11)).foregroundStyle(AppTheme.textSecondary).lineLimit(1) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(o.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                if !o.note.isEmpty { HStack(spacing: 6) { Text(o.note).foregroundStyle(AppTheme.textSecondary); Link("Ver página", destination: o.page).foregroundStyle(AppTheme.cpuPerf).help(o.page.absoluteString) }.font(.system(size: 11)).lineLimit(1) }
+            }
             Spacer()
-            if o.bytes > 0 { fit(AICluster.need(bytes: o.bytes, onDisk: o.repo.lowercased().contains("qwen4"), context: cluster.context)); Text(Formatters.gb(o.bytes)).monospacedDigit().foregroundStyle(AppTheme.textSecondary) }
-            if models.list.contains(where: { $0.name == o.files[0].path.split(separator: "/").last.map { String($0).replacingOccurrences(of: #"-\d{5}-of-\d{5}\.gguf$|\.gguf$"#, with: "", options: .regularExpression) } }) { Label("Baixado", systemImage: "checkmark").foregroundStyle(AppTheme.gpuDevice) }
+            if o.bytes > 0 { fit(AICluster.need(bytes: o.bytes, onDisk: o.repo.lowercased().contains("qwen4"), talk: o.talk, context: cluster.context)); Text(Formatters.gb(o.bytes)).monospacedDigit().foregroundStyle(AppTheme.textSecondary) }
+            if models.list.contains(where: { $0.name == o.stem }) { Label("Baixado", systemImage: "checkmark").foregroundStyle(AppTheme.gpuDevice) }
             else { Button("Baixar") { models.download(o) }.disabled(models.downloading != nil) }
-        }
+        }.contextMenu { Button("Copiar o link") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(o.page.absoluteString, forType: .string) } }
     }
     private func pickFolder() { let p = NSOpenPanel(); p.canChooseDirectories = true; p.canChooseFiles = true; p.allowedContentTypes = [UTType(filenameExtension: "gguf") ?? .data, .folder]; if p.runModal() == .OK, let u = p.url { models.add(u) } }
 }
@@ -118,9 +133,13 @@ struct AIView: View {
 struct MemoryCard: View {
     @ObservedObject var cluster: AICluster
     let ids: [String]
+    var model: AIModel?
+    /// Ligado: o que o motor pegou de verdade. Desligado: a previsão.
+    private var shares: [String: Int64]? { cluster.isBusy ? (cluster.loads.isEmpty ? nil : cluster.loads) : model.flatMap { cluster.plan($0, ids) } }
 
     var body: some View {
         TaskCard("Memória para a IA em cada Mac") {
+            if let model { summary(model) ; Divider() }
             row(TaskQueue.localID, cluster.peers.myName, free: AIFiles.room())
             ForEach(ids, id: \.self) { id in Divider(); row(id, cluster.peers.list.first { $0.id == id }?.name ?? "Mac", free: cluster.rooms[id]) }
             Divider()
@@ -128,6 +147,19 @@ struct MemoryCard: View {
             TaskNote(cluster.isBusy ? "Para mudar, desligue o modelo." : "Automático: o app divide pelo que está livre em cada Mac na hora de ligar. Manual: a IA usa no máximo o valor escolhido, e quem tem mais recebe uma parte maior do modelo. Cada Mac guarda \(Formatters.gb(AICluster.margin)) desse valor como folga.", AppTheme.textSecondary)
         }
     }
+
+    @ViewBuilder private func summary(_ m: AIModel) -> some View {
+        let s = shares, order = [TaskQueue.localID] + ids, total = s?.values.reduce(0, +) ?? 0, colors = [AppTheme.cpuPerf, AppTheme.gpuDevice, AppTheme.cpuSuper, AppTheme.netTeal]
+        VStack(alignment: .leading, spacing: 8) {
+            HStack { Text(cluster.isOn ? "\(m.name) ocupa agora" : "\(m.name) vai ocupar").fontWeight(.semibold).lineLimit(1).truncationMode(.middle); Spacer(); if total > 0 { Text(Formatters.gb(total)).fontWeight(.semibold).monospacedDigit() } }
+            if let s, total > 0 {
+                GeometryReader { g in HStack(spacing: 2) { ForEach(Array(order.enumerated()), id: \.element) { i, id in if let b = s[id] { RoundedRectangle(cornerRadius: 3).fill(colors[i % colors.count]).frame(width: max(4, (g.size.width - 6) * Double(b) / Double(total))) } } } }.frame(height: 10)
+                HStack(spacing: 16) { ForEach(Array(order.enumerated()), id: \.element) { i, id in if let b = s[id] { HStack(spacing: 6) { Circle().fill(colors[i % colors.count]).frame(width: 8, height: 8); Text(name(id)).lineLimit(1); Text(Formatters.gb(b)).fontWeight(.semibold).monospacedDigit() } } } }.font(.system(size: 12))
+                if !cluster.isOn { Text("Previsão com a conversa máxima escolhida. Quem não aparece não é necessário para este modelo.").font(.system(size: 11)).foregroundStyle(AppTheme.textMuted) }
+            } else { Text(cluster.isBusy ? "Calculando a divisão" : "Não cabe na memória dos Macs que estão no ar.").font(.system(size: 12)).foregroundStyle(cluster.isBusy ? AppTheme.textSecondary : AppTheme.thermalOrange) }
+        }
+    }
+    private func name(_ id: String) -> String { id == TaskQueue.localID ? cluster.peers.myName : cluster.peers.list.first { $0.id == id }?.name ?? "Mac" }
 
     @ViewBuilder private func row(_ id: String, _ name: String, free: Int64?) -> some View {
         let top = cluster.ceiling(id), manual = cluster.limits[id] != nil, now = cluster.most(id) ?? 0

@@ -33,6 +33,11 @@ enum MacTools {
     }
 
     /// Por que um comando nem chega a ser oferecido.
+    /// Modelos menores às vezes "respondem" com um echo do próprio texto. Isso é a resposta, não um comando.
+    nonisolated static func spoken(_ c: String) -> String? {
+        let t = c.trimmingCharacters(in: .whitespacesAndNewlines); guard let m = t.wholeMatch(of: /echo\s+(?:'([^']*)'|"([^"$`\\]*)")/) else { return nil }
+        let s = String(m.1 ?? m.2 ?? ""); return s.count > 20 ? s : nil
+    }
     nonisolated static func refusal(_ c: String) -> String? {
         if c.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Comando vazio" }
         if c.count > 4000 { return "Comando longo demais" }

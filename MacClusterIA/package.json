@@ -1,35 +1,127 @@
 {
   "name": "macclusteria",
   "displayName": "MacClusterIA",
-  "description": "Converse no editor com a IA que roda nos seus próprios Macs, sem internet.",
-  "version": "1.0.1",
+  "description": "Agente de programação no editor com a IA que roda nos seus próprios Macs, sem internet.",
+  "version": "2.1.0",
   "publisher": "monitormac",
   "license": "MIT",
   "icon": "media/icone.png",
-  "engines": { "vscode": "^1.90.0" },
-  "categories": ["AI", "Chat"],
-  "extensionKind": ["ui"],
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "AI",
+    "Chat"
+  ],
+  "extensionKind": [
+    "ui"
+  ],
   "main": "./extension.js",
-  "activationEvents": ["onStartupFinished"],
-  "capabilities": { "untrustedWorkspaces": { "supported": true } },
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Em pastas não confiáveis, a IA só lê: não edita arquivos nem roda comandos."
+    },
+    "virtualWorkspaces": false
+  },
   "contributes": {
-    "viewsContainers": { "activitybar": [{ "id": "macclusteria", "title": "MacClusterIA", "icon": "media/icone.svg" }] },
-    "views": { "macclusteria": [{ "type": "webview", "id": "macclusteria.chat", "name": "Conversa" }] },
-    "commands": [
-      { "command": "macclusteria.abrir", "title": "MacClusterIA: Abrir a conversa" },
-      { "command": "macclusteria.nova", "title": "Conversa nova", "icon": "$(add)", "category": "MacClusterIA" },
-      { "command": "macclusteria.explicar", "title": "MacClusterIA: Explicar a seleção" },
-      { "command": "macclusteria.corrigir", "title": "MacClusterIA: Procurar erros na seleção" },
-      { "command": "macclusteria.alterar", "title": "MacClusterIA: Alterar a seleção…" }
-    ],
-    "menus": {
-      "view/title": [{ "command": "macclusteria.nova", "when": "view == macclusteria.chat", "group": "navigation" }],
-      "editor/context": [
-        { "command": "macclusteria.explicar", "when": "editorHasSelection", "group": "z_mac@1" },
-        { "command": "macclusteria.corrigir", "when": "editorHasSelection", "group": "z_mac@2" },
-        { "command": "macclusteria.alterar", "when": "editorHasSelection", "group": "z_mac@3" }
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "macclusteria",
+          "title": "MacClusterIA",
+          "icon": "media/icone.svg"
+        }
       ]
     },
-    "keybindings": [{ "command": "macclusteria.abrir", "key": "cmd+alt+m" }]
+    "views": {
+      "macclusteria": [
+        {
+          "type": "webview",
+          "id": "macclusteria.chat",
+          "name": "Conversa"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "macclusteria.abrir",
+        "title": "MacClusterIA: Abrir a conversa"
+      },
+      {
+        "command": "macclusteria.aba",
+        "title": "Abrir a conversa em uma aba",
+        "icon": "$(open-preview)",
+        "category": "MacClusterIA"
+      },
+      {
+        "command": "macclusteria.nova",
+        "title": "Conversa nova",
+        "icon": "$(add)",
+        "category": "MacClusterIA"
+      },
+      {
+        "command": "macclusteria.explicar",
+        "title": "MacClusterIA: Explicar a seleção"
+      },
+      {
+        "command": "macclusteria.corrigir",
+        "title": "MacClusterIA: Procurar erros na seleção"
+      },
+      {
+        "command": "macclusteria.alterar",
+        "title": "MacClusterIA: Alterar a seleção…"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "macclusteria.nova",
+          "when": "view == macclusteria.chat",
+          "group": "navigation"
+        },
+        {
+          "command": "macclusteria.aba",
+          "when": "view == macclusteria.chat",
+          "group": "navigation@2"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "macclusteria.explicar",
+          "when": "editorHasSelection",
+          "group": "z_mac@1"
+        },
+        {
+          "command": "macclusteria.corrigir",
+          "when": "editorHasSelection",
+          "group": "z_mac@2"
+        },
+        {
+          "command": "macclusteria.alterar",
+          "when": "editorHasSelection",
+          "group": "z_mac@3"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "macclusteria.abrir",
+        "key": "cmd+alt+m"
+      }
+    ],
+    "configuration": {
+      "title": "MacClusterIA",
+      "properties": {
+        "macclusteria.atualizarSozinho": {
+          "type": "boolean",
+          "default": true,
+          "description": "Instalar sozinho as versões novas publicadas no GitHub do MonitorMac."
+        }
+      }
+    }
   }
 }

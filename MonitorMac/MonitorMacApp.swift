@@ -160,7 +160,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Start remote server (if previously enabled), LAN discovery, and GitHub auto-updater
         RemoteTelemetryServer.shared.configure(store: store)
         RemoteMacBrowser.shared.start()
+        UpdateManager.shared.idle = {
+            !AICluster.shared.isBusy && AIModels.shared.downloading == nil && TaskWorker.shared.lending == nil && !TaskWorker.shared.isBusy && !TaskCenter.shared.jobs.contains { $0.isActive } && !NSApp.isActive
+        }
         UpdateManager.shared.startAutoCheck()
+        AIControl.shared.start()
         FanControlManager.shared.refreshHelperStatus()
         LaunchAtLoginManager.shared.refresh()
 
@@ -229,7 +233,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         FanControlManager.shared.restoreAutoSynchronously()
         TaskCenter.shared.stopAll()
-        AICluster.shared.stop()
+        AICluster.shared.stop(); AIControl.shared.stop()
         TaskWorker.shared.stopCurrent()
     }
 

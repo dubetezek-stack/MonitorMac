@@ -132,6 +132,7 @@ final class ChatStore: ObservableObject {
         var messages: [[String: Any]] = [["role": "system", "content": "Você é o MacClusterIA, um assistente que roda nos Macs da própria pessoa, sem internet. Responda em português do Brasil, a menos que peçam outra língua. Se não souber, diga." + (mac ? MacTools.rules : "")]] + history.flatMap(Self.wire)
         for round in 0..<9 {
             let calls = try await stream(messages, c, m, brain, tools: mac && round < 8); if calls.isEmpty { break }
+            if calls.count == 1, calls[0].name == MacTools.terminal, let said = MacTools.spoken(calls[0].command) { edit(c, m) { $0.text += ($0.text.isEmpty ? "" : "\n\n") + said }; break }
             var done: [ToolStep] = []
             for x in calls.prefix(6) { done.append(await perform(x, c, m, brain)); try Task.checkCancellation() }
             messages += Self.wire(done); save()

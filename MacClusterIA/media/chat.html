@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="{{csp}}"><link rel="stylesheet" href="{{css}}"></head>
+<body>
+<header><button id="historia" class="topo" aria-haspopup="true" title="Conversas"><span id="titulo">Conversa nova</span><i class="seta"></i></button><button id="nova" class="mudo" title="Conversa nova" aria-label="Conversa nova">+</button></header>
+<div id="painel" hidden></div>
+<main id="lista"></main>
+<div id="pedido" role="alertdialog" aria-label="Autorização" hidden></div>
+<form id="form">
+  <div id="fila" hidden></div>
+  <div id="achados" role="listbox" hidden></div>
+  <div id="modelos" role="dialog" aria-label="Modelos" hidden></div>
+  <div class="caixa">
+    <textarea id="texto" rows="1" aria-label="Mensagem"></textarea>
+    <div class="linha">
+      <button type="button" id="arroba" class="ficha" title="Juntar um arquivo do projeto">@</button>
+      <button type="button" id="arquivo" class="ficha corta"></button>
+      <span class="vao"></span>
+      <button type="button" id="pensar" class="ficha" title="Pensa antes de responder. Demora mais.">Pensar</button>
+      <button type="submit" id="enviar" aria-label="Enviar"></button>
+    </div>
+  </div>
+  <div class="rodape"><button type="button" id="modo" title="Trocar o modo (Shift+Tab)"></button><span class="vao"></span><span id="ritmo"></span><span id="cheio"></span></div>
+  <div class="rodape"><button type="button" id="modelo" aria-haspopup="true" title="Escolher, ligar ou desligar o modelo"></button></div>
+</form>
+<script nonce="{{nonce}}" src="{{js}}"></script>
+</body>
+</html>

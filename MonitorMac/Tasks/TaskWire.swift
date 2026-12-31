@@ -86,6 +86,7 @@ enum TaskWire {
         var spec: TaskSpec?
         var job: String?
         var command: String?
+        var near: Bool? // ia: a conexão é por Thunderbolt
 
         init(_ op: String, from: String) { self.op = op; self.from = from }
         private var seal: Data { Data("\(op)|\(from)|\(nonce)|\(job ?? "")|\(command ?? "")".utf8) }

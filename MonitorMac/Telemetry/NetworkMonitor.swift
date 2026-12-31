@@ -19,7 +19,7 @@ final class NetInventory {
     private var lastTime: TimeInterval = 0
     private let store = SCDynamicStoreCreate(nil, "MonitorMac" as CFString, nil, nil)
 
-    private static func counters() -> [String: (down: UInt64, up: UInt64, bits: UInt64)] {
+    static func counters() -> [String: (down: UInt64, up: UInt64, bits: UInt64)] {
         var mib = [CTL_NET, PF_ROUTE, 0, 0, NET_RT_IFLIST2, 0], len = 0, out: [String: (UInt64, UInt64, UInt64)] = [:]
         guard sysctl(&mib, 6, nil, &len, nil, 0) == 0 else { return out }
         len += 4096; var buf = [UInt8](repeating: 0, count: len)
@@ -49,6 +49,12 @@ final class NetInventory {
         return out
     }
 
+    /// A ponte do Thunderbolt conta o que envia em dobro. Quem conta certo são as portas que fazem parte dela.
+    static func bridge(_ c: [String: (down: UInt64, up: UInt64, bits: UInt64)], names: [String: String]) -> (down: UInt64, up: UInt64)? {
+        let ports = names.filter { $0.key.hasPrefix("en") && $0.value.contains("Thunderbolt") && !$0.value.contains("Ethernet") }.compactMap { c[$0.key] }
+        return ports.isEmpty ? nil : ports.reduce((0, 0)) { ($0.0 &+ $1.down, $0.1 &+ $1.up) }
+    }
+
     static func label(_ system: String, _ bsd: String) -> (name: String, kind: String) {
         let l = system.lowercased()
         if l.contains("wi-fi") || l.contains("airport") { return ("Wi-Fi", "wifi") }
@@ -60,9 +66,10 @@ final class NetInventory {
     }
 
     func sample() -> [NetUnit] {
-        let now = ProcessInfo.processInfo.systemUptime, dt = max(now - lastTime, 0.05), c = Self.counters(), ips = Self.addresses()
-        var names: [String: String] = [:]
+        let now = ProcessInfo.processInfo.systemUptime, dt = max(now - lastTime, 0.05), ips = Self.addresses()
+        var names: [String: String] = [:], c = Self.counters()
         for i in SCNetworkInterfaceCopyAll() as? [SCNetworkInterface] ?? [] { if let b = SCNetworkInterfaceGetBSDName(i) as String? { names[b] = SCNetworkInterfaceGetLocalizedDisplayName(i) as String? ?? b } }
+        if let b = c["bridge0"], let real = Self.bridge(c, names: names) { c["bridge0"] = (real.down, real.up, b.bits) }
         let route = (store.flatMap { SCDynamicStoreCopyValue($0, "State:/Network/Global/IPv4" as CFString) } as? [String: Any])?["PrimaryInterface"] as? String
         var out: [NetUnit] = []
         for (bsd, ip) in ips where names[bsd] != nil || bsd.hasPrefix("bridge0") || bsd.hasPrefix("utun") || bsd.hasPrefix("ppp") || bsd.hasPrefix("ipsec") {
@@ -94,6 +101,7 @@ final class NetworkMonitor {
         }
         defer { freeifaddrs(ifaddrPtr) }
 
+        let counters = NetInventory.counters() // 64 bits; o contador antigo volta a zero a cada 4 GB
         var totalIn: UInt64 = 0
         var totalOut: UInt64 = 0
         var primaryIF = ""
@@ -109,10 +117,9 @@ final class NetworkMonitor {
 
             if isUp, let addr = ifa.ifa_addr {
                 if addr.pointee.sa_family == UInt8(AF_LINK) && name.hasPrefix("en") {
-                    if let data = ifa.ifa_data {
-                        let netData = data.assumingMemoryBound(to: if_data.self).pointee
-                        let ib = UInt64(netData.ifi_ibytes)
-                        let ob = UInt64(netData.ifi_obytes)
+                    if let k = counters[name] {
+                        let ib = k.down
+                        let ob = k.up
                         totalIn &+= ib
                         totalOut &+= ob
                         if ib + ob >= bestLinkBytes {

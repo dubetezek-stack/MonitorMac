@@ -11,7 +11,6 @@ struct AIChatView: View {
     @ObservedObject var remote = RemoteAI.shared
     var openCluster: () -> Void = {}
     @AppStorage("MonitorMac.AIModel") private var picked = ""
-    @AppStorage("MonitorMac.AIMembers") private var saved = ""
     @AppStorage("MonitorMac.AIHistory") private var showHistory = true
     @State private var text = ""
     @State private var file: (name: String, text: String)?
@@ -19,7 +18,7 @@ struct AIChatView: View {
     @FocusState private var typing: Bool
 
     private var model: AIModel? { cluster.isBusy ? cluster.model : models.list.first { $0.id == picked } ?? models.list.first { alone($0) } ?? models.list.first }
-    private func alone(_ m: AIModel) -> Bool { AICluster.need(m, context: cluster.context) <= (cluster.most(TaskQueue.localID) ?? 0) - AICluster.margin }
+    private func alone(_ m: AIModel) -> Bool { cluster.alone(m) }
     private var messages: [ChatMessage] { chat.conversation?.messages ?? [] }
 
     var body: some View {
@@ -155,9 +154,7 @@ struct AIChatView: View {
 
     private func choose(_ m: AIModel) { let was = cluster.isBusy || far != nil; picked = m.id; if was && cluster.model != m { power(m) } }
     private func power(_ m: AIModel? = nil) {
-        guard let m = m ?? model else { return }
-        let marked = Set(saved.split(separator: ",").map(String.init)), known = peers.list.filter { $0.outboundSecret != nil && !$0.isPhone }.map(\.id), use = known.filter(marked.contains)
-        cluster.start(m, with: alone(m) ? [] : use.isEmpty ? known : use)
+        if let m = m ?? model { cluster.power(m) }
     }
     private func send() {
         guard ready, !chat.writing else { return }

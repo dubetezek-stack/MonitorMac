@@ -36,10 +36,11 @@ Monitor de desempenho nativo para **macOS** (Swift + SwiftUI) inspirado no **Ger
   - **Aba IA Config:** junte os Macs, escolha quanta memória cada um dá para a IA (automático ou manual), baixe modelos e ligue os que não cabem em um só.
   - **Baixe e ligue:** procura modelos `.gguf` na Hugging Face, baixa com pausa e retomada e confere se o arquivo chegou igual ao original. Também usa os que você já tem (`~/modelos-llm`, `~/llama.cpp`, LM Studio ou outra pasta).
   - **Cluster:** clique em *Adicionar ao cluster* em cada Mac encontrado na rede. O modelo é dividido só quando não cabe em um Mac. Se um Mac cair, religa sozinho com os que ficaram, se couber.
+  - **GB por Mac:** antes de ligar, mostra a previsão do que vai para cada Mac; ligado, o que o motor pegou de verdade.
   - **O que esperar:** juntar Macs soma memória, não velocidade. Divididos, modelos MoE (como o Qwen4 35B-A3B) respondem bem; modelos densos grandes ficam lentos.
-  - Extensão **MacClusterIA** para Antigravity e VS Code (pasta `MacClusterIA/`, arquivo `.vsix` nas Releases).
+  - Extensão **MacClusterIA** para Antigravity e VS Code: um agente que lê o projeto, edita arquivos mostrando a diferença e roda comandos com a sua autorização. Liga e troca o modelo por ela mesma e se atualiza sozinha (pasta `MacClusterIA/`, arquivo `.vsix` nas Releases).
   - **Segurança:** o motor ([llama.cpp](https://github.com/ggml-org/llama.cpp), licença MIT) roda isolado, só fala com o próprio Mac e só lê o modelo. Entre os Macs, tudo passa pela conexão cifrada do Cluster MAC. O endereço local pede uma chave nova a cada abertura do app.
-- **Atualização Automática via GitHub Releases (com Touch ID):** verifica novas versões automaticamente em segundo plano, exibe banner com progresso real (0–100%) e botão **"Atualizar Agora"**, confirma com **Touch ID (`LocalAuthentication`)** e atualiza o app sozinho de forma atômica (ou abre o `.pkg` no Instalador nativo do macOS com suporte a Touch ID caso o bundle não seja gravável).
+- **Atualização automática pelos GitHub Releases:** confere o SHA-256 publicado e instala sozinha quando o Mac não está ocupado. Dá para desligar em **Atualizar sozinho**, no menu da barra; aí ela só avisa, exibe banner com progresso real (0–100%) e botão **"Atualizar Agora"**, confirma com **Touch ID (`LocalAuthentication`)** e atualiza o app sozinho de forma atômica (ou abre o `.pkg` no Instalador nativo do macOS com suporte a Touch ID caso o bundle não seja gravável).
 - **Discos:** leitura/gravação (MB/s), IOPS, espaço, partições, volumes, saúde e vida útil. Cada disco externo conectado ganha a própria tela.
 - **Redes:** Wi-Fi, Ethernet, Thunderbolt, USB, iPhone e VPN, cada uma com seus gráficos, IP e velocidade da ligação.
 - **Pressão de memória** na barra lateral e no ícone do Dock, com as cores do macOS.
@@ -53,8 +54,8 @@ Monitor de desempenho nativo para **macOS** (Swift + SwiftUI) inspirado no **Ger
 
 ### Opção 1: Instalador `.dmg` ou `.pkg`
 Baixe a versão mais recente na aba **Releases** do GitHub:
-- **`MonitorMac-2.1.1.dmg`**: arraste `MonitorMac.app` para `Applications`.
-- **`MonitorMac-2.1.1.pkg`**: assistente padrão do macOS (fecha a versão antiga, substitui `/Applications/MonitorMac.app`, aceita Touch ID e abre a nova versão automaticamente).
+- **`MonitorMac-2.2.0.dmg`**: arraste `MonitorMac.app` para `Applications`.
+- **`MonitorMac-2.2.0.pkg`**: assistente padrão do macOS (fecha a versão antiga, substitui `/Applications/MonitorMac.app`, aceita Touch ID e abre a nova versão automaticamente).
 
 > Como o app é assinado localmente (ad-hoc), na primeira abertura no macOS pode ser necessário clicar com o botão direito → **Abrir** (ou permitir em *Ajustes do Sistema → Privacidade e Segurança*).
 
@@ -72,7 +73,7 @@ open MonitorMac.xcodeproj
 
 # Gerar app Release + instaladores DMG e PKG em dist/
 chmod +x scripts/build_installer.sh
-./scripts/build_installer.sh 2.1.1
+./scripts/build_installer.sh 2.2.0
 ```
 
 ### App para iPhone / iPad (`iPhone Monitor`)

@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import Darwin
+import CryptoKit
 
 struct GitHubReleaseInfo: Equatable, Sendable {
     let version: String
@@ -9,6 +10,7 @@ struct GitHubReleaseInfo: Equatable, Sendable {
     let htmlURL: URL
     let dmgURL: URL?
     let pkgURL: URL?
+    var sums: [String: String] = [:] // SHA-256 que o GitHub publica para cada arquivo
 }
 
 enum UpdateStatus: Equatable {
@@ -36,6 +38,14 @@ final class UpdateManager: ObservableObject {
     }
 
     private var autoCheckTimer: Timer?
+    /// Instala sozinho quando o Mac não está ocupado. Desligado, só avisa.
+    @Published var automatic = UserDefaults.standard.object(forKey: "MonitorMac.AutoUpdate") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(automatic, forKey: "MonitorMac.AutoUpdate"); if automatic, case .available(let r) = status { tryAutomatic(r) } }
+    }
+    /// Nada em andamento: nem IA, nem tarefas, nem janela em uso.
+    var idle: () -> Bool = { false }
+    private var waiting: Task<Void, Never>?
+    private var gaveUp: String? // versão que falhou: espera a pessoa
 
     private init() {}
 
@@ -101,12 +111,13 @@ final class UpdateManager: ObservableObject {
                 let notes = (json["body"] as? String) ?? ""
 
                 var dmgURL: URL?
-                var pkgURL: URL?
+                var pkgURL: URL?, sums: [String: String] = [:]
                 if let assets = json["assets"] as? [[String: Any]] {
                     for asset in assets {
                         guard let name = asset["name"] as? String,
                               let dlStr = asset["browser_download_url"] as? String,
                               let dlURL = URL(string: dlStr) else { continue }
+                        if let d = asset["digest"] as? String, d.hasPrefix("sha256:") { sums[dlURL.lastPathComponent] = String(d.dropFirst(7)).lowercased() }
                         if name.lowercased().hasSuffix(".dmg") {
                             dmgURL = dlURL
                         } else if name.lowercased().hasSuffix(".pkg") {
@@ -124,9 +135,11 @@ final class UpdateManager: ObservableObject {
                         notes: notes,
                         htmlURL: htmlURL,
                         dmgURL: dmgURL,
-                        pkgURL: pkgURL
+                        pkgURL: pkgURL,
+                        sums: sums
                     )
                     self.status = .available(info)
+                    if self.automatic { self.tryAutomatic(info) }
                 } else if !silent {
                     self.status = .upToDate
                 }
@@ -135,6 +148,29 @@ final class UpdateManager: ObservableObject {
                     self.status = .error(error.localizedDescription, nil, nil)
                 }
             }
+        }
+    }
+
+    /// Espera o Mac ficar livre e instala. Só com o arquivo conferido pelo SHA-256 do GitHub.
+    private func tryAutomatic(_ r: GitHubReleaseInfo) {
+        guard gaveUp != r.version, let dmg = r.dmgURL, r.sums[dmg.lastPathComponent] != nil, Self.isBundleSelfUpdatable(Bundle.main.bundleURL) else { return }
+        waiting?.cancel()
+        waiting = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, self.automatic, case .available(let now) = self.status, now == r else { return }
+                if self.idle() { self.gaveUp = r.version; self.downloadAndInstall(r, ask: false); return }
+                try? await Task.sleep(for: .seconds(60))
+            }
+        }
+    }
+
+    private static func verify(_ file: URL, _ sum: String?) throws {
+        guard let sum else { return }
+        let h = try FileHandle(forReadingFrom: file); defer { try? h.close() }
+        var sha = SHA256(); while let d = try h.read(upToCount: 4_194_304), !d.isEmpty { sha.update(data: d) }
+        guard sha.finalize().map({ String(format: "%02x", $0) }).joined() == sum else {
+            try? FileManager.default.removeItem(at: file)
+            throw NSError(domain: "MonitorMacUpdate", code: -6, userInfo: [NSLocalizedDescriptionKey: "O arquivo baixado não confere com o publicado. Nada foi instalado."])
         }
     }
 
@@ -150,7 +186,7 @@ final class UpdateManager: ObservableObject {
         return false
     }
 
-    func downloadAndInstall(_ release: GitHubReleaseInfo) {
+    func downloadAndInstall(_ release: GitHubReleaseInfo, ask: Bool = true) {
         switch status {
         case .authenticating, .downloading, .installing:
             return
@@ -168,20 +204,22 @@ final class UpdateManager: ObservableObject {
 
             // Path A: Bundle is writable -> authenticate with Touch ID (or macOS password), download DMG & self-update atomically
             if canSelfUpdate, let dmgURL = release.dmgURL {
-                self.status = .authenticating
-                let authResult = await BiometricAuth.authenticate(
-                    reason: "Autorize a atualização do MonitorMac para v\(release.version)"
-                )
-                switch authResult {
-                case .success:
-                    break
-                case .failure(let err):
-                    if BiometricAuth.isUserCancelled(err) {
-                        self.status = .available(release)
-                    } else {
-                        self.status = .error("Autenticação falhou: \(err.localizedDescription)", release, nil)
+                if ask {
+                    self.status = .authenticating
+                    let authResult = await BiometricAuth.authenticate(
+                        reason: "Autorize a atualização do MonitorMac para v\(release.version)"
+                    )
+                    switch authResult {
+                    case .success:
+                        break
+                    case .failure(let err):
+                        if BiometricAuth.isUserCancelled(err) {
+                            self.status = .available(release)
+                        } else {
+                            self.status = .error("Autenticação falhou: \(err.localizedDescription)", release, nil)
+                        }
+                        return
                     }
-                    return
                 }
 
                 let destURL = cacheDir.appendingPathComponent(dmgURL.lastPathComponent)
@@ -189,9 +227,11 @@ final class UpdateManager: ObservableObject {
                     try FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
                     self.status = .downloading(0)
                     try await self.downloadFile(from: dmgURL, to: destURL)
+                    try Self.verify(destURL, release.sums[dmgURL.lastPathComponent])
+                    if !ask, !self.idle() { self.gaveUp = nil; self.status = .available(release); self.tryAutomatic(release); return } // começou a usar durante o download
 
                     self.status = .installing
-                    try self.installFromDMG(dmgURL: destURL, targetAppURL: appURL)
+                    try self.installFromDMG(dmgURL: destURL, targetAppURL: appURL, quiet: !ask)
                 } catch {
                     let existing = FileManager.default.fileExists(atPath: destURL.path) ? destURL : nil
                     self.status = .error("Erro na atualização: \(error.localizedDescription)", release, existing)
@@ -206,6 +246,7 @@ final class UpdateManager: ObservableObject {
                     try FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
                     self.status = .downloading(0)
                     try await self.downloadFile(from: pkgURL, to: destURL)
+                    try Self.verify(destURL, release.sums[pkgURL.lastPathComponent])
                     Self.stripQuarantine(at: destURL.path)
                     NSWorkspace.shared.open(destURL)
                     self.status = .installerOpened(release, destURL)
@@ -223,6 +264,7 @@ final class UpdateManager: ObservableObject {
                     try FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
                     self.status = .downloading(0)
                     try await self.downloadFile(from: dmgURL, to: destURL)
+                    try Self.verify(destURL, release.sums[dmgURL.lastPathComponent])
                     Self.stripQuarantine(at: destURL.path)
                     NSWorkspace.shared.open(destURL)
                     self.status = .installerOpened(release, destURL)
@@ -355,7 +397,7 @@ final class UpdateManager: ObservableObject {
         Self.stripQuarantine(at: destURL.path)
     }
 
-    private func installFromDMG(dmgURL: URL, targetAppURL: URL) throws {
+    private func installFromDMG(dmgURL: URL, targetAppURL: URL, quiet: Bool = false) throws {
         // Attach DMG WITHOUT -quiet so plist output is guaranteed
         let attach = Process()
         attach.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
@@ -422,7 +464,7 @@ final class UpdateManager: ObservableObject {
         fi
         /usr/bin/hdiutil detach "\(eMount)" -quiet || true
         /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f -R -trusted "\(eTarget)" || true
-        /usr/bin/open "\(eTarget)"
+        /usr/bin/open \(quiet ? "-g " : "")"\(eTarget)"
         rm -f "\(eScript)"
         """
         try script.write(toFile: scriptPath, atomically: true, encoding: .utf8)

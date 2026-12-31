@@ -24,6 +24,8 @@ final class TaskWorker: ObservableObject {
     @Published private(set) var visible = false
     let ai = AIHelper()
     @Published private(set) var lending: String?
+    /// Trabalhando ou conversando para outro aparelho
+    var isBusy: Bool { !working.isEmpty || chats > 0 || pairing || prompt != nil }
     @Published private(set) var prompt: PairPrompt?
     @Published private(set) var working: [HelpingNow] = []
     @Published private(set) var lastError: String?
@@ -211,7 +213,7 @@ final class TaskWorker: ObservableObject {
                 try await link.send(json: TaskWire.Reply())
                 let a = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Ajudando outro Mac"); defer { ProcessInfo.processInfo.endActivity(a) }
                 _ = try? await link.receive(1, timeout: 7 * 86400)
-            case "ia": try await lend(link, peer)
+            case "ia": try await lend(link, peer, near: q.near == true)
             case "tunel": try await ai.pipe(link, from: peer.id)
             case "velocidade":
                 guard let n = q.size, (1...4_000_000_000).contains(n) else { throw TaskError(.refused, "Teste inválido") }
@@ -227,9 +229,9 @@ final class TaskWorker: ObservableObject {
     }
 
     /// Empresta a memória da GPU enquanto a conexão durar.
-    private func lend(_ link: TaskLink, _ peer: TaskPeer) async throws {
+    private func lend(_ link: TaskLink, _ peer: TaskPeer, near: Bool) async throws {
         if let why = gate.refusal(.gpu, remote: true) { throw TaskError(.refused, why) }
-        let e = try await ai.open(for: peer.id); gate.enter(.gpu, e); lending = peer.name
+        let e = try await ai.open(for: peer.id, keep: !near); gate.enter(.gpu, e); lending = peer.name
         let awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled, .latencyCritical], reason: "Cluster de IA")
         defer { gate.leave(.gpu, e); ai.close(); lending = nil; ProcessInfo.processInfo.endActivity(awake) }
         e.onExit = { _, _ in link.close() }

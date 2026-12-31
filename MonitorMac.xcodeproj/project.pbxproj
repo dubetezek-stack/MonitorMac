@@ -42,6 +42,7 @@
 		B000000000000000000000C0 /* AIEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000C0 /* AIEngine.swift */; };
 		B000000000000000000000C1 /* AIModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000C1 /* AIModels.swift */; };
 		B000000000000000000000C2 /* AICluster.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000C2 /* AICluster.swift */; };
+		B00000000000000000000F70 /* AIControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000F70 /* AIControl.swift */; };
 		B000000000000000000000C3 /* ChatStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000C3 /* ChatStore.swift */; };
 		B000000000000000000000C9 /* MacTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000C9 /* MacTools.swift */; };
 		B000000000000000000000CA /* RemoteAI.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000CA /* RemoteAI.swift */; };
@@ -206,6 +207,7 @@
 		F000000000000000000000C0 /* AIEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIEngine.swift; sourceTree = "<group>"; };
 		F000000000000000000000C1 /* AIModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIModels.swift; sourceTree = "<group>"; };
 		F000000000000000000000C2 /* AICluster.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AICluster.swift; sourceTree = "<group>"; };
+		F00000000000000000000F70 /* AIControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIControl.swift; sourceTree = "<group>"; };
 		F000000000000000000000C3 /* ChatStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatStore.swift; sourceTree = "<group>"; };
 		F000000000000000000000C9 /* MacTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacTools.swift; sourceTree = "<group>"; };
 		F000000000000000000000CA /* RemoteAI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteAI.swift; sourceTree = "<group>"; };
@@ -354,6 +356,7 @@
 				F000000000000000000000C0 /* AIEngine.swift */,
 				F000000000000000000000C1 /* AIModels.swift */,
 				F000000000000000000000C2 /* AICluster.swift */,
+				F00000000000000000000F70 /* AIControl.swift */,
 				F000000000000000000000C3 /* ChatStore.swift */,
 				F000000000000000000000C9 /* MacTools.swift */,
 				F000000000000000000000CA /* RemoteAI.swift */,
@@ -707,6 +710,7 @@
 				B000000000000000000000C0 /* AIEngine.swift in Sources */,
 				B000000000000000000000C1 /* AIModels.swift in Sources */,
 				B000000000000000000000C2 /* AICluster.swift in Sources */,
+				B00000000000000000000F70 /* AIControl.swift in Sources */,
 				B000000000000000000000C3 /* ChatStore.swift in Sources */,
 				B000000000000000000000C9 /* MacTools.swift in Sources */,
 				B000000000000000000000CA /* RemoteAI.swift in Sources */,

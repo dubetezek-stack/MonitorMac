@@ -30,14 +30,15 @@ final class IOSUpdateManager: ObservableObject {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.6.1"
     }
 
-    private var didAutoCheck = false
+    private var lastAutoCheck = Date.distantPast
     private var downloadTask: Task<Void, Never>?
 
     private init() {}
 
     func startAutoCheck() {
-        guard !didAutoCheck else { return }
-        didAutoCheck = true
+        // Ao abrir e, com o app aberto há dias, quando ele volta para a tela
+        guard Date().timeIntervalSince(lastAutoCheck) > 6 * 3600 else { return }
+        lastAutoCheck = Date()
         Task {
             try? await Task.sleep(nanoseconds: 2_500_000_000)
             await checkForUpdatesAsync(silent: true)

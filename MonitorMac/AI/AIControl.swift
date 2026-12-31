@@ -1,0 +1,87 @@
+import Foundation
+import Network
+import AppKit
+
+/// Porta de controle para a extensão do editor: ver os modelos, ligar e desligar.
+/// Só atende este próprio Mac e só quem lê a chave do arquivo, que é desta conta.
+@MainActor
+final class AIControl {
+    static let shared = AIControl()
+    let cluster: AICluster, models: AIModels, file: URL
+    var pick: (AIModel) -> Void = { UserDefaults.standard.set($0.id, forKey: "MonitorMac.AIModel") }
+    private var listener: NWListener?
+    private var asked = Date.distantPast
+    private let key = (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
+
+    init(cluster: AICluster = .shared, models: AIModels = .shared, file: URL = AIFiles.folder.appendingPathComponent("controle.json")) { self.cluster = cluster; self.models = models; self.file = file }
+
+    func start() {
+        guard listener == nil else { return }
+        let p = NWParameters.tcp; p.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        guard let l = try? NWListener(using: p) else { return }; listener = l; models.scan()
+        if cluster === AICluster.shared { TaskBrowser.shared.start() } // sem isto, os outros Macs só apareciam depois de abrir uma aba do app
+        l.newConnectionHandler = { c in c.start(queue: TaskLink.queue); Task { @MainActor [weak self] in await self?.serve(c) } }
+        l.stateUpdateHandler = { [weak self, weak l] s in guard case .ready = s, let port = l?.port?.rawValue else { return }; Task { @MainActor in self?.publish(port) } }
+        l.start(queue: TaskLink.queue)
+    }
+    func stop() { listener?.cancel(); listener = nil; try? FileManager.default.removeItem(at: file) }
+
+    private func publish(_ port: UInt16) {
+        AIFiles.make(file.deletingLastPathComponent())
+        guard let d = try? JSONSerialization.data(withJSONObject: ["url": "http://127.0.0.1:\(port)", "key": key]) else { return }
+        try? FileManager.default.removeItem(at: file); FileManager.default.createFile(atPath: file.path, contents: d, attributes: [.posixPermissions: 0o600])
+    }
+
+    // MARK: - HTTP mínimo: um pedido por conexão
+
+    private func serve(_ c: NWConnection) async {
+        defer { TaskLink.queue.asyncAfter(deadline: .now() + 2) { c.cancel() } }
+        TaskLink.queue.asyncAfter(deadline: .now() + 10) { c.cancel() }
+        var all = Data(), body = Data(), head: [String] = []
+        while true {
+            guard let d = await Self.read(c), all.count + d.count <= 65536 else { return }
+            all += d; guard let cut = all.range(of: Data("\r\n\r\n".utf8)) else { continue }
+            head = String(decoding: all[..<cut.lowerBound], as: UTF8.self).components(separatedBy: "\r\n"); body = Data(all[cut.upperBound...])
+            let n = Self.header("content-length", head).flatMap { Int($0) } ?? 0; guard n <= 65536 else { return }
+            if body.count >= n { break }
+        }
+        let (code, reply) = answer(head, body), d = (try? JSONSerialization.data(withJSONObject: reply)) ?? Data("{}".utf8)
+        let top = "HTTP/1.1 \(code) \(code == 200 ? "OK" : "Erro")\r\nContent-Type: application/json\r\nContent-Length: \(d.count)\r\nConnection: close\r\n\r\n"
+        c.send(content: Data(top.utf8) + d, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in })
+    }
+    private nonisolated static func read(_ c: NWConnection) async -> Data? { await withCheckedContinuation { k in c.receive(minimumIncompleteLength: 1, maximumLength: 65536) { d, _, _, _ in k.resume(returning: d.flatMap { $0.isEmpty ? nil : $0 }) } } }
+    private static func header(_ n: String, _ head: [String]) -> String? { head.dropFirst().first { $0.lowercased().hasPrefix(n + ":") }.map { $0.dropFirst(n.count + 1).trimmingCharacters(in: .whitespaces) } }
+
+    private func answer(_ head: [String], _ body: Data) -> (Int, [String: Any]) {
+        // Página da internet sempre manda "Origin": recusa, mesmo que ela descubra a porta.
+        guard Self.header("origin", head) == nil, Self.header("authorization", head) == "Bearer " + key else { return (401, ["erro": "sem autorização"]) }
+        let q = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
+        switch (head.first ?? "").split(separator: " ").prefix(2).joined(separator: " ") {
+        case "GET /estado": return (200, state())
+        case "POST /ligar":
+            guard let m = models.list.first(where: { $0.id == q["id"] as? String }) else { return (404, ["erro": "Este modelo não está mais neste Mac"]) }
+            guard AIFiles.engineVersion != nil else { return (409, ["erro": "Esta cópia do MonitorMac veio sem o motor de IA"]) }
+            if let n = q["contexto"] as? Int, Self.sizes.contains(where: { $0.0 == n }) { cluster.context = n }
+            pick(m); cluster.power(m); return (200, state())
+        case "POST /desligar": cluster.stop(); return (200, state())
+        default: return (404, ["erro": "pedido desconhecido"])
+        }
+    }
+
+    static let sizes = [(8192, "curta"), (16384, "média"), (32768, "longa"), (65536, "muito longa")]
+
+    func state() -> [String: Any] {
+        if Date().timeIntervalSince(asked) > 20 { asked = Date(); cluster.refresh(); models.scan() }
+        let ids = cluster.chosen, names = Dictionary(cluster.peers.list.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }).merging([TaskQueue.localID: cluster.peers.myName]) { $1 }
+        func shares(_ s: [String: Int64], _ order: [String]) -> [[String: Any]] { order.compactMap { id in s[id].map { ["nome": names[id] ?? "Mac", "bytes": $0] } } }
+        var out: [String: Any] = ["contexto": cluster.context, "contextos": Self.sizes.map { ["valor": $0.0, "nome": $0.1] as [String: Any] }]
+        switch cluster.state { case .off: out["estado"] = "desligado"; case .starting(let s): out["estado"] = "ligando"; out["texto"] = s; case .on: out["estado"] = "ligado"; case .failed(let s): out["estado"] = "falhou"; out["texto"] = s }
+        if cluster.isBusy, let m = cluster.model { out["modelo"] = m.id; out["macs"] = shares(cluster.loads, cluster.parts.map(\.id)) }
+        let waiting = ids.contains { cluster.memory[$0] == nil } // Mac dormindo ou ainda sem resposta: não dá para dizer que não cabe
+        out["modelos"] = models.list.map { m -> [String: Any] in
+            let one = cluster.alone(m), plan = one && !cluster.useAll ? [TaskQueue.localID: AICluster.need(m, context: cluster.context)] : cluster.plan(m, ids)
+            return ["id": m.id, "nome": m.name, "bytes": m.bytes, "onde": one ? "este" : plan != nil || waiting ? "cluster" : "nao", "macs": plan.map { shares($0, [TaskQueue.localID] + ids) } ?? []]
+        }
+        return out
+    }
+}

@@ -1,106 +1,207 @@
-const vscode = require('vscode'), crypto = require('crypto'), path = require('path'), fs = require('fs');
-const api = require('./api');
+const vscode = require('vscode'), { execFile } = require('child_process'), crypto = require('crypto'), path = require('path'), fs = require('fs');
+const api = require('./api'), T = require('./tools'), { Agent, attach, MODES } = require('./agent');
+const update = require('./atualiza'), APP = 'com.monitormac.app';
+const id = () => crypto.randomBytes(6).toString('hex');
 
-class Chat {
-  constructor(ctx) { this.ctx = ctx; this.messages = ctx.workspaceState.get('conversa', []); this.running = null; this.waiting = null; }
-
-  resolveWebviewView(view) {
-    this.view = view;
-    view.webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(this.ctx.extensionUri, 'media')] };
-    const uri = f => view.webview.asWebviewUri(vscode.Uri.joinPath(this.ctx.extensionUri, 'media', f)), nonce = crypto.randomBytes(16).toString('hex');
-    view.webview.html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${view.webview.cspSource}; script-src 'nonce-${nonce}'"><link rel="stylesheet" href="${uri('chat.css')}"></head><body>
-<header id="estado" role="status"></header><main id="lista" aria-live="polite"></main>
-<form id="form"><label class="linha"><input type="checkbox" id="arquivo"> <span id="nome">Usar o arquivo aberto</span></label><label class="linha"><input type="checkbox" id="pensar"> Pensar antes de responder</label>
-<div class="caixa"><textarea id="texto" rows="3" placeholder="Pergunte alguma coisa" aria-label="Mensagem"></textarea><button id="enviar" type="submit">Enviar</button></div></form>
-<script nonce="${nonce}" src="${uri('chat.js')}"></script></body></html>`;
-    view.webview.onDidReceiveMessage(m => this.receive(m));
-    view.onDidDispose(() => { this.view = null; });
-    view.onDidChangeVisibility(() => this.refresh());
-  }
-
-  post(m) { if (this.view) this.view.webview.postMessage(m); }
-  refresh() {
-    const i = api.info(), e = vscode.window.activeTextEditor;
-    this.post({ type: 'estado', on: !!i, model: i && i.model, macs: i && i.macs, file: e && path.basename(e.document.fileName), selection: !!(e && !e.selection.isEmpty) });
-  }
-  save() { this.ctx.workspaceState.update('conversa', this.messages.slice(-60)); }
-
-  async receive(m) {
-    if (m.type === 'pronto') { this.post({ type: 'tudo', messages: this.messages.map(({ role, show, content }) => ({ role, text: show || content })) }); this.refresh(); if (this.waiting) { const w = this.waiting; this.waiting = null; this.ask(...w); } }
-    if (m.type === 'enviar') this.ask(m.text, { file: m.file, think: m.think });
-    if (m.type === 'parar' && this.running) this.running.stop();
-    if (m.type === 'copiar') vscode.env.clipboard.writeText(m.text);
-    if (m.type === 'inserir') this.insert(m.text);
-    if (m.type === 'abrir') vscode.env.openExternal(vscode.Uri.file('/Applications/MonitorMac.app'));
-  }
-
-  async insert(text) {
-    const e = vscode.window.activeTextEditor || vscode.window.visibleTextEditors[0];
-    if (!e) return vscode.window.showInformationMessage('Abra um arquivo para inserir o código.');
-    await e.edit(b => b.replace(e.selection, text)); vscode.window.showTextDocument(e.document, e.viewColumn);
-  }
-
-  /** Trecho do editor que acompanha a pergunta: a seleção ou o arquivo. */
-  static source(limit) {
-    const e = vscode.window.activeTextEditor || vscode.window.visibleTextEditors[0]; if (!e) return null;
-    const all = e.selection.isEmpty, text = e.document.getText(all ? undefined : e.selection);
-    return { name: path.basename(e.document.fileName), lang: e.document.languageId, text: text.slice(0, limit), cut: text.length > limit };
-  }
-
-  async open() { await vscode.commands.executeCommand('macclusteria.chat.focus'); }
-  async start(text, o) { if (this.view) { await this.open(); this.ask(text, o); } else { this.waiting = [text, o]; await this.open(); } }
-  clear() { if (this.running) this.running.stop(); this.messages = []; this.save(); this.post({ type: 'tudo', messages: [] }); }
-
-  async ask(text, { file = false, think = false } = {}) {
-    if (this.running || !text.trim()) return;
-    const i = api.info(), src = file ? Chat.source((i ? i.context : 8192) * 1.5) : null;
-    const content = src ? `${text}\n\nArquivo ${src.name}${src.cut ? ' (só o começo)' : ''}:\n\`\`\`${src.lang}\n${src.text}\n\`\`\`` : text, show = src ? `${text}\n(com ${src.name})` : text;
-    this.messages.push({ role: 'user', content, show }); this.post({ type: 'nova', role: 'user', text: show }); this.post({ type: 'nova', role: 'assistant', text: '' });
-    this.running = api.chat(this.messages.map(({ role, content }) => ({ role, content })), { think, onText: t => this.post({ type: 'mais', text: t }), onThought: t => this.post({ type: 'ideia', text: t }), onPace: t => this.post({ type: 'ritmo', text: t }) });
-    try {
-      const r = await this.running.promise;
-      if (r.text) this.messages.push({ role: 'assistant', content: r.text }); else this.messages.pop();
-      this.post({ type: 'fim', note: [r.stopped && 'Interrompido', api.pace(r)].filter(Boolean).join('. ') });
-    } catch (e) { this.messages.pop(); this.post({ type: 'fim', note: e.message, bad: true }); }
-    this.running = null; this.save(); this.refresh();
+/** As conversas deste projeto, um arquivo para cada, só neste Mac. */
+class Store {
+  constructor(dir) { this.dir = dir; try { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); } catch {} }
+  file(i) { return path.join(this.dir, `${String(i).replace(/[^a-f0-9]/g, '')}.json`); }
+  load(i) { try { return JSON.parse(fs.readFileSync(this.file(i), 'utf8')); } catch { return null; } }
+  save(c) { try { const f = this.file(c.id); fs.writeFileSync(f + '.novo', JSON.stringify(c), { mode: 0o600 }); fs.renameSync(f + '.novo', f); } catch (e) { console.error('MacClusterIA', e.message); } }
+  remove(i) { try { fs.unlinkSync(this.file(i)); } catch {} }
+  list() {
+    let all = []; try { all = fs.readdirSync(this.dir).filter(f => /^[a-f0-9]+\.json$/.test(f)); } catch {}
+    const out = all.map(f => { const c = this.load(f.slice(0, -5)); return c && { id: c.id, title: c.title, date: c.date }; }).filter(Boolean).sort((a, b) => b.date - a.date);
+    out.slice(60).forEach(c => this.remove(c.id)); return out.slice(0, 60);
   }
 }
 
-/** Mostra a mudança lado a lado e só aplica se a pessoa aceitar. */
-async function change(preview) {
-  const e = vscode.window.activeTextEditor; if (!e || e.selection.isEmpty) return vscode.window.showInformationMessage('Selecione o trecho que quer alterar.');
-  const want = await vscode.window.showInputBox({ title: 'MacClusterIA', prompt: 'O que mudar neste trecho?', placeHolder: 'Ex.: trate o caso de lista vazia' }); if (!want) return;
-  const doc = e.document, range = new vscode.Range(e.selection.start, e.selection.end), old = doc.getText(range), version = doc.version;
-  try {
-    const r = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'MacClusterIA está escrevendo', cancellable: true }, async (p, token) => {
-      const c = api.chat([{ role: 'user', content: `Altere o trecho abaixo, do arquivo ${path.basename(doc.fileName)}. Pedido: ${want}\nDevolva só o trecho completo já alterado, em um único bloco de código, com o mesmo recuo.\n\`\`\`${doc.languageId}\n${old}\n\`\`\`` }]);
-      token.onCancellationRequested(() => c.stop()); return c.promise;
-    });
-    if (r.stopped || !r.text) return;
-    const text = doc.getText(), a = doc.offsetAt(range.start), b = doc.offsetAt(range.end), id = crypto.randomBytes(4).toString('hex');
-    const left = preview.put(`${id}/antes/${path.basename(doc.fileName)}`, text), right = preview.put(`${id}/depois/${path.basename(doc.fileName)}`, text.slice(0, a) + api.code(r.text) + text.slice(b));
-    await vscode.commands.executeCommand('vscode.diff', left, right, `${path.basename(doc.fileName)}: antes e depois`);
-    const ok = await vscode.window.showInformationMessage('Aplicar esta mudança?', 'Aplicar', 'Descartar');
-    await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
-    if (ok !== 'Aplicar') return;
-    if (doc.version !== version) return vscode.window.showWarningMessage('O arquivo mudou enquanto isso. Nada foi aplicado.');
-    const w = new vscode.WorkspaceEdit(); w.replace(doc.uri, range, api.code(r.text)); await vscode.workspace.applyEdit(w); vscode.window.showTextDocument(doc);
-  } catch (err) { vscode.window.showErrorMessage(err.message); }
+class Chat {
+  constructor(ctx) {
+    this.ctx = ctx; this.views = new Set(); this.texts = new Map(); this.undo = new Map(); this.queue = []; this.busy = false; this.pace = '';
+    this.store = new Store(path.join((ctx.storageUri || ctx.globalStorageUri).fsPath, 'conversas'));
+    this.agent = new Agent({ api, host: this.host() }); const m = ctx.workspaceState.get('modo'); this.agent.mode = MODES[m] ? m : 'perguntar'; this.agent.think = ctx.workspaceState.get('pensar', false); this.useFile = ctx.workspaceState.get('arquivo', true);
+    const last = ctx.workspaceState.get('atual'), c = last && this.store.load(last); c ? this.take(c) : this.fresh();
+  }
+
+  // MARK: O que o agente enxerga do editor
+
+  host() {
+    const doc = abs => vscode.workspace.textDocuments.find(d => d.uri.scheme === 'file' && d.uri.fsPath === abs && !d.isClosed);
+    return {
+      roots: () => (vscode.workspace.workspaceFolders || []).filter(f => f.uri.scheme === 'file').map(f => f.uri.fsPath),
+      trusted: () => vscode.workspace.isTrusted !== false,
+      read: async abs => { const d = doc(abs); if (!d) return T.text(abs); const t = d.getText(); return d.isDirty || !fs.existsSync(abs) ? t : T.text(abs); },
+      write: async (abs, text) => {
+        const d = doc(abs);
+        if (d) { const e = new vscode.WorkspaceEdit(); e.replace(d.uri, new vscode.Range(d.positionAt(0), d.positionAt(d.getText().length)), text); if (!await vscode.workspace.applyEdit(e)) throw new Error('o editor recusou a mudança'); if (d.getText() !== text) fs.writeFileSync(abs, text); else if (!await d.save()) throw new Error('não consegui gravar'); }
+        else { await fs.promises.mkdir(path.dirname(abs), { recursive: true }); await fs.promises.writeFile(abs, text); }
+      },
+      remove: abs => vscode.workspace.fs.delete(vscode.Uri.file(abs), { useTrash: true }),
+      errors: abs => {
+        const roots = this.agent.project.roots, all = abs ? [[vscode.Uri.file(abs), vscode.languages.getDiagnostics(vscode.Uri.file(abs))]] : vscode.languages.getDiagnostics();
+        return all.filter(([u]) => u.scheme === 'file' && roots.some(r => T.Project.inside(r, u.fsPath))).flatMap(([u, l]) => l.filter(x => x.severity <= 1).map(x => ({ path: u.fsPath, line: x.range.start.line + 1, error: x.severity === 0, text: x.message.split('\n')[0].slice(0, 300) })));
+      },
+      settle: async abs => { try { await vscode.workspace.openTextDocument(vscode.Uri.file(abs)); } catch { return; } await new Promise(ok => { const t = setTimeout(done, 1500), w = vscode.languages.onDidChangeDiagnostics(e => { if (e.uris.some(u => u.fsPath === abs)) setTimeout(done, 250); }); function done() { clearTimeout(t); w.dispose(); ok(); } }); },
+      preview: (i, rel, before, after) => { const name = path.basename(rel); this.texts.set(`/${i}/antes/${name}`, before); this.texts.set(`/${i}/depois/${name}`, after); if (this.texts.size > 120) for (const k of [...this.texts.keys()].slice(0, 20)) this.texts.delete(k); },
+      emit: e => this.event(e),
+    };
+  }
+
+  event(e) {
+    if (e.type === 'item') { const i = this.now.items.findIndex(x => x.id === e.item.id), item = i < 0 ? { ...e.item } : Object.assign(this.now.items[i], e.item); if (i < 0) this.now.items.push(item); if (item.kind === 'end' || item.state) this.save(); if (item.state === 'asking') this.alert(); }
+    if (e.type === 'delta') { const x = this.now.items.find(x => x.id === e.id); if (x) x.text += e.text; }
+    if (e.type === 'pace') this.pace = e.text;
+    if (e.type === 'mode') { this.ctx.workspaceState.update('modo', e.mode); this.refresh(); }
+    if (e.type === 'full') this.refresh();
+    this.post(e);
+  }
+  /** Pedido esperando com a conversa escondida: avisa uma vez. */
+  async alert() { if ([...this.views].some(v => v.visible) || this.alerted) return; this.alerted = true; if (await vscode.window.showInformationMessage('O MacClusterIA está esperando a sua autorização.', 'Ver') === 'Ver') this.open(); this.alerted = false; }
+
+  // MARK: Conversas
+
+  fresh() { this.now = { id: id(), title: '', date: Date.now(), items: [], wire: [], full: 0 }; this.agent.reset(); this.undo.clear(); }
+  take(c) {
+    this.agent.reset(c.wire || []); this.agent.full = c.full || 0; this.undo.clear(); this.now = c;
+    for (const x of c.items) if (x.kind === 'tool' && (x.state === 'asking' || x.state === 'running')) x.state = 'denied';
+    const w = this.agent.wire, done = new Set(w.filter(m => m.role === 'tool').map(m => m.tool_call_id)); // o editor pode ter fechado no meio de um passo
+    for (let i = 0; i < w.length; i++) for (const k of [...(w[i].tool_calls || [])].reverse()) if (!done.has(k.id)) w.splice(i + 1, 0, { role: 'tool', tool_call_id: k.id, content: 'Interrompido.' });
+  }
+  save() { if (!this.now.items.length) return; this.now.wire = this.agent.wire; this.now.full = this.agent.full; this.now.date = Date.now(); this.store.save(this.now); this.ctx.workspaceState.update('atual', this.now.id); }
+  async leave() { if (this.busy) { this.queue = []; this.agent.stop(); await this.job; } }
+  async clear() { await this.leave(); this.fresh(); this.ctx.workspaceState.update('atual', undefined); this.all(); }
+  async go(i) { if (i === this.now.id) return this.all(); const c = this.store.load(i); if (!c) return; await this.leave(); this.take(c); this.ctx.workspaceState.update('atual', i); this.all(); }
+
+  // MARK: Tela
+
+  attach(webview, holder) {
+    const v = { webview, get visible() { return holder.visible; } }; this.views.add(v);
+    webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(this.ctx.extensionUri, 'media')] };
+    const uri = f => webview.asWebviewUri(vscode.Uri.joinPath(this.ctx.extensionUri, 'media', f)), nonce = crypto.randomBytes(16).toString('hex');
+    webview.html = fs.readFileSync(path.join(__dirname, 'media', 'chat.html'), 'utf8').replaceAll('{{csp}}', `default-src 'none'; style-src ${webview.cspSource}; img-src ${webview.cspSource}; script-src 'nonce-${nonce}'`).replaceAll('{{nonce}}', nonce).replace('{{css}}', uri('chat.css')).replace('{{js}}', uri('chat.js'));
+    this.look(); webview.onDidReceiveMessage(m => this.receive(m, v).catch(e => vscode.window.showErrorMessage('MacClusterIA: ' + e.message)));
+    holder.onDidDispose(() => this.views.delete(v));
+  }
+  resolveWebviewView(view) { this.side = view; this.attach(view.webview, view); view.onDidDispose(() => { this.side = null; }); view.onDidChangeVisibility(() => { this.refresh(); this.look(); }); }
+  tab() { const p = vscode.window.createWebviewPanel('macclusteria.aba', 'MacClusterIA', vscode.ViewColumn.Beside, { enableScripts: true, retainContextWhenHidden: true }); p.iconPath = vscode.Uri.joinPath(this.ctx.extensionUri, 'media', 'icone.png'); this.attach(p.webview, p); }
+  open() { return vscode.commands.executeCommand('macclusteria.chat.focus'); }
+  post(m, only) { for (const v of only ? [only] : this.views) v.webview.postMessage(m); }
+  all(only) { this.post({ type: 'conversa', id: this.now.id, title: this.now.title, items: this.now.items.map(x => x.kind === 'end' ? { ...x, undo: this.undo.has(x.id) } : x) }, only); this.refresh(only); }
+  refresh(only) {
+    const i = api.info(), e = this.editor(), p = this.agent.project;
+    this.post({ type: 'estado', on: !!i, model: i && api.short(i.model), macs: i ? i.macs : [], mac: this.mac && { ...this.mac, modelos: this.mac.modelos.map(m => ({ ...m, nome: api.short(m.nome), inteiro: m.nome })) },  context: i && i.context, folder: p.roots.map(r => path.basename(r)).join(', '), trusted: this.agent.host.trusted(), mode: this.agent.mode, think: this.agent.think, useFile: this.useFile, file: e && e.name, lines: e && e.lines, busy: this.busy, full: this.agent.full, queue: this.queue.map(q => q.text) }, only);
+  }
+
+  // MARK: MonitorMac: modelos, ligar e desligar
+
+  /** Pergunta o estado ao MonitorMac. Rápido enquanto liga, devagar no resto, nada com a conversa escondida. */
+  async look() {
+    clearTimeout(this.timer); if (this.gone) return; const old = JSON.stringify(this.mac || null);
+    if ([...this.views].some(v => v.visible)) { try { this.mac = await api.mac('GET', '/estado'); } catch { /* tenta de novo */ } if (JSON.stringify(this.mac || null) !== old) this.refresh(); }
+    clearTimeout(this.timer); if (!this.gone) this.timer = setTimeout(() => this.look(), this.mac?.estado === 'ligando' ? 1000 : 5000);
+  }
+  /** Abre o MonitorMac sem tirar o editor da frente e espera ele responder. */
+  async wake() {
+    for (let i = 0; i < 40; i++) { try { const s = await api.mac('GET', '/estado'); if (s) return s; } catch { /* ainda abrindo */ } if (!i) await new Promise((ok, no) => execFile('/usr/bin/open', ['-g', '-b', APP], e => e ? no(new Error('não achei o MonitorMac neste Mac')) : ok())); await new Promise(k => setTimeout(k, 500)); }
+    throw new Error('o MonitorMac não respondeu. Confira se ele está atualizado');
+  }
+  async power(route, body) {
+    if (this.busy) return vscode.window.showInformationMessage('Espere a resposta terminar, ou pare antes de trocar o modelo.');
+    await this.wake(); this.mac = await api.mac('POST', route, body); this.refresh(); this.look();
+  }
+
+  /** O arquivo aberto e a seleção. A conversa em aba não conta como arquivo. */
+  editor() {
+    const e = vscode.window.activeTextEditor || vscode.window.visibleTextEditors.find(x => x.document.uri.scheme === 'file'); if (!e || e.document.uri.scheme !== 'file') return null;
+    const abs = e.document.uri.fsPath, p = this.agent.project, name = p.roots.some(r => T.Project.inside(r, abs)) ? p.rel(abs) : path.basename(abs), s = e.selection;
+    return { e, name, lines: s.isEmpty ? null : [s.start.line + 1, s.end.line + (s.end.character === 0 && s.end.line > s.start.line ? 0 : 1)] };
+  }
+
+  async receive(m, v) {
+    const p = this.agent.project;
+    switch (m.type) {
+      case 'pronto': return this.all(v);
+      case 'enviar': return this.send(String(m.text || ''));
+      case 'parar': this.queue = []; this.agent.stop(); return this.refresh();
+      case 'responder': return this.agent.decide(m.id, { ok: !!m.ok, always: !!m.always, note: m.note ? String(m.note).slice(0, 2000) : '' });
+      case 'modo': if (MODES[m.mode]) { this.agent.mode = m.mode; this.ctx.workspaceState.update('modo', m.mode); } return this.refresh();
+      case 'pensar': this.agent.think = !this.agent.think; this.ctx.workspaceState.update('pensar', this.agent.think); return this.refresh();
+      case 'usarArquivo': this.useFile = !this.useFile; this.ctx.workspaceState.update('arquivo', this.useFile); return this.refresh();
+      case 'nova': return this.clear();
+      case 'historico': return this.post({ type: 'historico', list: this.store.list(), now: this.now.id }, v);
+      case 'ir': return this.go(m.id);
+      case 'apagar': if (m.id === this.now.id) await this.clear(); this.store.remove(m.id); return this.post({ type: 'historico', list: this.store.list(), now: this.now.id }, v);
+      case 'copiar': return vscode.env.clipboard.writeText(String(m.text));
+      case 'inserir': return this.insert(String(m.text));
+      case 'buscar': { const q = String(m.q || ''), hit = p.roots.length ? (q ? (await T.find(p, q.replace(/[*?]/g, ''), this.agent.host.trusted()).catch(() => ({ hit: [] }))).hit : [...new Set(vscode.workspace.textDocuments.filter(d => d.uri.scheme === 'file' && p.roots.some(r => T.Project.inside(r, d.uri.fsPath))).map(d => p.rel(d.uri.fsPath))), ...(await p.files(this.agent.host.trusted())).slice(0, 12).map(f => p.rel(f))]) : []; return this.post({ type: 'achados', q, list: [...new Set(hit)].slice(0, 12) }, v); }
+      case 'arquivo': { const abs = p.resolve(String(m.path)); if (!fs.existsSync(abs) || fs.statSync(abs).isDirectory()) return; const d = await vscode.workspace.openTextDocument(vscode.Uri.file(abs)), at = Math.max(0, Math.min(d.lineCount, m.line | 0 || 1) - 1), r = new vscode.Range(at, 0, at, 0); return vscode.window.showTextDocument(d, { selection: r, preview: true, viewColumn: this.column() }); }
+      case 'diff': { const k = [...this.texts.keys()].find(k => k.startsWith(`/${m.id}/antes/`)); if (!k) return vscode.window.showInformationMessage('Esta comparação é de uma sessão anterior do editor.'); const u = x => vscode.Uri.from({ scheme: 'macclusteria', path: x }); return vscode.commands.executeCommand('vscode.diff', u(k), u(k.replace('/antes/', '/depois/')), `${path.basename(k)}: antes e depois`, { preview: true, viewColumn: this.column() }); }
+      case 'desfazer': { const c = this.undo.get(m.id); if (!c || this.busy) return; this.undo.delete(m.id); const r = await this.agent.undo(c); const x = this.now.items.find(x => x.id === m.id); this.event({ type: 'item', item: { ...x, undo: false, undone: r.kept.length ? `Desfeito, menos ${r.kept.join(', ')}, que mudou depois` : 'Mudanças desfeitas' } }); return; }
+      case 'pasta': return vscode.commands.executeCommand('workbench.action.files.openFolder');
+      case 'confiar': return vscode.commands.executeCommand('workbench.trust.manage');
+      case 'monitor': this.mac = await this.wake(); this.refresh(); return this.look();
+      case 'olhar': return this.look();
+      case 'ligar': return this.power('/ligar', { id: String(m.id || ''), contexto: m.contexto | 0 || undefined });
+      case 'desligar': return this.power('/desligar', {});
+      case 'aba': return this.tab();
+      case 'site': if (/^https?:\/\//i.test(m.url)) return vscode.env.openExternal(vscode.Uri.parse(m.url));
+    }
+  }
+  column() { const t = vscode.window.tabGroups?.activeTabGroup; return t?.activeTab?.input?.viewType?.includes('macclusteria') ? vscode.ViewColumn.One : undefined; }
+  async insert(text) { const f = this.editor(); if (!f) return vscode.window.showInformationMessage('Abra um arquivo para inserir o código.'); await f.e.edit(b => b.replace(f.e.selection, text)); vscode.window.showTextDocument(f.e.document, f.e.viewColumn); }
+
+  // MARK: Tarefas
+
+  /** Pergunta nova. Com uma tarefa em andamento, entra na fila. `file`: leva o arquivo aberto mesmo com a opção desligada. */
+  async send(text, { file = false } = {}) {
+    text = text.trim(); if (!text) return; const q = { text, src: this.useFile || file ? this.source() : null };
+    if (this.busy) { this.queue.push(q); return this.refresh(); }
+    this.busy = true; this.job = this.work(q); await this.job;
+  }
+  source() {
+    const f = this.editor(); if (!f) return null; const most = Math.min(20_000, (api.info()?.context || 8192) * 0.6 | 0);
+    return { name: f.name, lines: f.lines, text: f.lines ? f.e.document.getText(f.e.selection).slice(0, most) : null, inside: this.agent.project.roots.length > 0 };
+  }
+  async work(q) {
+    try {
+      while (q) {
+        const item = { id: id(), kind: 'user', text: q.text, file: q.src && (q.src.lines ? `${q.src.name}:${q.src.lines.join('-')}` : q.src.name) }; if (!this.now.title) { this.now.title = q.text.replace(/\s+/g, ' ').slice(0, 70); }
+        this.pace = ''; this.event({ type: 'item', item }); this.post({ type: 'titulo', title: this.now.title }); this.refresh();
+        let { content } = await attach(q.text, this.agent.project, this.agent.host.read, Math.min(40_000, (api.info()?.context || 8192) * 0.8 | 0));
+        if (q.src) content += q.src.lines ? `\n\nTrecho selecionado em ${q.src.name}, linhas ${q.src.lines.join(' a ')}:\n\`\`\`\n${q.src.text}\n\`\`\`` : q.src.inside ? `\n\n(Arquivo aberto no editor: ${q.src.name})` : '';
+        const r = await this.agent.run(content); if (r.changes.size) { const end = this.now.items.at(-1); this.undo.set(end.id, r.changes); this.post({ type: 'item', item: { ...end, undo: true } }); }
+        this.save(); q = this.agent.halted ? null : this.queue.shift();
+      }
+    } finally { this.busy = false; this.queue = []; this.refresh(); }
+  }
+}
+
+/** Instala a versão nova assim que sai no GitHub. Quem prefere cuidar disso desliga em Ajustes. */
+async function upgrade(ctx, net) {
+  if (!vscode.workspace.getConfiguration('macclusteria').get('atualizarSozinho', true)) return;
+  const now = ctx.extension?.packageJSON?.version; if (!now) return;
+  const last = ctx.globalState.get('instalada', now), u = await update.latest(update.newer(last, now) ? last : now, net); if (!u) return; // outra janela pode já ter instalado
+  const f = await update.download(u, path.join(ctx.globalStorageUri.fsPath, 'atualizacao'), net);
+  try { await vscode.commands.executeCommand('workbench.extensions.installExtension', vscode.Uri.file(f)); await ctx.globalState.update('instalada', u.version); } finally { fs.rmSync(f, { force: true }); }
+  if (await vscode.window.showInformationMessage(`O MacClusterIA foi atualizado para a versão ${u.version}. Recarregue a janela para usar.`, 'Recarregar') === 'Recarregar') vscode.commands.executeCommand('workbench.action.reloadWindow');
 }
 
 function activate(ctx) {
-  const chat = new Chat(ctx), texts = new Map(), bar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 90);
-  const preview = { put(p, t) { texts.set('/' + p, t); return vscode.Uri.from({ scheme: 'macclusteria', path: '/' + p }); } };
-  bar.command = 'macclusteria.abrir';
-  const status = () => { const i = api.info(); bar.text = i ? '$(sparkle) MacClusterIA' : '$(circle-slash) MacClusterIA'; bar.tooltip = i ? `${i.model} em ${i.macs.length} ${i.macs.length === 1 ? 'Mac' : 'Macs'}` : 'Modelo desligado. Ligue no MonitorMac, aba IA Chat.'; bar.show(); chat.refresh(); };
+  const chat = new Chat(ctx), bar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 90); bar.command = 'macclusteria.abrir';
+  const status = () => { const i = api.info(); bar.text = i ? '$(sparkle) MacClusterIA' : '$(circle-slash) MacClusterIA'; bar.tooltip = i ? `${api.short(i.model)} em ${i.macs.length} ${i.macs.length === 1 ? 'Mac' : 'Macs'}` : 'Modelo desligado. Clique para escolher e ligar.'; bar.show(); chat.refresh(); chat.look(); };
+  let soon; const later = () => { clearTimeout(soon); soon = setTimeout(() => chat.refresh(), 120); };
+  const check = () => upgrade(ctx).catch(e => console.error('MacClusterIA', e.message)), daily = setInterval(check, 6 * 3600_000); setTimeout(check, 8000).unref?.(); daily.unref?.();
   fs.watchFile(api.FILE, { interval: 3000 }, status);
-  const cmd = (n, f) => vscode.commands.registerCommand('macclusteria.' + n, f);
-  ctx.subscriptions.push(bar, { dispose: () => fs.unwatchFile(api.FILE, status) },
-    vscode.workspace.registerTextDocumentContentProvider('macclusteria', { provideTextDocumentContent: u => texts.get(u.path) || '' }),
+  const cmd = (n, f) => vscode.commands.registerCommand('macclusteria.' + n, f), about = async text => { await chat.open(); chat.send(text, { file: true }); };
+  ctx.subscriptions.push(bar, { dispose: () => { fs.unwatchFile(api.FILE, status); chat.gone = true; clearTimeout(chat.timer); clearInterval(daily); chat.agent.stop(); } },
+    vscode.workspace.registerTextDocumentContentProvider('macclusteria', { provideTextDocumentContent: u => chat.texts.get(u.path) || '' }),
     vscode.window.registerWebviewViewProvider('macclusteria.chat', chat, { webviewOptions: { retainContextWhenHidden: true } }),
-    vscode.window.onDidChangeActiveTextEditor(() => chat.refresh()), vscode.window.onDidChangeTextEditorSelection(() => chat.refresh()),
-    cmd('abrir', () => chat.open()), cmd('nova', () => chat.clear()), cmd('explicar', () => chat.start('Explique este trecho de forma simples.', { file: true })),
-    cmd('corrigir', () => chat.start('Procure erros neste trecho. Para cada um, diga o problema e mostre a correção.', { file: true })), cmd('alterar', () => change(preview)));
-  status();
+    vscode.window.onDidChangeActiveTextEditor(later), vscode.window.onDidChangeTextEditorSelection(later), vscode.workspace.onDidChangeWorkspaceFolders(() => { chat.agent.intro = null; later(); }), vscode.workspace.onDidGrantWorkspaceTrust(later),
+    cmd('abrir', () => chat.open()), cmd('aba', () => chat.tab()), cmd('nova', () => chat.clear()),
+    cmd('explicar', () => about('Explique este trecho de forma simples.')), cmd('corrigir', () => about('Procure erros neste trecho. Para cada um, diga o problema e, se for mesmo um erro, corrija no arquivo.')),
+    cmd('alterar', async () => { const want = await vscode.window.showInputBox({ title: 'MacClusterIA', prompt: 'O que mudar neste trecho?', placeHolder: 'Ex.: trate o caso de lista vazia' }); if (want) return about(`Altere este trecho no arquivo: ${want}`); }));
+  status(); return { chat };
 }
-module.exports = { activate, deactivate() {} };
+module.exports = { upgrade, activate, deactivate() {} };
