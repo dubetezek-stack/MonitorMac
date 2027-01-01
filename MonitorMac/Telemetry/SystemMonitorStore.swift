@@ -548,7 +548,7 @@ final class SystemMonitorStore: ObservableObject {
             netDownBytesPerSec: net.downBytesPerSec,
             netUpBytesPerSec: net.upBytesPerSec,
             netInterfaceName: net.displayName
-        )
+        ).with(.read())
 
         let now = ProcessInfo.processInfo.systemUptime
         Task { @MainActor [weak self] in
@@ -815,7 +815,7 @@ final class SystemMonitorStore: ObservableObject {
             netDownBytesPerSec: n.downBytesPerSec,
             netUpBytesPerSec: n.upBytesPerSec,
             netInterfaceName: n.displayName
-        )
+        ).with(.read())
 
         SharedTelemetryStore.save(snap)
 

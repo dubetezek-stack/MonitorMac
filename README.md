@@ -43,10 +43,13 @@ Monitor de desempenho nativo para **macOS** (Swift + SwiftUI) inspirado no **Ger
   - **GB por Mac:** antes de ligar, mostra a previsão do que vai para cada Mac; ligado, o que o motor pegou de verdade.
   - **O que esperar:** juntar Macs soma memória, não velocidade. Divididos, modelos MoE (como o Qwen4 35B-A3B) respondem bem; modelos densos grandes ficam lentos.
   - Extensão **MacClusterIA** para Antigravity e VS Code: um agente que lê o projeto, edita arquivos mostrando a diferença e roda comandos com a sua autorização. Liga e troca o modelo por ela mesma e se atualiza sozinha (pasta `MacClusterIA/`, arquivo `.vsix` nas Releases).
+  - **Dois motores:** o llama.cpp abre modelos GGUF, em um Mac ou divididos entre vários. O [oMLX](https://github.com/jundot/omlx) (licença Apache 2.0) abre modelos MLX e é instalado com um clique em **IA Config**, em **Motores** (406 MB, macOS 15 ou mais novo). O app escolhe o motor pelo formato do modelo. O oMLX guarda no disco o que já leu das conversas, até 10 GB, para voltar a elas rápido; dá para apagar na mesma tela.
+  - **oMLX em dois Macs:** modelos MLX das famílias Qwen4 e Qwen3.5 que não cabem em um Mac são divididos em dois. O app instala o motor no segundo Mac, copia o modelo para ele, escolhe a divisão e leva tudo pela conexão cifrada. Medido com o Qwen4 35B em um MacBook Pro M5 Pro (24 GB) e um Mac mini M4 (16 GB) por Thunderbolt: 60 tokens por segundo em código e 50 em texto, contra 31 no llama.cpp com os mesmos Macs. O que falta no oMLX 0.8.9 para isso está em [`MotorMLX`](MotorMLX/LEIA.md).
   - **Segurança:** o motor ([llama.cpp](https://github.com/ggml-org/llama.cpp), licença MIT) roda isolado, só fala com o próprio Mac e só lê o modelo. Entre os Macs, tudo passa pela conexão cifrada do Cluster MAC. O endereço local pede uma chave nova a cada abertura do app.
 - **Atualização automática pelos GitHub Releases:** confere o SHA-256 publicado e instala sozinha quando o Mac não está ocupado. Dá para desligar em **Atualizar sozinho**, no menu da barra; aí ela só avisa, exibe banner com progresso real (0–100%) e botão **"Atualizar Agora"**, confirma com **Touch ID (`LocalAuthentication`)** e atualiza o app sozinho de forma atômica (ou abre o `.pkg` no Instalador nativo do macOS com suporte a Touch ID caso o bundle não seja gravável).
 - **Discos:** leitura/gravação (MB/s), IOPS, espaço, partições, volumes, saúde e vida útil. Cada disco externo conectado ganha a própria tela.
 - **Redes:** Wi-Fi, Ethernet, Thunderbolt, USB, iPhone e VPN, cada uma com seus gráficos, IP e velocidade da ligação.
+- **Bateria** dos MacBooks no alto da barra lateral, no menu da barra, em Energia & Temp. e nos gráficos do iPhone, com o tempo restante.
 - **Pressão de memória** na barra lateral e no ícone do Dock, com as cores do macOS.
 - **Processos:** busca por nome ou PID, ordenação por coluna e opção de finalizar processo (`SIGTERM`).
 - **Barra de Menu (Menu Bar):** leitura ao vivo de `CPU %` e temperatura no topo da tela, com popover rápido.
@@ -58,8 +61,8 @@ Monitor de desempenho nativo para **macOS** (Swift + SwiftUI) inspirado no **Ger
 
 ### Opção 1: Instalador `.dmg` ou `.pkg`
 Baixe a versão mais recente na aba **Releases** do GitHub:
-- **`MonitorMac-2.5.1.dmg`**: arraste `MonitorMac.app` para `Applications`.
-- **`MonitorMac-2.5.1.pkg`**: assistente padrão do macOS (fecha a versão antiga, substitui `/Applications/MonitorMac.app`, aceita Touch ID e abre a nova versão automaticamente).
+- **`MonitorMac-2.6.0.dmg`**: arraste `MonitorMac.app` para `Applications`.
+- **`MonitorMac-2.6.0.pkg`**: assistente padrão do macOS (fecha a versão antiga, substitui `/Applications/MonitorMac.app`, aceita Touch ID e abre a nova versão automaticamente).
 
 > Como o app é assinado localmente (ad-hoc), na primeira abertura no macOS pode ser necessário clicar com o botão direito → **Abrir** (ou permitir em *Ajustes do Sistema → Privacidade e Segurança*).
 
@@ -77,7 +80,7 @@ open MonitorMac.xcodeproj
 
 # Gerar app Release + instaladores DMG e PKG em dist/
 chmod +x scripts/build_installer.sh
-./scripts/build_installer.sh 2.5.1
+./scripts/build_installer.sh 2.6.0
 ```
 
 ### App para iPhone / iPad (`iPhone Monitor`)

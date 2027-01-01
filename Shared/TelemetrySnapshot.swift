@@ -129,6 +129,9 @@ struct TelemetrySnapshot: Codable, Sendable, Equatable {
     var fanTargetRPM: Double? = nil
     var batteryPercent: Double? = nil
     var batteryStateLabel: String? = nil
+    var batteryPlugged: Bool? = nil
+    var batteryCharging: Bool? = nil
+    var batteryMinutes: Int? = nil
 
     // Disk
     let diskReadBytesPerSec: Double

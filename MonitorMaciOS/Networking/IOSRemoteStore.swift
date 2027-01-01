@@ -96,6 +96,7 @@ final class IOSRemoteStore: ObservableObject {
     }
 
     private func pollOnce() async {
+        if let d = Demo.snap { snapshot = d; connectionState = .connected; return }
         if remoteAppVersion == nil && !didFetchInfo {
             await fetchInfo()
         }

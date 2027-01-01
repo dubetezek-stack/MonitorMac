@@ -5,7 +5,12 @@ import Metal
 /// Pastas e programas da IA local.
 enum AIFiles {
     static let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("MonitorMac/IA", isDirectory: true)
-    static var models: URL { folder.appendingPathComponent("modelos", isDirectory: true) }
+    static var models: URL {
+        #if DEBUG
+        if let t = ProcessInfo.processInfo.environment["MODELOS"] { return URL(fileURLWithPath: t, isDirectory: true) }
+        #endif
+        return folder.appendingPathComponent("modelos", isDirectory: true)
+    }
     static var cache: URL { folder.appendingPathComponent("pedacos", isDirectory: true) }
     /// Endereço e chave para o MacClusterIA (extensão do editor).
     static var api: URL { folder.appendingPathComponent("api.json") }
@@ -49,26 +54,26 @@ final class EngineProcess: TaskRunner, @unchecked Sendable {
 
     func run(_ spec: TaskSpec, input: URL, work: URL, progress: @escaping @Sendable (Double, String) -> Void) async throws -> [URL] { [] }
 
-    static func sandbox(read: [URL], write: [URL]) -> String {
+    static func sandbox(read: [URL], write: [URL], engine: URL = AIFiles.engine) -> String {
         func q(_ u: URL) -> String { let p = u.path.withCString { p in realpath(p, nil).map { r in defer { free(r) }; return String(cString: r) } } ?? u.path; return "\"" + p.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\"" }
         let temp = FileManager.default.temporaryDirectory.deletingLastPathComponent(), home = FileManager.default.homeDirectoryForCurrentUser
         return """
         (version 1)(allow default)
         (deny network*)(allow network-bind (local ip "localhost:*"))(allow network-inbound (local ip "localhost:*"))(allow network-outbound (remote ip "localhost:*"))
-        (deny process-exec*)(allow process-exec* (subpath \(q(AIFiles.engine))))
+        (deny process-exec*)(allow process-exec* (subpath \(q(engine))))
         (deny file-write*)(allow file-write* (subpath \(q(temp))) (subpath "/dev") \(write.map { "(subpath \(q($0)))" }.joined(separator: " ")))
         (deny file-read-data (subpath \(q(home))))
-        (allow file-read-data (subpath \(q(AIFiles.engine))) (subpath \(q(temp))) \((read + write).map { "(subpath \(q($0)))" }.joined(separator: " ")))
+        (allow file-read-data (subpath \(q(engine))) (subpath \(q(temp))) \((read + write).map { "(subpath \(q($0)))" }.joined(separator: " ")))
         """
     }
 
-    func start(_ program: String, _ args: [String], read: [URL] = [], write: [URL] = [], env extra: [String: String] = [:]) throws {
-        let tool = AIFiles.engine.appendingPathComponent(program)
+    func start(_ program: String, _ args: [String], read: [URL] = [], write: [URL] = [], env extra: [String: String] = [:], engine: URL = AIFiles.engine) throws {
+        let tool = engine.appendingPathComponent(program)
         guard FileManager.default.isExecutableFile(atPath: tool.path) else { throw TaskError(.worker, "Esta cópia do MonitorMac veio sem o motor de IA") }
         let p = Process(), pipe = Pipe(); p.executableURL = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
-        p.arguments = ["-p", Self.sandbox(read: read, write: write), tool.path] + args
-        p.environment = ProcessInfo.processInfo.environment.filter { !["LLAMA_", "GGML_", "DYLD_", "HF_"].contains(where: $0.key.hasPrefix) }.merging(extra) { $1 }
-        p.standardOutput = pipe; p.standardError = pipe; p.standardInput = FileHandle.nullDevice
+        p.arguments = ["-p", Self.sandbox(read: read, write: write, engine: engine), tool.path] + args
+        p.environment = ProcessInfo.processInfo.environment.filter { !["LLAMA_", "GGML_", "DYLD_", "HF_", "PYTHON", "OMLX_", "MLX_"].contains(where: $0.key.hasPrefix) }.merging(extra) { $1 }
+        p.standardOutput = pipe; p.standardError = pipe; p.standardInput = FileHandle.nullDevice; p.currentDirectoryURL = URL(fileURLWithPath: "/")
         pipe.fileHandleForReading.readabilityHandler = { [weak self] h in
             let d = h.availableData; if d.isEmpty { h.readabilityHandler = nil; return }
             guard let self else { return }
@@ -79,6 +84,11 @@ final class EngineProcess: TaskRunner, @unchecked Sendable {
     }
 
     var running: Bool { lock.withLock { process?.isRunning ?? false } }
+    /// Memória que o programa ocupa agora
+    var memory: Int64 {
+        guard let id = lock.withLock({ process?.processIdentifier }) else { return 0 }; var r = rusage_info_v4()
+        let ok = withUnsafeMutablePointer(to: &r) { $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(id, RUSAGE_INFO_V4, $0) } }; return ok == 0 ? Int64(r.ri_phys_footprint) : 0
+    }
     var log: [String] { lock.withLock { lines } }
     /// Última linha que parece explicar uma falha
     var why: String { let l = log.filter { !$0.contains(".dylib") && !$0.contains("0x0000") }; return String((l.last { s in ["error", "failed", "unable", "abort"].contains { s.lowercased().contains($0) } } ?? l.last ?? "").suffix(220)) }

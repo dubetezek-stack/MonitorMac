@@ -7,7 +7,7 @@ struct MacsView: View {
     @ObservedObject private var found = TaskBrowser.shared
     @ObservedObject private var browser = IOSMacBrowser.shared
     @State private var adding = false
-    @State private var target: IOSMacTarget?
+    @State private var target = Demo.graph
     @State private var pin: IOSMacTarget?
     @State private var typed = ""
     @State private var forget: TaskPeer?
@@ -70,13 +70,6 @@ struct MacCard: View {
             ForEach(s?.jobs.filter { ["rodando", "pausado"].contains($0.phase) } ?? []) { j in VStack(alignment: .leading, spacing: 6) { HStack { Image(systemName: j.kind.icon).foregroundStyle(AppTheme.thermalOrange); Text(j.name).lineLimit(1); Spacer(); Text("\(j.done) de \(j.total)").foregroundStyle(AppTheme.textSecondary).monospacedDigit() }.font(.system(size: 14, weight: .medium)); ProgressView(value: Double(min(j.done, j.total)), total: Double(max(1, j.total))).tint(AppTheme.thermalOrange) } }
         }.card().foregroundStyle(AppTheme.textPrimary).contentShape(Rectangle()).accessibilityElement(children: .combine)
     }
-}
-/// Bateria de um Mac portátil: desenho e porcentagem.
-struct BatteryTag: View {
-    let b: MacBattery; var size: CGFloat = 14
-    private var color: Color { b.plugged ? AppTheme.gpuDevice : b.percent <= 10 ? AppTheme.thermalHot : b.percent <= 20 ? AppTheme.thermalOrange : AppTheme.textPrimary }
-    private var icon: String { b.charging ? "battery.100percent.bolt" : "battery.\(b.percent <= 10 ? 0 : b.percent <= 37 ? 25 : b.percent <= 62 ? 50 : b.percent <= 87 ? 75 : 100)percent" }
-    var body: some View { HStack(spacing: 5) { Image(systemName: icon).foregroundStyle(color); Text("\(b.percent)%").monospacedDigit() }.font(.system(size: size, weight: .semibold)).accessibilityElement(children: .ignore).accessibilityLabel("Bateria em \(b.percent)%. \(b.text)") }
 }
 struct MacGauge: View {
     let name: String, value: Double, color: Color; var text: String?

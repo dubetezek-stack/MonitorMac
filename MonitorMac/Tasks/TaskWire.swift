@@ -59,9 +59,30 @@ struct WorkerInfo: Codable, Equatable, Sendable {
     var gpuBytes: Int64?
     var room: Int64? // livres para IA agora
     var engine: String?
+    var omlx: String? // motor MLX dividido: a versão, ou vazio quando dá para instalar
     /// Os Macs do cluster de quem responde: identificação e nome, sem chaves
     var members: [String: String]?
     var load: MacLoad?
+}
+
+/// O que um Mac pede ao outro para dividir um modelo MLX com ele.
+struct MLXJoin: Codable, Sendable {
+    struct File: Codable, Equatable, Sendable { var name: String; var size: Int64; var sha: String? } // sha só nos arquivos pequenos
+    static let kinds: Set<String> = ["json", "safetensors", "jinja", "txt", "model", "tiktoken"]
+    var model: String
+    var files: [File]
+    var plan = "", mark = "", token = ""
+    var most: Int64 = 0 // memória que a pessoa deixou usar no outro Mac
+    var mtp = false
+
+    /// O outro Mac confere tudo antes de usar: nada aqui vira caminho ou comando sem passar por isto.
+    var isSafe: Bool {
+        func only(_ s: String, _ extra: String, _ n: ClosedRange<Int>) -> Bool { n.contains(s.utf8.count) && s.unicodeScalars.allSatisfy { ($0.isASCII && $0.properties.isAlphabetic) || ("0"..."9").contains($0) || extra.unicodeScalars.contains($0) } }
+        func plain(_ s: String) -> Bool { only(s, "._- +", 1...150) && !s.hasPrefix(".") && !s.contains("..") }
+        return plain(model) && !model.contains("__") && (1...200).contains(files.count) && Set(files.map(\.name)).count == files.count && files.contains { $0.name == "config.json" }
+            && files.allSatisfy { f in plain(f.name) && Self.kinds.contains((f.name as NSString).pathExtension) && (1...60_000_000_000).contains(f.size) && f.sha.map { $0.count == 64 && only($0, "", 64...64) } ?? true }
+            && only(plan, "+/=_-", 0...400_000) && !plan.hasPrefix("-") && (mark.isEmpty || only(mark, "", 64...64)) && (token.isEmpty || only(token, "", 48...64))
+    }
 }
 
 /// Retrato das tarefas para o iPhone.
@@ -101,6 +122,18 @@ struct MacBattery: Codable, Equatable, Sendable {
     #endif
 }
 
+extension TelemetrySnapshot {
+    /// Bateria de um Mac portátil ou de um iPhone, que só manda o texto do estado. Nula no Mac de mesa e em versões antigas.
+    var battery: MacBattery? {
+        guard let p = batteryPercent else { return nil }
+        let l = batteryStateLabel, charging = batteryCharging ?? (l == "Carregando")
+        return MacBattery(percent: Int(p.rounded()), plugged: batteryPlugged ?? (charging || l == "Carregada"), charging: charging, minutes: batteryMinutes)
+    }
+    func with(_ b: MacBattery?) -> TelemetrySnapshot {
+        var s = self; s.batteryPercent = b.map { Double($0.percent) }; s.batteryStateLabel = b?.text; s.batteryPlugged = b?.plugged; s.batteryCharging = b?.charging; s.batteryMinutes = b?.minutes; return s
+    }
+}
+
 /// App aberto no iPhone, visto pelo Mac.
 struct PhoneApp: Codable, Equatable, Identifiable, Sendable { var id: String; var name: String; var version: String?; var pid: Int }
 
@@ -109,7 +142,7 @@ enum TaskWire {
     static let pairService = "_mmparear._tcp"
 
     struct Request: Codable, Sendable {
-        var op: String // info, cena, limpar, fazer, vigia, velocidade, ia, tunel, estado, comando, chat, chat-estado, chat-relatorio, conversas, apps, icone
+        var op: String // info, cena, limpar, fazer, vigia, velocidade, ia, tunel, motor, modelo, estado, comando, chat, chat-estado, chat-relatorio, conversas, apps, icone
         var from: String
         var nonce = UUID().uuidString
         var proof = Data()
@@ -121,6 +154,7 @@ enum TaskWire {
         var job: String?
         var command: String?
         var near: Bool? // ia: a conexão é por Thunderbolt
+        var mlx: MLXJoin? // ia e modelo: dividir um modelo MLX
 
         init(_ op: String, from: String) { self.op = op; self.from = from }
         private var seal: Data { Data("\(op)|\(from)|\(nonce)|\(job ?? "")|\(command ?? "")".utf8) }

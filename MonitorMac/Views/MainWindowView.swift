@@ -323,16 +323,17 @@ struct MainWindowView: View {
             : "Build \(appBuild) · \(store.snapshot?.chipName ?? "Apple Silicon") · \(store.snapshot?.osVersion ?? "macOS")"
         return VStack(spacing: 11) {
             // Brand header + visible version badge (remote version when connected to another Mac or iPhone)
-            HStack(spacing: 7) {
+            HStack(spacing: 5) {
                 Image(systemName: brandIcon)
                     .font(.system(size: 13.5, weight: .bold))
                     .foregroundStyle(badgeColor)
                 Text(brandTitle)
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(AppTheme.textPrimary)
-                    .lineLimit(1)
-                Spacer()
-                Text(badgeText)
+                    .lineLimit(1).minimumScaleFactor(0.75).layoutPriority(1)
+                Spacer(minLength: 0)
+                if let b = store.snapshot?.battery { BatteryTag(b: b, size: 10.5).fixedSize().help("Bateria: \(b.text)") }
+                Text(badgeText).fixedSize()
                     .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
                     .foregroundStyle(badgeColor)
                     .padding(.horizontal, 7)

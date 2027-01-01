@@ -30,6 +30,7 @@ let known = { key: '' };
 /** Pergunta ao motor uma vez por modelo ligado. */
 function levels() {
   const i = info(); if (!i) return Promise.resolve([]); const key = i.url + i.key + i.model; if (known.key === key) return known.list;
+  if (typeof i.formato === 'string') { known = { key, list: Promise.resolve(efforts(i.formato)) }; return known.list; } // no oMLX, o MonitorMac já manda o formato
   const u = new URL(i.url), list = new Promise((ok, no) => http.get({ host: u.hostname, port: u.port, path: '/props', timeout: 8000, headers: { Authorization: 'Bearer ' + i.key } }, res => { const all = []; res.on('data', d => all.push(d)).on('error', no).on('end', () => { try { ok(efforts(String(JSON.parse(Buffer.concat(all).toString('utf8')).chat_template || ''))); } catch (e) { no(e); } }); }).on('timeout', function () { this.destroy(new Error('tempo')); }).on('error', no)).catch(() => { if (known.key === key) known = { key: '' }; return []; });
   known = { key, list }; return list;
 }
@@ -39,9 +40,9 @@ function stream(messages, { tools = null, effort = null, max = 0, onText = () =>
   const i = info(); let req, stopped = false;
   const promise = new Promise((ok, no) => {
     if (!i) return no(new Error(OFF));
-    const body = JSON.stringify({ stream: true, stream_options: { include_usage: true }, timings_per_token: true, messages, ...(tools && tools.length ? { tools } : {}), ...(max ? { max_tokens: max } : {}), chat_template_kwargs: effort ? effort.kwargs : i.quick || {}, ...(effort && effort.id !== 'off' && max ? { thinking_budget_tokens: max * 0.75 | 0 } : {}) /* sempre sobra espaço para a resposta */ });
-    const u = new URL(i.url + '/chat/completions'), calls = []; let text = '', thought = '', speed = 0, tokens = 0, used = 0, finish = '', rest = '', bad = '';
-    const done = () => ok({ text, thought, calls: calls.filter(c => c && c.name), speed, tokens, used, finish, stopped });
+    const body = JSON.stringify({ model: i.model, stream: true, stream_options: { include_usage: true }, timings_per_token: true, messages, ...(tools && tools.length ? { tools } : {}), ...(max ? { max_tokens: max } : {}), chat_template_kwargs: effort ? effort.kwargs : i.quick || {}, ...(effort && effort.id !== 'off' && max ? { [i.motor === 'omlx' ? 'thinking_budget' : 'thinking_budget_tokens']: max * 0.75 | 0 } : {}) /* sempre sobra espaço para a resposta */ });
+    const u = new URL(i.url + '/chat/completions'), calls = []; let text = '', thought = '', speed = 0, tokens = 0, used = 0, finish = '', rest = '', bad = '', first = 0, last = 0, count = 0; const omlx = i.motor === 'omlx'; // o oMLX não manda a velocidade: medida aqui
+    const done = () => { for (const c of calls) if (c) c.name = c.name.replace(/<\|[^]*$/, '').trim(); /* o gpt-oss às vezes gruda "<|channel|>..." no nome */ ok({ text, thought, calls: calls.filter(c => c && c.name), speed, tokens, used, finish, stopped }); };
     req = http.request({ host: u.hostname, port: u.port, path: u.pathname, method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), Authorization: 'Bearer ' + i.key } }, res => {
       res.setEncoding('utf8');
       res.on('data', d => {
@@ -57,7 +58,8 @@ function stream(messages, { tools = null, effort = null, max = 0, onText = () =>
           if (c.content) { text += c.content; onText(c.content); }
           for (const t of c.tool_calls || []) { const n = t.index || 0, x = calls[n] = calls[n] || { name: '', args: '' }, f = t.function || {}; x.name += f.name || ''; x.args += f.arguments || ''; onCall(x); }
           if (k.usage && k.usage.prompt_tokens) used = k.usage.prompt_tokens + (k.usage.completion_tokens || 0);
-          const t = k.timings; if (t && t.predicted_n > 2 && t.predicted_per_second) { speed = t.predicted_per_second; tokens = t.predicted_n; onPace({ speed, tokens }); } // os dois primeiros não medem nada
+          if (omlx) { if (c.content || c.reasoning_content || c.tool_calls) { last = Date.now(); first = first || last; count++; } if (k.usage && k.usage.completion_tokens) count = k.usage.completion_tokens; }
+          const t = omlx ? last > first && { predicted_n: count, predicted_per_second: (count - 1) * 1000 / (last - first) } : k.timings; if (t && t.predicted_n > 2 && t.predicted_per_second) { speed = t.predicted_per_second; tokens = t.predicted_n; onPace({ speed, tokens }); } // os dois primeiros não medem nada
         }
       });
       res.on('end', () => {

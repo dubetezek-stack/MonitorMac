@@ -21,6 +21,10 @@ struct AIChatView: View {
     @State private var note: String?
     @State private var only: String? // mostrar só as conversas deste aparelho
     @State private var erase: UUID?
+    /// Janela flutuante: larga, a lista fica ao lado; estreita, a lista e a conversa se revezam.
+    @AppStorage("MonitorMac.ChatPanelList") private var beside = true
+    @State private var width: CGFloat = ChatPanel.size.width
+    @State private var listing = false
     @FocusState private var typing: Bool
 
     private var model: AIModel? { cluster.isBusy ? cluster.model : models.list.first { $0.id == picked } ?? models.list.first { alone($0) } ?? models.list.first }
@@ -28,16 +32,19 @@ struct AIChatView: View {
     private var messages: [ChatMessage] { chat.conversation?.messages ?? [] }
 
     var body: some View {
+        // A medida vem de fora: o conteúdo largo demais não pode dizer que a janela é larga.
+        if small { GeometryReader { g in content.frame(width: g.size.width, height: g.size.height).onChange(of: g.size.width, initial: true) { width = g.size.width } } } else { content }
+    }
+    private var content: some View {
         HStack(spacing: 0) {
-            if showHistory && !small && !chat.all.isEmpty { history.frame(width: 206); Rectangle().fill(AppTheme.borderHairline).frame(width: 1) }
+            if (small ? wide && beside : showHistory) && !chat.all.isEmpty { history.frame(width: small ? 190 : 206); Rectangle().fill(AppTheme.borderHairline).frame(width: 1) }
             VStack(spacing: 0) {
                 top
-                if messages.isEmpty { welcome } else { talk }
-                composer
+                if onList { history } else { if messages.isEmpty { welcome } else { talk }; composer }
             }
         }
         .foregroundStyle(AppTheme.textPrimary)
-        .onAppear { models.scan(); typing = true }
+        .onAppear { models.scan(); typing = true; listing = chat.current == nil }
         .onChange(of: chat.bounced) { if let b = chat.bounced { if text.isEmpty { text = b }; chat.bounced = nil } }
         .confirmationDialog("Apagar esta conversa em todos os aparelhos?", isPresented: Binding(get: { erase != nil }, set: { if !$0 { erase = nil } })) { Button("Apagar", role: .destructive) { if let e = erase { chat.remove(e) }; erase = nil } }
         .task { TaskBrowser.shared.start(); while !Task.isCancelled { if !cluster.isBusy { await remote.refresh() }; try? await Task.sleep(for: .seconds(4)) } }
@@ -46,23 +53,28 @@ struct AIChatView: View {
 
     // MARK: - Partes
 
+    private var wide: Bool { !small || width >= 560 }
+    /// Só a lista na tela, na janela flutuante estreita.
+    private var onList: Bool { !wide && listing && !chat.all.isEmpty }
+
     private var top: some View {
         HStack(spacing: 10) {
-            if small { picker }
+            if !wide { if !onList && !chat.all.isEmpty { Button { listing = true } label: { Image(systemName: "chevron.left") }.buttonStyle(.borderless).help("Ver todas as conversas").accessibilityLabel("Ver todas as conversas") } }
+            else if small { if !chat.all.isEmpty { Button { beside.toggle() } label: { Image(systemName: "sidebar.left") }.buttonStyle(.borderless).help("Mostrar ou esconder as conversas").accessibilityLabel("Mostrar ou esconder as conversas") } }
             else if !chat.all.isEmpty { Button { showHistory.toggle() } label: { Image(systemName: "sidebar.left") }.buttonStyle(.borderless).help("Mostrar ou esconder as conversas").accessibilityLabel("Mostrar ou esconder as conversas") }
             VStack(alignment: .leading, spacing: 1) {
-                Text(chat.conversation?.title ?? "Conversa nova").font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                if let p = chat.farPlace { Text(chat.reachable ? "Em \(p). O que você escrever é respondido lá." : "\(p) está fora do ar. Se você continuar, a conversa passa para este Mac.").font(.system(size: 11)).foregroundStyle(chat.reachable ? AppTheme.gpuDevice : AppTheme.cpuSuper).lineLimit(small ? 2 : 1) }
+                Text(onList ? "Conversas" : chat.conversation?.title ?? "Conversa nova").font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                if !onList, let p = chat.farPlace { Text(chat.reachable ? "Em \(p). O que você escrever é respondido lá." : "\(p) está fora do ar. Se você continuar, a conversa passa para este Mac.").font(.system(size: 11)).foregroundStyle(chat.reachable ? AppTheme.gpuDevice : AppTheme.cpuSuper).lineLimit(small ? 2 : 1) }
             }
             Spacer(minLength: 4)
             if small {
-                Button { chat.new(); typing = true } label: { Image(systemName: "square.and.pencil") }.buttonStyle(.borderless).disabled(messages.isEmpty).help("Conversa nova").accessibilityLabel("Conversa nova")
+                Button { chat.new(); listing = false; typing = true } label: { Image(systemName: "square.and.pencil") }.buttonStyle(.borderless).disabled(messages.isEmpty && !onList).help("Conversa nova").accessibilityLabel("Conversa nova")
                 Button { panel.front.toggle() } label: { Image(systemName: panel.front ? "pin.fill" : "pin").foregroundStyle(panel.front ? AppTheme.cpuPerf : AppTheme.textSecondary) }.buttonStyle(.borderless).help(panel.front ? "Sempre na frente das outras janelas" : "Deixar sempre na frente").accessibilityLabel("Sempre na frente")
             } else {
                 Button { panel.show() } label: { Label("Janela flutuante", systemImage: "macwindow.on.rectangle") }.help("Abre o chat em uma janela pequena, para usar junto com as outras telas")
                 Button { chat.new(); typing = true } label: { Label("Conversa nova", systemImage: "square.and.pencil") }.disabled(messages.isEmpty)
             }
-        }.padding(.horizontal, small ? 12 : 18).frame(minHeight: 46).overlay(alignment: .bottom) { Rectangle().fill(AppTheme.borderHairline).frame(height: 1) }
+        }.padding(.horizontal, small ? 12 : 18).padding(.vertical, small ? 5 : 0).frame(minHeight: 46).overlay(alignment: .bottom) { Rectangle().fill(AppTheme.borderHairline).frame(height: 1) }
     }
 
     /// Os aparelhos que têm conversa, este primeiro.
@@ -71,13 +83,6 @@ struct AIChatView: View {
         return out.sorted { ($0.id == chat.me ? 0 : 1, $0.name) < ($1.id == chat.me ? 0 : 1, $1.name) }
     }
     private func when(_ c: Conversation) -> String { c.last.formatted(.relative(presentation: .named).locale(Locale(identifier: "pt_BR"))) }
-
-    private var picker: some View {
-        Menu {
-            Button("Conversa nova") { chat.new() }
-            ForEach(places, id: \.id) { p in Section(p.id == chat.me ? "Este Mac" : p.name) { ForEach(chat.all.filter { ($0.home ?? chat.me) == p.id }.prefix(12)) { c in Button { chat.current = c.id } label: { Text(c.title); if c.id == chat.current { Image(systemName: "checkmark") } } } } }
-        } label: { Image(systemName: "text.bubble") }.menuStyle(.button).buttonStyle(.borderless).fixedSize().help("Conversas de todos os aparelhos").accessibilityLabel("Conversas")
-    }
 
     private var history: some View {
         let shown = chat.all.filter { only == nil || ($0.home ?? chat.me) == only }
@@ -89,7 +94,7 @@ struct AIChatView: View {
                     } else { Text("Conversas") }
                 }.font(.system(size: 11, weight: .semibold)).foregroundStyle(AppTheme.textSecondary).padding(.horizontal, 10).padding(.top, 15).padding(.bottom, 6)
                 ForEach(shown.prefix(200)) { c in
-                    Button { chat.current = c.id } label: {
+                    Button { chat.current = c.id; listing = false } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 6) { Text(c.title).font(.system(size: 12.5, weight: chat.current == c.id ? .semibold : .regular)).lineLimit(1); if chat.isWriting(c.id) { Circle().fill(AppTheme.gpuDevice).frame(width: 6, height: 6).accessibilityLabel("Respondendo agora") } }
                             Text((chat.isMine(c) ? "" : "\(c.place ?? "Outro aparelho"), ") + when(c)).font(.system(size: 10)).foregroundStyle(AppTheme.textMuted).lineLimit(1)
@@ -235,15 +240,21 @@ final class ChatPanel: ObservableObject {
     @Published var front: Bool { didSet { UserDefaults.standard.set(front, forKey: "MonitorMac.ChatFront"); layer() } }
     var openMain: () -> Void = {}
     private var panel: Panel?
+    static let size = NSSize(width: 660, height: 640)
 
     private init() { front = UserDefaults.standard.object(forKey: "MonitorMac.ChatFront") as? Bool ?? true }
 
     func show() {
         if panel == nil {
-            let p = Panel(contentRect: NSRect(x: 0, y: 0, width: 430, height: 640), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+            let p = Panel(contentRect: NSRect(origin: .zero, size: Self.size), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
             p.title = "IA Chat"; p.isReleasedWhenClosed = false; p.hidesOnDeactivate = false; p.minSize = NSSize(width: 380, height: 420); p.appearance = NSAppearance(named: .darkAqua); p.collectionBehavior = [.fullScreenAuxiliary]
             p.contentView = NSHostingView(rootView: AIChatView(small: true, openCluster: { [weak self] in self?.pending = .config; self?.openMain() }).background(AppTheme.bgCanvas).frame(minWidth: 380, minHeight: 390))
-            if !p.setFrameUsingName("MonitorMac.ChatPanel"), let s = NSScreen.main?.visibleFrame { p.setFrameOrigin(NSPoint(x: s.maxX - 450, y: s.minY + 40)) }
+            if !p.setFrameUsingName("MonitorMac.ChatPanel"), let s = NSScreen.main?.visibleFrame { p.setFrameOrigin(NSPoint(x: s.maxX - Self.size.width - 20, y: s.minY + 40)) }
+            // Quem já tinha a janela estreita de antes ganha, uma vez, espaço para a lista ao lado.
+            if !UserDefaults.standard.bool(forKey: "MonitorMac.ChatPanelWide") {
+                UserDefaults.standard.set(true, forKey: "MonitorMac.ChatPanelWide"); var f = p.frame
+                if f.width < Self.size.width { f.origin.x = max((p.screen ?? .main)?.visibleFrame.minX ?? 0, f.maxX - Self.size.width); f.size.width = Self.size.width; p.setFrame(f, display: false) }
+            }
             p.setFrameAutosaveName("MonitorMac.ChatPanel"); panel = p; layer()
         }
         NSApp.activate(ignoringOtherApps: true); panel?.makeKeyAndOrderFront(nil)

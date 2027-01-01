@@ -39,7 +39,7 @@ private enum IOSTab: String, CaseIterable, Identifiable {
 struct MacDashboardView: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var store: IOSRemoteStore
-    @State private var selectedTab: IOSTab = .overview
+    @State private var selectedTab: IOSTab = Demo.energy ? .thermal : .overview
     @State private var cpuPerCore = true
     @State private var searchQuery = ""
     @State private var sortMode = 0 // 0=CPU, 1=RAM, 2=Nome
@@ -278,6 +278,8 @@ struct MacDashboardView: View {
                     accent: AppTheme.thermalOrange
                 ) { selectedTab = .thermal }
             }
+
+            if let b = snap.battery { BatteryBar(b: b) }
 
             // Clocks + Power strip
             HStack(spacing: 9) {
@@ -521,6 +523,7 @@ struct MacDashboardView: View {
     private func thermalSection(_ snap: TelemetrySnapshot) -> some View {
         let cols = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
         return VStack(spacing: 12) {
+            if let b = snap.battery { BatteryBar(b: b) }
             LazyVGrid(columns: cols, spacing: 9) {
                 miniMetric(label: "Potência Total", value: Formatters.formatWatts(snap.systemPowerW), color: AppTheme.powerGold)
                 miniMetric(label: "CPU Power", value: Formatters.formatWatts(snap.cpuPowerW), color: AppTheme.cpuSuper)
@@ -536,7 +539,7 @@ struct MacDashboardView: View {
                 miniMetric(label: "GPU Die", value: Formatters.formatTemp(snap.gpuTempC), color: AppTheme.temperatureColor(snap.gpuTempC))
                 miniMetric(label: "SoC / Memória", value: Formatters.formatTemp(snap.socTempC), color: AppTheme.temperatureColor(snap.socTempC))
                 miniMetric(label: "SSD (NAND)", value: Formatters.formatTemp(snap.ssdTempC), color: AppTheme.temperatureColor(snap.ssdTempC))
-                miniMetric(label: "Bateria", value: Formatters.formatTemp(snap.batteryTempC), color: AppTheme.temperatureColor(snap.batteryTempC))
+                miniMetric(label: "Temp. da bateria", value: Formatters.formatTemp(snap.batteryTempC), color: AppTheme.temperatureColor(snap.batteryTempC))
                 miniMetric(label: "Chassi", value: Formatters.formatTemp(snap.chassisTempC), color: AppTheme.temperatureColor(snap.chassisTempC))
             }
 

@@ -1,0 +1,81 @@
+--- a/omlx/cluster/planner.py
++++ b/omlx/cluster/planner.py
+@@ -1535,11 +1535,18 @@
+ 
+ 
+ def _engram_tables(config: dict[str, Any]) -> tuple[frozenset[str], tuple[str, ...]]:
+-    """DeepSeek V4.1 Engram table tensors and the files that hold them.
++    """Lookup-table tensors a rank can leave on SSD and the files that hold them.
+ 
+-    oMLX's converter writes the tables to their own file, outside the index.
++    oMLX's converter writes DeepSeek V4.1 Engram tables to their own file, outside
++    the index. A registered rank module names tables that stay in the index.
+     """
+ 
++    model_type = config.get("model_type")
++    table_tensors = getattr(
++        sys.modules.get(f"mlx_lm.models.{model_type}"), "ssd_table_tensors", None
++    )
++    if table_tensors is not None:
++        return table_tensors(config), ()
+     spec = config.get("omlx_deepseek_v41")
+     tables = spec.get("engram_tables") if isinstance(spec, dict) else None
+     names: set[str] = set()
+--- a/omlx/cluster/telemetry.py
++++ b/omlx/cluster/telemetry.py
+@@ -1600,8 +1600,22 @@
+                 return prefetched[1]
+             return self._lookup(model, tokens)
+ 
+-        def insert_cache(self, *args: Any, **kwargs: Any) -> Any:
+-            result = super().insert_cache(*args, **kwargs)
++        def insert_cache(
++            self, model: Any, tokens: list[int], prompt_cache: Any, **kwargs: Any
++        ) -> Any:
++            # Speculative decoding emits a token before the backbone consumes
++            # it, so a finished reply can label its cache one token too long
++            # (or, when it stops inside an accepted draft, too short).  Store
++            # the key the cache really holds: trim the label when the cache is
++            # behind, and skip the entry when it is ahead, because the extra
++            # tokens are unknown here.  The prompt checkpoint still serves it.
++            held = set(prompt_cache_positions(prompt_cache))
++            if len(held) == 1:
++                position = held.pop()
++                if position > len(tokens):
++                    return None
++                tokens = tokens[:position]
++            result = super().insert_cache(model, tokens, prompt_cache, **kwargs)
+             entries, nbytes = self._omlx_cache_inventory()
+             telemetry.observe_cache_state(entries=entries, nbytes=nbytes)
+             return result
+--- a/omlx/utils/model_loading.py
++++ b/omlx/utils/model_loading.py
+@@ -943,6 +943,28 @@
+ 
+         if apply_glm5_next_mlx_lm_patch():
+             logger.info("GLM-5.3 mlx-lm registration applied for %s", model_name)
++
++    if not for_vlm and model_type == "qwen4_moe":
++        # Same reason as MiniMax-M3: cluster ranks are mlx-lm servers.
++        from ..patches.qwen4_moe_mlx_lm import apply_qwen4_moe_mlx_lm_patch
++
++        if apply_qwen4_moe_mlx_lm_patch():
++            logger.info("Qwen4 MoE mlx-lm registration applied for %s", model_name)
++        # MonitorMac: same Lightning MTP activation the single-Mac branch does.
++        if getattr(
++            model_settings, "mtp_enabled", False
++        ) and _checkpoint_has_mtp_weights(model_name):
++            from ..patches.mlx_lm_mtp import (
++                apply_mlx_lm_mtp_patch,
++                set_mtp_active,
++                set_mtp_depth,
++            )
++
++            if apply_mlx_lm_mtp_patch():
++                fixed = getattr(model_settings, "mtp_fixed_depth", None)
++                depth = getattr(model_settings, "mtp_adaptive_max_depth", None)
++                set_mtp_depth(int(fixed or depth or 3), fixed=bool(fixed))
++                set_mtp_active(True)
+ 
+     if model_type == "kimi_k31":
+         if apply_kimi_k31_patch():

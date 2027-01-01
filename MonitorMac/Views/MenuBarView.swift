@@ -74,6 +74,7 @@ struct MenuBarPopoverView: View {
                         progress: snap.memoryUsedPercent / 100.0,
                         accent: AppTheme.memoryPurple
                     )
+                    if let b = snap.battery { popoverBar(label: "Bateria", value: "\(b.percent)%", extra: b.text, progress: Double(b.percent) / 100, accent: BatteryTag.color(b)) }
                 }
 
                 HStack(spacing: 8) {

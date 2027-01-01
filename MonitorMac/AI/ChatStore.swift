@@ -324,6 +324,9 @@ final class ChatStore: ObservableObject {
         show(); return s
     }
 
+    /// O gpt-oss às vezes gruda "<|channel|>..." no nome da ferramenta.
+    static func tool(_ n: String) -> String { (n.range(of: "<|").map { String(n[..<$0.lowerBound]) } ?? n).trimmingCharacters(in: .whitespaces) }
+
     private func stream(_ messages: [[String: Any]], _ c: UUID, _ m: UUID, _ brain: ChatBrain, tools: [[String: Any]]) async throws -> [ToolStep] {
         var body: [String: Any] = ["stream": true, "timings_per_token": true, "messages": messages]; if !tools.isEmpty { body["tools"] = tools }
         if runs[c]?.think != true { body["chat_template_kwargs"] = brain.direct }
@@ -341,7 +344,7 @@ final class ChatStore: ObservableObject {
             if Date().timeIntervalSince(last) > 0.06 { last = Date(); edit(c, m) { $0.text = full(text); $0.thinking = mindful(mind); $0.note = pace?.full }; mark(pace, c, brain) }
         }
         try Task.checkCancellation(); edit(c, m) { $0.text = full(text); $0.thinking = mindful(mind); $0.note = pace?.full }; mark(pace, c, brain)
-        var asked = calls.sorted { $0.key < $1.key }.map { ToolStep(name: $0.value.name, args: $0.value.args.isEmpty ? "{}" : $0.value.args) }
+        var asked = calls.sorted { $0.key < $1.key }.map { ToolStep(name: Self.tool($0.value.name), args: $0.value.args.isEmpty ? "{}" : $0.value.args) }
         if asked.isEmpty, !tools.isEmpty, let w = MacTools.written(text) { asked = [w]; edit(c, m) { $0.text = before?.text ?? "" } }
         return asked
     }

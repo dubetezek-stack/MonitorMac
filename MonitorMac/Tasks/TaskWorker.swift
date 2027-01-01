@@ -191,7 +191,7 @@ final class TaskWorker: ObservableObject {
         let version = await Task.detached { BlenderRunner.locate().flatMap(BlenderRunner.version) }.value
         let free = (try? peers.folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage ?? 0
         return WorkerInfo(name: peers.myName, chip: AppDelegate.shared?.store.snapshot?.chipName ?? "", blender: version, freeBytes: free, slots: gate.slots,
-                          macs: LocalNet.all().filter { $0.kind != .thunderbolt }.compactMap(\.mac), system: ProcessInfo.processInfo.operatingSystemVersion.majorVersion, temp: gate.temperature(), gpuBytes: gate.settings.gpu ? AIFiles.gpuBytes : 0, room: AIFiles.room(), engine: AIFiles.engineVersion,
+                          macs: LocalNet.all().filter { $0.kind != .thunderbolt }.compactMap(\.mac), system: ProcessInfo.processInfo.operatingSystemVersion.majorVersion, temp: gate.temperature(), gpuBytes: gate.settings.gpu ? AIFiles.gpuBytes : 0, room: AIFiles.room(), engine: AIFiles.engineVersion, omlx: MLXPart.installed ? MLXPart.version : OMLX.installed || OMLX.package != nil ? "" : nil,
                           members: Dictionary(peers.list.filter { !$0.isPhone && $0.outboundSecret != nil }.map { ($0.id, $0.name) }) { a, _ in a }, load: MacTools.load(MacTools.mine))
     }
 
@@ -239,8 +239,13 @@ final class TaskWorker: ObservableObject {
                 try await link.send(json: TaskWire.Reply())
                 let a = StayAwake("Ajudando outro Mac"); defer { a.end() }
                 _ = try? await link.receive(1, timeout: 7 * 86400)
-            case "ia": try await lend(link, peer, near: q.near == true)
-            case "tunel": try await ai.pipe(link, from: peer.id)
+            case "ia": try await lend(link, peer, near: q.near == true, q.mlx)
+            case "tunel": try await ai.pipe(link, from: peer.id, q.job)
+            case "motor": try await engine(link)
+            case "modelo":
+                guard let m = q.mlx, m.isSafe else { throw TaskError(.refused, "Modelo inválido") }
+                if let why = gate.refusal(.gpu, remote: true) { throw TaskError(.refused, why) }
+                let awake = StayAwake("Recebendo um modelo de IA"); defer { awake.end() }; try await ai.take(m, link)
             case "velocidade":
                 guard let n = q.size, (1...4_000_000_000).contains(n) else { throw TaskError(.refused, "Teste inválido") }
                 var left = n; while left > 0 { left -= Int64(try await link.receive(Int(min(left, 1_048_576))).count) }
@@ -255,9 +260,21 @@ final class TaskWorker: ObservableObject {
     }
 
     /// Empresta a memória da GPU enquanto a conexão durar.
-    private func lend(_ link: TaskLink, _ peer: TaskPeer, near: Bool) async throws {
+    /// Instala aqui o oMLX, do site oficial, para este Mac entrar em um modelo MLX dividido. Vai contando o andamento.
+    private func engine(_ link: TaskLink) async throws {
         if let why = gate.refusal(.gpu, remote: true) { throw TaskError(.refused, why) }
-        let e = try await ai.open(for: peer.id, keep: !near); gate.enter(.gpu, e); lending = peer.name
+        let o = OMLX.shared; if !OMLX.installed { o.install() }
+        while o.isBusy {
+            var p = 0.99, s = "Instalando o oMLX"; if case .downloading(let x) = o.stage { p = x; s = "Baixando o oMLX" }
+            try await link.send(json: TaskWire.Reply(progress: p, stage: s)); try await Task.sleep(for: .seconds(1))
+        }
+        if case .failed(let why) = o.stage { throw TaskError(.worker, why) }
+        try await Task.detached { try MLXPart.prepare() }.value; try await link.send(json: TaskWire.Reply())
+    }
+
+    private func lend(_ link: TaskLink, _ peer: TaskPeer, near: Bool, _ mlx: MLXJoin?) async throws {
+        if let why = gate.refusal(.gpu, remote: true) { throw TaskError(.refused, why) }
+        let e: EngineProcess; if let mlx { e = try await ai.open(for: peer.id, mlx: mlx) } else { e = try await ai.open(for: peer.id, keep: !near) }; gate.enter(.gpu, e); lending = peer.name
         let awake = StayAwake("Cluster de IA", urgent: true)
         defer { gate.leave(.gpu, e); ai.close(); lending = nil; awake.end() }
         e.onExit = { _, _ in link.close() }

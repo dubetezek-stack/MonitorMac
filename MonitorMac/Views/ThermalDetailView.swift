@@ -51,6 +51,8 @@ struct ThermalDetailView: View {
             }
 
             if let snap {
+                if let b = snap.battery { BatteryBar(b: b).hoverHelp(id: "battery", title: "Bateria", detail: "Carga que o macOS informa. O tempo leva alguns minutos para aparecer depois de ligar ou tirar da tomada.", accent: AppTheme.gpuDevice) }
+
                 // Power & Clocks 4-card strip
                 HStack(spacing: 12) {
                     powerClockTile(
@@ -175,7 +177,7 @@ struct ThermalDetailView: View {
                     .hoverHelp(id: "sens-ssd", title: "SSD NAND (TH* / TN*)", detail: "Temperatura dos chips de armazenamento flash internos. Ideal abaixo de 65°C.", accent: AppTheme.temperatureColor(snap.ssdTempC))
 
                     sensorCard(
-                        title: "Bateria",
+                        title: "Temp. da bateria",
                         subtitle: "Sensor térmico interno",
                         temp: snap.batteryTempC,
                         icon: "battery.100"

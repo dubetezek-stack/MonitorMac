@@ -41,6 +41,8 @@
 		B000000000000000000000E5 /* TasksSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000E5 /* TasksSelfTest.swift */; };
 		B000000000000000000000E6 /* TasksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000E6 /* TasksView.swift */; };
 		B000000000000000000000C0 /* AIEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000C0 /* AIEngine.swift */; };
+		B0000000000000000000D0C1 /* OMLX.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000D0C1 /* OMLX.swift */; };
+		B0000000000000000000D0C2 /* MLXCluster.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000D0C2 /* MLXCluster.swift */; };
 		B000000000000000000000C1 /* AIModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000C1 /* AIModels.swift */; };
 		B000000000000000000000C2 /* AICluster.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000C2 /* AICluster.swift */; };
 		B00000000000000000000F70 /* AIControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000F70 /* AIControl.swift */; };
@@ -219,6 +221,8 @@
 		F000000000000000000000E5 /* TasksSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TasksSelfTest.swift; sourceTree = "<group>"; };
 		F000000000000000000000E6 /* TasksView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TasksView.swift; sourceTree = "<group>"; };
 		F000000000000000000000C0 /* AIEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIEngine.swift; sourceTree = "<group>"; };
+		F0000000000000000000D0C1 /* OMLX.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OMLX.swift; sourceTree = "<group>"; };
+		F0000000000000000000D0C2 /* MLXCluster.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MLXCluster.swift; sourceTree = "<group>"; };
 		F000000000000000000000C1 /* AIModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIModels.swift; sourceTree = "<group>"; };
 		F000000000000000000000C2 /* AICluster.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AICluster.swift; sourceTree = "<group>"; };
 		F00000000000000000000F70 /* AIControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIControl.swift; sourceTree = "<group>"; };
@@ -378,6 +382,8 @@
 			isa = PBXGroup;
 			children = (
 				F000000000000000000000C0 /* AIEngine.swift */,
+				F0000000000000000000D0C1 /* OMLX.swift */,
+				F0000000000000000000D0C2 /* MLXCluster.swift */,
 				F000000000000000000000C1 /* AIModels.swift */,
 				F000000000000000000000C2 /* AICluster.swift */,
 				F00000000000000000000F70 /* AIControl.swift */,
@@ -701,7 +707,7 @@
 			outputPaths = ();
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/zsh;
-			shellScript = "O=\"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Resources/llama\"\nif [ -f \"$SRCROOT/vendor/llama/versao.txt\" ]; then rm -rf \"$O\"; mkdir -p \"$O\"; cp \"$SRCROOT\"/vendor/llama/* \"$O/\"; for f in \"$O\"/*.dylib \"$O/llama-server\" \"$O/ggml-rpc-server\"; do codesign --force --sign - \"$f\"; done; else echo \"warning: sem motor de IA; rode scripts/baixa_motor.sh\"; fi\n";
+			shellScript = "O=\"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Resources/llama\"\nif [ -f \"$SRCROOT/vendor/llama/versao.txt\" ]; then rm -rf \"$O\"; mkdir -p \"$O\"; cp \"$SRCROOT\"/vendor/llama/* \"$O/\"; for f in \"$O\"/*.dylib \"$O/llama-server\" \"$O/ggml-rpc-server\"; do codesign --force --sign - \"$f\"; done; else echo \"warning: sem motor de IA; rode scripts/baixa_motor.sh\"; fi\nM=\"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Resources/MotorMLX\"; rm -rf \"$M\"; cp -R \"$SRCROOT/MotorMLX\" \"$M\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -744,6 +750,8 @@
 				B000000000000000000000E5 /* TasksSelfTest.swift in Sources */,
 				B000000000000000000000E6 /* TasksView.swift in Sources */,
 				B000000000000000000000C0 /* AIEngine.swift in Sources */,
+				B0000000000000000000D0C1 /* OMLX.swift in Sources */,
+				B0000000000000000000D0C2 /* MLXCluster.swift in Sources */,
 				B000000000000000000000C1 /* AIModels.swift in Sources */,
 				B000000000000000000000C2 /* AICluster.swift in Sources */,
 				B00000000000000000000F70 /* AIControl.swift in Sources */,

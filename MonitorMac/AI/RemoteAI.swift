@@ -113,15 +113,17 @@ extension AICluster: ChatBrain {
     func report() async -> String { await MacTools.report(self) }
 
     func lines(_ body: Data) -> AsyncThrowingStream<String, Error> {
-        let port = port, key = key
+        let port = port, key = key, mlx = model?.mlx == true; var body = body
+        if mlx, var o = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] { o["model"] = model?.name ?? ""; o["stream_options"] = ["include_usage": true]; body = (try? JSONSerialization.data(withJSONObject: o)) ?? body }
+        let ask = body
         return AsyncThrowingStream { k in
             let t = Task {
                 do {
-                    var r = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/v1/chat/completions")!, timeoutInterval: 900); r.httpMethod = "POST"; r.httpBody = body
+                    var r = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/v1/chat/completions")!, timeoutInterval: 900); r.httpMethod = "POST"; r.httpBody = ask; var pace = OMLXPace()
                     r.setValue("application/json", forHTTPHeaderField: "Content-Type"); r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
                     let (bytes, res) = try await URLSession.shared.bytes(for: r)
                     if let code = (res as? HTTPURLResponse)?.statusCode, code != 200 { throw TaskError(.render, code == 400 ? "A mensagem não coube na conversa máxima" : "O modelo respondeu com erro \(code)") }
-                    for try await l in bytes.lines where l.hasPrefix("data: ") { k.yield(String(l.dropFirst(6))) }
+                    for try await l in bytes.lines where l.hasPrefix("data: ") { let s = String(l.dropFirst(6)); k.yield(mlx ? pace.add(s) : s) }
                     k.finish()
                 } catch { k.finish(throwing: error) }
             }

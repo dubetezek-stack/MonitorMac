@@ -31,6 +31,13 @@ const user = c => ({ role: 'user', content: c }), wait = ms => new Promise(k => 
   assert.deepEqual(ids('<|channel|> reasoning_effort = "medium"'), ['low', 'medium', 'high']); assert.deepEqual(ids('{% if enable_thinking %}'), ['off', 'on']); assert.deepEqual(ids('sem nada'), []); assert.equal(api.level(api.efforts(qwen4), 'medium').id, 'low'); assert.equal(api.level(api.efforts('<|channel|>reasoning_effort'), 'off').id, 'low'); assert.equal(api.level([], 'high'), null);
   await api.stream([user('oi')], { effort: (await api.levels())[1], max: 1000 }).promise; assert.deepEqual([asked.at(-1).body.chat_template_kwargs, asked.at(-1).body.thinking_budget_tokens], [{ enable_thinking: true }, 750]);
 
+  // oMLX: pede o modelo pelo nome, mede a velocidade aqui e lê os níveis do que o MonitorMac mandou
+  {
+  const old = fs.readFileSync(f, 'utf8'); fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(old), key: 'o', model: 'gpt-oss-20b-MXFP4-Q8', motor: 'omlx', formato: '<|channel|> reasoning_effort' }));
+  assert.deepEqual((await api.levels()).map(x => x.id), ['low', 'medium', 'high']); plan = ['uma resposta comprida o bastante para medir o tempo dela']; const o = await api.stream([user('oi')], { effort: (await api.levels())[0], max: 1000 }).promise, b = asked.at(-1).body;
+  assert.equal(b.model, 'gpt-oss-20b-MXFP4-Q8'); assert.equal(b.thinking_budget, 750); assert.equal(b.thinking_budget_tokens, undefined); assert.equal(o.tokens, 36); assert.ok(o.speed > 0 && o.speed !== 7.2, 'velocidade medida'); plan = [[['ler_arquivo<|channel|>commentary', { caminho: 'a' }]]]; assert.equal((await api.stream([user('oi')]).promise).calls[0].name, 'ler_arquivo'); fs.writeFileSync(f, old);
+  }
+
   // arquivos enviados
   {
   const dir = path.join(tmp, 'env'); fs.mkdirSync(dir); const F = n => path.join(dir, n), rd = (n, b) => files.read(n, b ? { bytes: b, dir: F('temp') } : { file: F(n), dir: F('temp') });

@@ -6,10 +6,14 @@ enum Demo {
     #if DEBUG
     private static let env = ProcessInfo.processInfo.environment
     static var on: Bool { env["DEMO"] != nil }
-    static var tab: Tab? { env["DEMO"].flatMap { Tab(rawValue: $0) } ?? (on ? env["DEMO"] == "mac" ? .macs : .chats : nil) }
+    static var tab: Tab? { env["DEMO"].flatMap { Tab(rawValue: $0) } ?? (on ? ["mac", "graficos", "energia"].contains(env["DEMO"]!) ? .macs : .chats : nil) }
     static var device: String? { env["DEMO"] == "chatsair" ? "demo-MacBook Air" : nil }
     static var chat: Bool { env["DEMO"]?.hasPrefix("conversa") == true }
     static var page: TaskPeer? { env["DEMO"] == "mac" ? TaskPeers.shared.list.first { $0.name.contains("Air") } : nil }
+    /// Gráficos de um Mac: a leitura vem de um arquivo, com a bateria trocada.
+    static var energy: Bool { env["DEMO"] == "energia" }
+    static var graph: IOSMacTarget? { ["graficos", "energia"].contains(env["DEMO"] ?? "") ? IOSMacTarget(id: "demo", displayName: "MacBook Air", host: "127.0.0.1", port: 9, chipName: "Apple M5", pinRequired: false) : nil }
+    static var snap: TelemetrySnapshot? { let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601; return env["DEMOSNAP"].flatMap { FileManager.default.contents(atPath: $0) }.flatMap { try? d.decode(TelemetrySnapshot.self, from: $0) }?.with(MacBattery(percent: energy ? 17 : 62, plugged: !energy, charging: !energy, minutes: 43)) }
     private static var done = false
     static func fill() {
         guard on, !done else { return }; done = true; let s = ChatStore.shared, now = Date()
@@ -38,6 +42,9 @@ enum Demo {
     static let tab: Tab? = nil
     static let page: TaskPeer? = nil
     static let device: String? = nil
+    static let energy = false
+    static let graph: IOSMacTarget? = nil
+    static let snap: TelemetrySnapshot? = nil
     static func fill() {}
     #endif
 }

@@ -63,7 +63,8 @@ final class AIControl {
         case "GET /estado": return (200, state())
         case "POST /ligar":
             guard let m = models.list.first(where: { $0.id == q["id"] as? String }) else { return (404, ["erro": "Este modelo não está mais neste Mac"]) }
-            guard AIFiles.engineVersion != nil else { return (409, ["erro": "Esta cópia do MonitorMac veio sem o motor de IA"]) }
+            guard m.mlx || AIFiles.engineVersion != nil else { return (409, ["erro": "Esta cópia do MonitorMac veio sem o motor de IA"]) }
+            guard !m.mlx || OMLX.installed else { return (409, ["erro": "Falta instalar o motor oMLX. O botão fica no MonitorMac, em IA Config, em Motores"]) }
             let size = (q["contexto"] as? Int).flatMap { n in Self.sizes.contains { $0.0 == n } ? n : nil } ?? cluster.context
             if cluster.isBusy, cluster.model?.id == m.id, cluster.context == size, q["religar"] as? Bool != true { return (200, state()) } // duas janelas do editor pediram o mesmo: não começa de novo
             cluster.context = size
@@ -108,7 +109,7 @@ final class AIControl {
         let waiting = ids.contains { cluster.memory[$0] == nil } // Mac dormindo ou ainda sem resposta: não dá para dizer que não cabe
         out["modelos"] = models.list.map { m -> [String: Any] in
             let one = cluster.alone(m), plan = one && !cluster.useAll ? [TaskQueue.localID: AICluster.need(m, context: cluster.context)] : cluster.plan(m, ids)
-            return ["id": m.id, "nome": m.name, "bytes": m.bytes, "onde": one ? "este" : plan != nil || waiting ? "cluster" : "nao", "macs": plan.map { shares($0, [TaskQueue.localID] + ids) } ?? []]
+            return ["id": m.id, "nome": m.name, "bytes": m.bytes, "motor": m.mlx ? "oMLX" : "llama.cpp", "onde": one ? "este" : m.splits && (plan != nil || waiting) ? "cluster" : "nao", "macs": plan.map { shares($0, [TaskQueue.localID] + ids) } ?? []]
         }
         return out
     }

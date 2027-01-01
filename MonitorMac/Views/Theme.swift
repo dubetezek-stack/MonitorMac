@@ -228,3 +228,22 @@ enum Formatters {
         return String(format: "%02d:%02d:%02d", hours, mins, secs)
     }
 }
+
+/// Bateria: desenho e porcentagem.
+struct BatteryTag: View {
+    let b: MacBattery; var size: CGFloat = 14
+    static func color(_ b: MacBattery) -> Color { b.plugged ? AppTheme.gpuDevice : b.percent <= 10 ? AppTheme.thermalHot : b.percent <= 20 ? AppTheme.thermalOrange : AppTheme.textPrimary }
+    private var icon: String { b.charging ? "battery.100percent.bolt" : "battery.\(b.percent <= 10 ? 0 : b.percent <= 37 ? 25 : b.percent <= 62 ? 50 : b.percent <= 87 ? 75 : 100)percent" }
+    var body: some View { HStack(spacing: 5) { Image(systemName: icon).foregroundStyle(Self.color(b)); Text("\(b.percent)%").monospacedDigit().foregroundStyle(AppTheme.textPrimary) }.font(.system(size: size, weight: .semibold)).accessibilityElement(children: .ignore).accessibilityLabel("Bateria em \(b.percent)%. \(b.text)") }
+}
+
+/// Bateria com barra, para as telas de gráficos.
+struct BatteryBar: View {
+    let b: MacBattery
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 8) { Text("Bateria").font(.system(size: 13.5, weight: .semibold)).foregroundStyle(AppTheme.textPrimary); Text(b.text).font(.system(size: 12)).foregroundStyle(AppTheme.textSecondary).lineLimit(1).minimumScaleFactor(0.8); Spacer(minLength: 6); BatteryTag(b: b, size: 15) }
+            GeometryReader { g in ZStack(alignment: .leading) { Capsule().fill(AppTheme.bgChart); Capsule().fill(BatteryTag.color(b) == AppTheme.textPrimary ? AppTheme.gpuDevice : BatteryTag.color(b)).frame(width: g.size.width * Double(b.percent) / 100) } }.frame(height: 8)
+        }.padding(12).background(AppTheme.bgCard).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous)).overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(AppTheme.borderHairline, lineWidth: 1)).accessibilityElement(children: .ignore).accessibilityLabel("Bateria em \(b.percent)%. \(b.text)")
+    }
+}
