@@ -212,7 +212,7 @@ final class TaskWorker: ObservableObject {
             guard let peer = peers.list.first(where: { $0.id == q.from }), let secret = peer.inboundSecret, q.isSigned(by: secret) else { throw TaskError(.worker, "Pedido sem autorização") }
             switch q.op {
             case "estado" where phone && peer.isPhone:
-                var s = state(); s.ai = offer; let m = MacTools.mine; s.load = MacTools.load(m); s.temp = m?.cpuTempC; s.chip = m?.chipName; try await link.send(json: TaskWire.Reply(state: s))
+                var s = state(); s.ai = offer; let m = MacTools.mine; s.load = MacTools.load(m); s.temp = m?.cpuTempC; s.chip = m?.chipName; s.battery = .read(); try await link.send(json: TaskWire.Reply(state: s))
             // O chat vale para todo o cluster e para o iPhone, mesmo sem emprestar o Mac para tarefas.
             case "chat-estado" where !peer.isPhone || phone: try await link.send(json: TaskWire.Reply(ai: offer))
             case "chat-relatorio" where !peer.isPhone || phone:

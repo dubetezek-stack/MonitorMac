@@ -6,9 +6,10 @@ enum Demo {
     #if DEBUG
     private static let env = ProcessInfo.processInfo.environment
     static var on: Bool { env["DEMO"] != nil }
-    static var tab: Tab? { env["DEMO"].flatMap { Tab(rawValue: $0) } ?? (on ? .chats : nil) }
+    static var tab: Tab? { env["DEMO"].flatMap { Tab(rawValue: $0) } ?? (on ? env["DEMO"] == "mac" ? .macs : .chats : nil) }
+    static var device: String? { env["DEMO"] == "chatsair" ? "demo-MacBook Air" : nil }
     static var chat: Bool { env["DEMO"]?.hasPrefix("conversa") == true }
-    static var page: TaskPeer? { env["DEMO"] == "mac" ? TaskPeers.shared.list.last : nil }
+    static var page: TaskPeer? { env["DEMO"] == "mac" ? TaskPeers.shared.list.first { $0.name.contains("Air") } : nil }
     private static var done = false
     static func fill() {
         guard on, !done else { return }; done = true; let s = ChatStore.shared, now = Date()
@@ -28,7 +29,7 @@ enum Demo {
             let id = "demo-" + m.0; TaskPeers.shared.add(id: id, name: m.0 + " de Fulano", secret: Data(repeating: 1, count: 32), inbound: false)
             let job = CenterState.Job(id: "j", name: "Sala, luz da tarde", kind: .blender, phase: "rodando", text: "Trabalhando", done: 14, failed: 0, total: 40, remaining: 1260, cards: [.init(id: "a", name: "Mac mini", status: "Quadro 15", progress: 0.4, temp: 66, route: "Cabo de rede", done: 14, out: false)])
             let ai = i == 0 ? AIShare(model: "Qwen4-35B-A3B-UD-Q4_K_M", context: 32768, macs: ["a", "b", "c"], quick: Data("{}".utf8)) : nil
-            PhoneTasks.shared.demo(id, CenterState(name: m.0, jobs: i == 2 ? [job] : [], ai: ai, load: MacLoad(memTotal: m.4 * gb, memUsed: m.5 * gb, swap: gb, pressure: 40, level: 1, cpu: m.2, gpu: m.3, diskFree: 210 * gb), temp: m.6, chip: m.1))
+            PhoneTasks.shared.demo(id, CenterState(name: m.0, jobs: i == 2 ? [job] : [], ai: ai, load: MacLoad(memTotal: m.4 * gb, memUsed: m.5 * gb, swap: gb, pressure: 40, level: 1, cpu: m.2, gpu: m.3, diskFree: 210 * gb), temp: m.6, chip: m.1, battery: [MacBattery(percent: 100, plugged: true, charging: false), MacBattery(percent: 62, plugged: false, charging: false, minutes: 320), nil][i]))
         }
         PhoneApps.shared.demo(["WhatsApp", "Fotos", "Safari", "Mapas", "Música", "Notas", "Banco", "Câmera", "Spotify", "YouTube"].enumerated().map { PhoneApp(id: "demo.\($0.offset * 7)", name: $0.element, version: "1.\($0.offset)", pid: 99 - $0.offset) })
     }
@@ -36,6 +37,7 @@ enum Demo {
     static let on = false, chat = false
     static let tab: Tab? = nil
     static let page: TaskPeer? = nil
+    static let device: String? = nil
     static func fill() {}
     #endif
 }

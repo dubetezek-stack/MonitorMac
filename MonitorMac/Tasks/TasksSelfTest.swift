@@ -419,6 +419,12 @@ enum TasksSelfTest {
         func run(_ n: String, _ pid: Int, _ tail: String = "") -> P { P(executable: "file:///var/containers/Bundle/\(n)%20X.app/\(tail.isEmpty ? n : tail)", processIdentifier: pid) }
         let l = PhoneInspector.join([app("a", "A"), app("b", "B"), app("c", "C"), app("d", "D", hidden: true), app("e", "E", removable: false), app("com.apple.Preferences", "P", removable: false)], [run("A", 5), run("A", 90), run("B", 40), run("C", 7, "PlugIns/W.appex/W"), run("D", 8), run("E", 9), run("P", 60), P(executable: nil, processIdentifier: 1)])
         check(l.map(\.name) == ["A", "P", "B"] && l[0].pid == 90, "só apps de verdade, o mais novo primeiro: \(l.map(\.name))")
+        func bat(_ now: Int, _ source: String, _ charging: Bool, _ empty: Int = 0, _ full: Int = 0, type: String = "InternalBattery") -> MacBattery? { .from(["Type": type, "Is Present": true, "Current Capacity": now, "Max Capacity": 100, "Power Source State": source, "Is Charging": charging, "Time to Empty": empty, "Time to Full Charge": full]) }
+        check(bat(62, "Battery Power", false, 320)?.text == "Fora da tomada, cerca de 5\u{00A0}h\u{00A0}20\u{00A0}min restantes" && bat(62, "Battery Power", false, -1)?.text == "Fora da tomada", "bateria fora da tomada")
+        check(bat(40, "AC Power", true, 0, 43)?.text == "Carregando, 43\u{00A0}min para completar" && bat(100, "AC Power", false)?.text == "Carregada, na tomada" && bat(80, "AC Power", false)?.text == "Na tomada, sem carregar", "bateria na tomada")
+        check(bat(90, "AC Power", false, type: "UPS") == nil && MacBattery.from([:]) == nil, "no-break e Mac de mesa não contam como bateria")
+        print("      bateria deste Mac: \(MacBattery.read().map { "\($0.percent)%, \($0.text)" } ?? "não tem")")
+        if let d = try? JSONEncoder().encode(CenterState(name: "a", jobs: [])), let s = try? JSONDecoder().decode(CenterState.self, from: d) { check(s.battery == nil, "Mac sem a versão nova continua lido") } else { check(false, "estado sem bateria") }
         check(PhoneInspector.isBundle("net.whatsapp.WhatsApp") && !["", "-x", "../a", "a b", "a;b", ".a"].contains(where: PhoneInspector.isBundle), "nome de app conferido")
         if (try? await PhoneInspector.shared.icon("../../x", "iPhone18,2|1")) != nil { check(false, "aceitou nome estranho") }
         do { _ = try await PhoneInspector.shared.apps("iPhone1,1|1.0"); check(false, "achou um iPhone que não existe") } catch { check(true, "aparelho desconhecido: \(error.localizedDescription)") }

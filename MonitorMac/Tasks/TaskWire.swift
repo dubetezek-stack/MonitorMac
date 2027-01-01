@@ -1,4 +1,7 @@
 import Foundation
+#if os(macOS)
+import IOKit.ps
+#endif
 import Network
 import CryptoKit
 #if os(macOS)
@@ -69,6 +72,33 @@ struct CenterState: Codable, Equatable, Sendable {
     var jobs: [Job]
     var ai: AIShare? // modelo ligado neste Mac, para o chat do iPhone
     var load: MacLoad?; var temp: Double?; var chip: String?
+    var battery: MacBattery? // nulo no Mac de mesa
+}
+
+/// Bateria de um Mac portátil.
+struct MacBattery: Codable, Equatable, Sendable {
+    var percent: Int, plugged: Bool, charging: Bool
+    var minutes: Int? // até completar, se carregando; até acabar, se fora da tomada
+
+    var text: String {
+        let t = minutes.map { ($0 < 60 ? "\($0) min" : $0 % 60 == 0 ? "\($0 / 60) h" : "\($0 / 60) h \($0 % 60) min").replacingOccurrences(of: " ", with: "\u{00A0}") } // não quebra a linha no meio do tempo
+        if charging { return "Carregando" + (t.map { ", \($0) para completar" } ?? "") }
+        if plugged { return percent >= 95 ? "Carregada, na tomada" : "Na tomada, sem carregar" }
+        return "Fora da tomada" + (t.map { ", cerca de \($0) restantes" } ?? "")
+    }
+    #if os(macOS)
+    static func read() -> MacBattery? {
+        guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(), let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] else { return nil }
+        return list.lazy.compactMap { from(IOPSGetPowerSourceDescription(info, $0)?.takeUnretainedValue() as? [String: Any] ?? [:]) }.first
+    }
+    /// Só a bateria interna conta: um no-break também aparece na lista do sistema.
+    static func from(_ d: [String: Any]) -> MacBattery? {
+        guard d[kIOPSTypeKey] as? String == kIOPSInternalBatteryType, d[kIOPSIsPresentKey] as? Bool != false, let now = d[kIOPSCurrentCapacityKey] as? Int, let top = d[kIOPSMaxCapacityKey] as? Int, top > 0 else { return nil }
+        let plugged = d[kIOPSPowerSourceStateKey] as? String == kIOPSACPowerValue, charging = d[kIOPSIsChargingKey] as? Bool == true
+        let left = (charging ? d[kIOPSTimeToFullChargeKey] : plugged ? nil : d[kIOPSTimeToEmptyKey]) as? Int // -1: o sistema ainda está calculando
+        return MacBattery(percent: min(100, max(0, Int((Double(now) / Double(top) * 100).rounded()))), plugged: plugged, charging: charging, minutes: left.flatMap { $0 > 0 ? $0 : nil })
+    }
+    #endif
 }
 
 /// App aberto no iPhone, visto pelo Mac.

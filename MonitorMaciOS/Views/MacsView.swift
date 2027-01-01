@@ -11,6 +11,7 @@ struct MacsView: View {
     @State private var pin: IOSMacTarget?
     @State private var typed = ""
     @State private var forget: TaskPeer?
+    @State private var page = Demo.page
 
     var body: some View {
         let known = peers.list.filter { $0.outboundSecret != nil }, new = found.macs.filter { m in m.phone && m.pairEndpoint != nil && !known.contains { $0.id == m.id } }
@@ -18,7 +19,7 @@ struct MacsView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    ForEach(known) { p in NavigationLink { MacPage(peer: p) } label: { MacCard(peer: p) }.buttonStyle(.plain).contextMenu { Button(role: .destructive) { forget = p } label: { Label("Esquecer este Mac", systemImage: "trash") } } }
+                    ForEach(known) { p in Button { page = p } label: { MacCard(peer: p) }.buttonStyle(.plain).contextMenu { Button(role: .destructive) { forget = p } label: { Label("Esquecer este Mac", systemImage: "trash") } } }
                     if !new.isEmpty {
                         title("Disponíveis")
                         ForEach(new) { m in HStack(spacing: 13) { DeviceFace(name: m.name, size: 46); VStack(alignment: .leading, spacing: 2) { Text(Look.short(m.name)).font(.system(size: 16.5, weight: .semibold)); Text("Autorize para conversar e acompanhar").font(.system(size: 13.5)).foregroundStyle(AppTheme.textSecondary) }; Spacer(minLength: 4); Button("Autorizar") { tasks.ask(m) }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule) }.card(14) }
@@ -33,6 +34,7 @@ struct MacsView: View {
             .background(AppTheme.bgCanvas).navigationTitle("Macs")
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { adding = true } label: { Image(systemName: "plus") }.accessibilityLabel("Adicionar pelo IP") } }
             .refreshable { browser.restart(); try? await Task.sleep(for: .seconds(1)) }
+            .navigationDestination(item: $page) { MacPage(peer: $0) }
             .navigationDestination(item: $target) { MacDashboardView(target: $0) }
             .sheet(isPresented: $adding) { AddMacSheet { t in browser.addOrUpdateSaved(t); target = t } }
             .sheet(item: $pin) { m in PINPromptSheet(mac: m, pinInput: $typed) { v in var t = m; t.pin = v; browser.savePIN(v, forHostKey: m.hostPortKey); pin = nil; typed = ""; target = t } }
@@ -55,7 +57,7 @@ struct MacCard: View {
             HStack(spacing: 13) {
                 DeviceFace(name: peer.name, size: 48).saturation(s == nil ? 0 : 1).opacity(s == nil ? 0.55 : 1)
                 VStack(alignment: .leading, spacing: 2) { Text(Look.short(peer.name)).font(.system(size: 18, weight: .bold)); HStack(spacing: 6) { Circle().fill(s == nil ? AppTheme.textMuted : AppTheme.gpuDevice).frame(width: 7, height: 7); Text(s == nil ? "Fora do ar" : s?.chip ?? "No ar").foregroundStyle(AppTheme.textSecondary) }.font(.system(size: 13.5)) }
-                Spacer(); Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(AppTheme.textMuted)
+                Spacer(); if let b = s?.battery { BatteryTag(b: b) }; Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(AppTheme.textMuted)
             }
             if let l {
                 HStack(spacing: 0) {
@@ -68,6 +70,13 @@ struct MacCard: View {
             ForEach(s?.jobs.filter { ["rodando", "pausado"].contains($0.phase) } ?? []) { j in VStack(alignment: .leading, spacing: 6) { HStack { Image(systemName: j.kind.icon).foregroundStyle(AppTheme.thermalOrange); Text(j.name).lineLimit(1); Spacer(); Text("\(j.done) de \(j.total)").foregroundStyle(AppTheme.textSecondary).monospacedDigit() }.font(.system(size: 14, weight: .medium)); ProgressView(value: Double(min(j.done, j.total)), total: Double(max(1, j.total))).tint(AppTheme.thermalOrange) } }
         }.card().foregroundStyle(AppTheme.textPrimary).contentShape(Rectangle()).accessibilityElement(children: .combine)
     }
+}
+/// Bateria de um Mac portátil: desenho e porcentagem.
+struct BatteryTag: View {
+    let b: MacBattery; var size: CGFloat = 14
+    private var color: Color { b.plugged ? AppTheme.gpuDevice : b.percent <= 10 ? AppTheme.thermalHot : b.percent <= 20 ? AppTheme.thermalOrange : AppTheme.textPrimary }
+    private var icon: String { b.charging ? "battery.100percent.bolt" : "battery.\(b.percent <= 10 ? 0 : b.percent <= 37 ? 25 : b.percent <= 62 ? 50 : b.percent <= 87 ? 75 : 100)percent" }
+    var body: some View { HStack(spacing: 5) { Image(systemName: icon).foregroundStyle(color); Text("\(b.percent)%").monospacedDigit() }.font(.system(size: size, weight: .semibold)).accessibilityElement(children: .ignore).accessibilityLabel("Bateria em \(b.percent)%. \(b.text)") }
 }
 struct MacGauge: View {
     let name: String, value: Double, color: Color; var text: String?
@@ -94,6 +103,7 @@ struct MacPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 14) { DeviceFace(name: peer.name, size: 60); VStack(alignment: .leading, spacing: 3) { Text(Look.short(peer.name)).font(.system(size: 22, weight: .bold)); Text(s?.chip ?? (s == nil ? tasks.errors[peer.id] ?? "Fora do ar" : "No ar")).font(.system(size: 14.5)).foregroundStyle(AppTheme.textSecondary) }; Spacer() }.card(18)
+                if let b = s?.battery { HStack { VStack(alignment: .leading, spacing: 3) { Text("Bateria").font(.system(size: 16, weight: .semibold)); Text(b.text).font(.system(size: 14)).foregroundStyle(AppTheme.textSecondary) }; Spacer(); BatteryTag(b: b, size: 19) }.card() }
                 if let l = s?.load {
                     VStack(spacing: 16) {
                         HStack(spacing: 0) { MacGauge(name: "CPU", value: l.cpu, color: AppTheme.cpuPerf); MacGauge(name: "GPU", value: l.gpu, color: AppTheme.gpuDevice); MacGauge(name: "Memória", value: l.memTotal > 0 ? Double(l.memUsed) / Double(l.memTotal) * 100 : 0, color: AppTheme.memoryPurple); if let c = s?.temp { MacGauge(name: "Calor", value: c, color: AppTheme.temperatureColor(c), text: "\(Int(c.rounded()))°") } }

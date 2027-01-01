@@ -7,27 +7,28 @@ struct ChatsView: View {
     @ObservedObject private var seen = ChatSeen.shared
     @ObservedObject private var tasks = PhoneTasks.shared
     @ObservedObject private var peers = TaskPeers.shared
-    @ObservedObject private var remote = RemoteAI.shared
-    @ObservedObject private var phone = LocaliPhoneStore.shared
     @ObservedObject private var sync = ChatSync.shared
     @State private var open = Demo.chat
     @State private var find = ""
-    @State private var only: String? // "novas" ou a identificação do aparelho
+    @State private var device = Demo.device // só as conversas deste aparelho
+    @State private var news = false // só as não lidas
     @State private var erase: Conversation?
-    @State private var mac: TaskPeer? = Demo.page
 
     private var known: [TaskPeer] { peers.list.filter { $0.outboundSecret != nil } }
     private var shown: [Conversation] {
         let words = find.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).split(separator: " ")
         return chat.all.filter { c in
-            (only == nil || (only == "novas" ? seen.unread(c) || chat.isAsking(c.id) : (c.home ?? chat.me) == only)) && (words.isEmpty || { let t = ([c.title, c.place ?? ""] + c.messages.map(\.text)).joined(separator: "\n").folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil); return words.allSatisfy { t.contains($0) } }())
+            (device == nil || home(c) == device) && (!news || fresh(c)) && (words.isEmpty || { let t = ([c.title, c.place ?? ""] + c.messages.map(\.text)).joined(separator: "\n").folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil); return words.allSatisfy { t.contains($0) } }())
         }
     }
+
+    private func home(_ c: Conversation) -> String { c.home ?? chat.me }
+    private func fresh(_ c: Conversation) -> Bool { seen.unread(c) || chat.isAsking(c.id) }
 
     var body: some View {
         NavigationStack {
             List {
-                if find.isEmpty { faces.listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Color.clear) }
+                if find.isEmpty || device != nil { faces.listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Color.clear) }
                 filters.listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 6, trailing: 0)).listRowSeparator(.hidden).listRowBackground(Color.clear)
                 ForEach(shown) { c in
                     Button { go(c.id) } label: { ChatRow(c: c, unread: seen.unread(c)) }.buttonStyle(.plain)
@@ -42,46 +43,48 @@ struct ChatsView: View {
             .navigationTitle("Conversas").searchable(text: $find, prompt: "Procurar nas conversas")
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { go(nil) } label: { Image(systemName: "square.and.pencil") }.accessibilityLabel("Conversa nova") } }
             .navigationDestination(isPresented: $open) { PhoneChatView() }
-            .navigationDestination(item: $mac) { MacPage(peer: $0) }
             .onChange(of: open) { if !open { if let c = chat.conversation { seen.mark(c) }; chat.current = nil } }
             .confirmationDialog("Apagar esta conversa de todos os aparelhos?", isPresented: Binding(get: { erase != nil }, set: { if !$0 { erase = nil } }), titleVisibility: .visible) { Button("Apagar", role: .destructive) { if let e = erase { withAnimation { chat.remove(e.id) } }; erase = nil } }
         }
     }
-    private func go(_ id: UUID?) { chat.current = id; open = true }
+    private func go(_ id: UUID?) { if id == nil, device != chat.me { device = nil }; chat.current = id; open = true } // a conversa nova nasce neste iPhone
 
-    /// Um círculo por aparelho: o anel é o uso do processador agora.
+    /// Um círculo por aparelho: tocar mostra só as conversas dele; tocar de novo volta a mostrar todas.
     private var faces: some View {
-        ScrollView(.horizontal) {
+        let count = chat.all.reduce(into: [String: Int]()) { if fresh($1) { $0[home($1), default: 0] += 1 } }
+        return ScrollView(.horizontal) {
             HStack(alignment: .top, spacing: 18) {
-                Button { tab = .phone } label: { face("iPhone", "Este iPhone", phone.snapshot?.cpuTotalPercent, true) }
-                ForEach(known) { p in Button { mac = p } label: { face(p.name, Look.short(p.name), tasks.states[p.id]?.load?.cpu, tasks.states[p.id] != nil, remote.offers[p.id] != nil, tasks.states[p.id]?.jobs.contains { $0.phase == "rodando" } == true) } }
+                face(chat.me, "iPhone", "Este iPhone", true, count[chat.me] ?? 0)
+                ForEach(known) { p in face(p.id, p.name, Look.short(p.name), tasks.states[p.id] != nil, count[p.id] ?? 0) }
                 if known.isEmpty { Button { tab = .macs } label: { VStack(spacing: 7) { Image(systemName: "plus").font(.system(size: 22, weight: .medium)).foregroundStyle(AppTheme.cpuPerf).frame(width: 66, height: 66).background(AppTheme.bgCard).clipShape(Circle()); Text("Adicionar Mac").font(.caption).foregroundStyle(AppTheme.textSecondary) } } }
             }.buttonStyle(.plain).padding(.horizontal, 16).padding(.vertical, 6)
         }.scrollIndicators(.hidden)
     }
-    private func face(_ name: String, _ label: String, _ cpu: Double?, _ on: Bool, _ model: Bool = false, _ work: Bool = false) -> some View {
-        VStack(spacing: 7) {
-            ZStack {
-                if on { Ring(value: cpu ?? 0, color: (cpu ?? 0) > 85 ? AppTheme.thermalOrange : AppTheme.gpuDevice, width: 3) } else { Circle().stroke(AppTheme.textMuted.opacity(0.35), lineWidth: 2) }
-                DeviceFace(name: name, size: 54).saturation(on ? 1 : 0).opacity(on ? 1 : 0.55)
-            }.frame(width: 66, height: 66)
-            .overlay(alignment: .bottomTrailing) { if on, model || work { Image(systemName: model ? "sparkle" : "hammer.fill").font(.system(size: 10, weight: .bold)).foregroundStyle(.white).frame(width: 22, height: 22).background(model ? AppTheme.cpuPerf : AppTheme.thermalOrange).clipShape(Circle()).overlay(Circle().stroke(AppTheme.bgCanvas, lineWidth: 2.5)) } }
-            Text(label).font(.caption).foregroundStyle(on ? AppTheme.textPrimary : AppTheme.textMuted).lineLimit(1)
-        }.frame(width: 78).accessibilityElement(children: .ignore).accessibilityLabel("\(label), \(on ? cpu.map { "no ar, processador em \(Int($0))%" } ?? "no ar" : "fora do ar")\(model ? ", com modelo ligado" : "")")
+    private func face(_ id: String, _ name: String, _ label: String, _ on: Bool, _ new: Int) -> some View {
+        let picked = device == id
+        return Button { withAnimation(.snappy) { device = picked ? nil : id } } label: {
+            VStack(spacing: 7) {
+                DeviceFace(name: name, size: 56).saturation(on ? 1 : 0).opacity(on ? 1 : 0.55).frame(width: 66, height: 66)
+                    .overlay { if picked { Circle().strokeBorder(AppTheme.gpuDevice, lineWidth: 3) } }
+                    .overlay(alignment: .topTrailing) { if new > 0 { Text("\(min(new, 99))").font(.system(size: 12, weight: .bold)).monospacedDigit().foregroundStyle(.black).padding(.horizontal, 6).frame(minWidth: 22, minHeight: 22).background(AppTheme.gpuDevice).clipShape(Capsule()).overlay(Capsule().stroke(AppTheme.bgCanvas, lineWidth: 2.5)) } }
+                Text(label).font(.caption.weight(picked ? .semibold : .regular)).foregroundStyle(picked ? AppTheme.gpuDevice : on ? AppTheme.textPrimary : AppTheme.textMuted).lineLimit(1)
+            }.frame(width: 78).opacity(device == nil || picked ? 1 : 0.5).contentShape(Rectangle())
+        }.accessibilityElement(children: .ignore).accessibilityLabel("Conversas de \(label), \(on ? "no ar" : "fora do ar")\(new > 0 ? ", \(new) não lidas" : "")").accessibilityAddTraits(picked ? [.isButton, .isSelected] : .isButton)
     }
 
+    /// Aparelhos sem círculo em cima (esquecidos, mas com conversas guardadas) ganham um filtro aqui.
     private var filters: some View {
-        let homes = chat.all.reduce(into: [(String, String)]()) { l, c in let h = c.home ?? chat.me; if !l.contains(where: { $0.0 == h }) { l.append((h, h == chat.me ? "Este iPhone" : Look.short(c.place ?? "Aparelho"))) } }.sorted { ($0.0 == chat.me ? 0 : 1, $0.1) < ($1.0 == chat.me ? 0 : 1, $1.1) }
-        return ScrollView(.horizontal) { HStack(spacing: 8) { chip("Todas", nil); chip("Não lidas", "novas"); if homes.count > 1 { ForEach(homes, id: \.0) { chip($0.1, $0.0) } } }.padding(.horizontal, 16) }.scrollIndicators(.hidden)
+        let others = chat.all.reduce(into: [(String, String)]()) { l, c in let h = home(c); if h != chat.me, !known.contains(where: { $0.id == h }), !l.contains(where: { $0.0 == h }) { l.append((h, Look.short(c.place ?? "Aparelho"))) } }.sorted { $0.1 < $1.1 }
+        return ScrollView(.horizontal) { HStack(spacing: 8) { chip("Todas", device == nil && !news) { device = nil; news = false }; chip("Não lidas", news) { news.toggle() }; ForEach(others, id: \.0) { o in chip(o.1, device == o.0) { device = device == o.0 ? nil : o.0 } } }.padding(.horizontal, 16) }.scrollIndicators(.hidden)
     }
-    private func chip(_ t: String, _ k: String?) -> some View {
-        let on = only == k
-        return Button { withAnimation(.snappy) { only = on ? nil : k } } label: { Text(t).font(.system(size: 14, weight: .medium)).foregroundStyle(on ? AppTheme.gpuDevice : AppTheme.textSecondary).padding(.horizontal, 14).frame(height: 34).background(on ? AppTheme.gpuDevice.opacity(0.17) : Color.white.opacity(0.07)).clipShape(Capsule()) }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+    private func chip(_ t: String, _ on: Bool, _ tap: @escaping () -> Void) -> some View {
+        Button { withAnimation(.snappy, tap) } label: { Text(t).font(.system(size: 14, weight: .medium)).foregroundStyle(on ? AppTheme.gpuDevice : AppTheme.textSecondary).padding(.horizontal, 14).frame(height: 34).background(on ? AppTheme.gpuDevice.opacity(0.17) : Color.white.opacity(0.07)).clipShape(Capsule()) }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
     }
 
     @ViewBuilder private var empty: some View {
         if !find.isEmpty { ContentUnavailableView.search(text: find) }
-        else if only != nil { ContentUnavailableView(only == "novas" ? "Tudo lido" : "Nada aqui", systemImage: "checkmark.message") }
+        else if news { ContentUnavailableView("Tudo lido", systemImage: "checkmark.message") }
+        else if device != nil { ContentUnavailableView("Nenhuma conversa neste aparelho", systemImage: "bubble.left.and.bubble.right") }
         else { ContentUnavailableView { Label("Nenhuma conversa", systemImage: "bubble.left.and.bubble.right") } description: { Text("As conversas dos seus Macs aparecem aqui. Você também pode começar uma.") } actions: { Button("Conversa nova") { go(nil) }.buttonStyle(.borderedProminent) } }
     }
     @ViewBuilder private var late: some View { let l = peers.list.filter { sync.old.contains($0.id) }.map { Look.short($0.name) }; if !l.isEmpty { Text("Atualize o MonitorMac em \(l.joined(separator: " e ")) para ver as conversas de lá.").font(.footnote).foregroundStyle(AppTheme.textSecondary) } }
