@@ -57,4 +57,4 @@ O **Full** pede uma confirmação na primeira vez em cada projeto e fica fora do
 - Do iPhone ou de outro Mac, um comando ou uma mudança de arquivo só é aceito se você liberou esse aparelho no MonitorMac (**Comandos no Mac**). O Full do editor não vale para o que é pedido de longe.
 - Um comando autorizado roda com as mesmas permissões que você tem no Terminal. Confira antes de clicar em **Rodar**.
 
-Para instalar: Extensões, menu `…`, **Instalar do VSIX**, e escolha o arquivo `MacClusterIA-2.11.0.vsix`. Depois disso ela se atualiza sozinha pelos releases do GitHub. Para cuidar disso à mão, desligue **Atualizar sozinho pelo GitHub** em Ajustes.
+Para instalar: Extensões, menu `…`, **Instalar do VSIX**, e escolha o arquivo `MacClusterIA-2.11.1.vsix`. Depois disso ela se atualiza sozinha pelos releases do GitHub. Para cuidar disso à mão, desligue **Atualizar sozinho pelo GitHub** em Ajustes.

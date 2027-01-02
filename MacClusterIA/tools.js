@@ -15,7 +15,7 @@ const READ = [
 ];
 const WRITE = [
   tool('editar_arquivo', 'Troca um trecho de um arquivo que já existe. Leia o arquivo antes. O trecho antigo tem que ser copiado exatamente como está, com linhas em volta suficientes para ser único.', { caminho: s('Arquivo'), antigo: s('Trecho atual, igual ao do arquivo'), novo: s('Trecho que entra no lugar'), todos: { type: 'boolean', description: 'Trocar todas as vezes em que aparece' } }, ['caminho', 'antigo', 'novo']),
-  tool('criar_arquivo', 'Cria um arquivo com o conteúdo completo. Para mudar um que já existe, prefira editar_arquivo.', { caminho: s('Arquivo'), conteudo: s('Conteúdo completo') }, ['caminho', 'conteudo']),
+  tool('criar_arquivo', 'Cria um arquivo com o conteúdo completo. Para mudar um que já existe, prefira editar_arquivo. Um arquivo com mais de 400 linhas vai em partes, com continuar.', { caminho: s('Arquivo'), continuar: { type: 'boolean', description: 'Acrescenta no fim do arquivo que você acabou de criar, em vez de trocar tudo' }, conteudo: s('Conteúdo completo, ou a próxima parte') }, ['caminho', 'conteudo']),
   tool('rodar_comando', 'Roda um comando zsh e devolve o que ele mostrou. Já roda na raiz do projeto: não use cd para chegar nela. A pessoa vê o comando e decide. Não serve para comandos que pedem teclado ou ficam abertos.', { comando: s('O comando completo') }, ['comando']),
 ];
 const FILES = [tool('ler_anexo', 'Lê um arquivo que a pessoa enviou na conversa, por partes ou procurando um texto.', { nome: s('Nome do arquivo enviado'), inicio: n('Primeira linha, a partir de 1'), fim: n('Última linha'), procurar: s('Mostra só as linhas com este texto (opcional)') }, ['nome'])];

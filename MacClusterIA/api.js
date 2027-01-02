@@ -36,12 +36,12 @@ function levels() {
 }
 
 /** Uma resposta do modelo, aos poucos. Devolve { promise, stop }. A promessa traz { text, thought, calls, speed, tokens, used, finish, stopped }. */
-function stream(messages, { tools = null, effort = null, max = 0, onText = () => {}, onThought = () => {}, onPace = () => {}, onCall = () => {} } = {}) {
+function stream(messages, { tools = null, effort = null, max = 0, think = max, onText = () => {}, onThought = () => {}, onPace = () => {}, onCall = () => {} } = {}) {
   const i = info(); let req, stopped = false;
   const promise = new Promise((ok, no) => {
     if (!i) return no(new Error(OFF));
-    const body = JSON.stringify({ model: i.model, stream: true, stream_options: { include_usage: true }, timings_per_token: true, messages, ...(tools && tools.length ? { tools } : {}), ...(max ? { max_tokens: max } : {}), chat_template_kwargs: effort ? effort.kwargs : i.quick || {}, ...(effort && effort.id !== 'off' && max ? { [i.motor === 'omlx' ? 'thinking_budget' : 'thinking_budget_tokens']: max * 0.75 | 0 } : {}) /* sempre sobra espaço para a resposta */ });
-    const u = new URL(i.url + '/chat/completions'), calls = []; let text = '', thought = '', speed = 0, tokens = 0, used = 0, finish = '', rest = '', bad = '', first = 0, last = 0, count = 0; const quiet = ['omlx', 'meta'].includes(i.motor); // estes motores não mandam a velocidade: medida aqui
+    const body = JSON.stringify({ model: i.model, stream: true, stream_options: { include_usage: true }, timings_per_token: true, messages, ...(tools && tools.length ? { tools } : {}), ...(max ? { max_tokens: max } : {}), chat_template_kwargs: effort ? effort.kwargs : i.quick || {}, ...(effort && effort.id !== 'off' && max ? { [i.motor === 'omlx' ? 'thinking_budget' : 'thinking_budget_tokens']: think * 0.75 | 0 } : {}) /* sempre sobra espaço para a resposta */ });
+    const u = new URL(i.url + '/chat/completions'), calls = []; let text = '', thought = '', speed = 0, tokens = 0, used = 0, finish = '', rest = '', bad = '', first = 0, last = 0, count = 0, ready = 0, told = 0; const quiet = ['omlx', 'meta'].includes(i.motor); // estes motores não mandam a velocidade: medida aqui
     const done = () => { for (const c of calls) if (c) c.name = c.name.replace(/<\|[^]*$/, '').trim(); /* o gpt-oss às vezes gruda "<|channel|>..." no nome */ ok({ text, thought, calls: calls.filter(c => c && c.name), speed, tokens, used, finish, stopped }); };
     req = http.request({ host: u.hostname, port: u.port, path: u.pathname, method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), Authorization: 'Bearer ' + i.key } }, res => {
       res.setEncoding('utf8');
@@ -49,6 +49,7 @@ function stream(messages, { tools = null, effort = null, max = 0, onText = () =>
         if (res.statusCode !== 200) { bad += d; return; }
         rest += d; const lines = rest.split('\n'); rest = lines.pop();
         for (const l of lines) {
+          const fed = !first && /^: keepalive (\d+)\/(\d+)/.exec(l); if (fed && fed[1] === fed[2]) ready = Date.now(); // terminou de ler a conversa
           if (!l.startsWith('data: ') || l.startsWith('data: [DONE]')) continue;
           let k; try { k = JSON.parse(l.slice(6)); } catch { continue; }
           if (k.error) { bad = k.error.message || 'erro'; continue; }
@@ -58,8 +59,9 @@ function stream(messages, { tools = null, effort = null, max = 0, onText = () =>
           if (c.content) { text += c.content; onText(c.content); }
           for (const t of c.tool_calls || []) { const n = t.index || 0, x = calls[n] = calls[n] || { name: '', args: '' }, f = t.function || {}; x.name += f.name || ''; x.args += f.arguments || ''; onCall(x); }
           if (k.usage && k.usage.prompt_tokens) used = k.usage.prompt_tokens + (k.usage.completion_tokens || 0);
-          if (quiet) { if (c.content || c.reasoning_content || c.tool_calls) { last = Date.now(); first = first || last; count++; } if (k.usage && k.usage.completion_tokens) count = k.usage.completion_tokens; }
-          const t = quiet ? last > first && { predicted_n: count, predicted_per_second: (count - 1) * 1000 / (last - first) } : k.timings; if (t && t.predicted_n > 2 && t.predicted_per_second) { speed = t.predicted_per_second; tokens = t.predicted_n; onPace({ speed, tokens }); } // os dois primeiros não medem nada
+          // O oMLX junta o pedido de ferramenta e só manda no fim: o tempo vai do começo da escrita até o aviso de que acabou.
+          if (quiet) { const now = Date.now(); if (!first) { if (c.content || c.reasoning_content) first = now; else if (c.tool_calls) first = ready; } if (first && (c.content || c.reasoning_content || c.tool_calls || h.finish_reason)) { last = now; if (!h.finish_reason) count++; } if (k.usage && k.usage.completion_tokens) { count = k.usage.completion_tokens; told = k.usage.generation_tokens_per_second || 0; tokens = count; } }
+          const t = quiet ? told ? { predicted_n: count, predicted_per_second: told } : first && last > first && { predicted_n: count, predicted_per_second: (count - 1) * 1000 / (last - first) } : k.timings; if (t && t.predicted_n > 2 && t.predicted_per_second) { speed = t.predicted_per_second; tokens = t.predicted_n; onPace({ speed, tokens }); } // os dois primeiros não medem nada
         }
       });
       res.on('end', () => {

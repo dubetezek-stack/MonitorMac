@@ -120,10 +120,12 @@ struct OMLXPace {
     mutating func add(_ line: String, now: Date = Date()) -> String {
         guard var o = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any] else { return line }
         let d = ((o["choices"] as? [[String: Any]])?.first?["delta"] as? [String: Any]) ?? [:]
-        if ["content", "reasoning_content"].contains(where: { (d[$0] as? String)?.isEmpty == false }) || d["tool_calls"] is [Any] { if first == nil { first = now }; last = now; n += 1 }
-        if let u = o["usage"] as? [String: Any], let k = u["completion_tokens"] as? Int { n = k }
-        guard let f = first, n > 2, last > f else { return line }
-        o["timings"] = ["predicted_n": n, "predicted_per_second": Double(n - 1) / last.timeIntervalSince(f)]
+        // O pedido de ferramenta chega inteiro no fim: sozinho, não diz quando a escrita começou.
+        let said = ["content", "reasoning_content"].contains { (d[$0] as? String)?.isEmpty == false }, ended = (o["choices"] as? [[String: Any]])?.first?["finish_reason"] is String; var told: Double?
+        if said || d["tool_calls"] is [Any] { if said, first == nil { first = now }; last = now; n += 1 } else if ended { last = now }
+        if let u = o["usage"] as? [String: Any], let k = u["completion_tokens"] as? Int { n = k; told = (u["generation_tokens_per_second"] as? Double).flatMap { $0 > 0 ? $0 : nil } }
+        guard n > 2, let v = told ?? first.flatMap({ last > $0 ? Double(n - 1) / last.timeIntervalSince($0) : nil }) else { return line }
+        o["timings"] = ["predicted_n": n, "predicted_per_second": v]
         return (try? JSONSerialization.data(withJSONObject: o)).map { String(decoding: $0, as: UTF8.self) } ?? line
     }
 }

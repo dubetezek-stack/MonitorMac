@@ -8,6 +8,17 @@ const CAREFUL = /(^|\/)(\.(vscode|husky|github|claude|agents?|gemini|cursor|idea
 const MODES = { perguntar: 'Perguntar antes', editar: 'Editar sozinho', full: 'Full', plano: 'Só planejar' };
 
 const size = m => (typeof m.content === 'string' ? m.content.length : 0) + (m.tool_calls || []).reduce((a, c) => a + c.function.name.length + c.function.arguments.length + 40, 0) + 20;
+/** O que o modelo lê quando a resposta dele não coube. `cap` é o limite, em tokens: a parte que ele manda tem que caber com folga. */
+const cutoff = cap => { const n = Math.max(8, Math.min(200, cap / 40 | 0)); return `Sua resposta passou do tamanho máximo e foi cortada. O pedido de ferramenta que estava no meio se perdeu, e nada dele foi gravado. Não mande tudo de novo: vai ser cortado outra vez. Se era um arquivo, mande agora criar_arquivo só com as primeiras ${n} linhas. Depois, uma chamada por vez, criar_arquivo com continuar: true e só as ${n} linhas seguintes, até acabar. Se era só texto, continue de onde parou, sem repetir.`; };
+/** O que dá para aproveitar de um criar_arquivo cortado no meio: o conteúdo até a última linha inteira. Sem isso, null. */
+function rescue(args) {
+  const m = /"conteudo"\s*:\s*"/.exec(args); if (!m) return null; let head; try { head = JSON.parse(args.slice(0, m.index).replace(/,\s*$/, '') + '}'); } catch { return null; }
+  const body = args.slice(m.index + m[0].length); let end = 0; if (typeof head.caminho !== 'string') return null;
+  for (let i = 0; i < body.length && body[i] !== '"'; i++) if (body[i] === '\\') { if (body[++i] === 'n') end = i + 1; } // uma barra escrita no texto, "\\n", não é linha nova
+  try { const t = JSON.parse(`"${body.slice(0, end)}"`); return t.trim() ? { ...head, conteudo: t } : null; } catch { return null; }
+}
+const top = t => (t.split('\n').find(l => l.trim()) || '').trim();
+const MANY = 'A resposta passou do tamanho máximo várias vezes. Peça em partes menores, ou ligue o modelo com uma conversa máxima maior';
 const total = w => w.reduce((a, m) => a + size(m), 0);
 
 /** Deixa a conversa menor que `budget` letras. Corta com folga, para não precisar cortar (e reler tudo) a cada passo. */
@@ -68,33 +79,53 @@ Você tem ferramentas para trabalhar no projeto. Regras:
 
   /** Uma tarefa inteira. `content` é o que o modelo lê. */
   async run(content) {
-    this.halted = false; this.changes = new Map(); this.wire.push({ role: 'user', content }); const emit = this.host.emit, t0 = Date.now(), past = []; let revived = 0, words = 0, fast = 0, note = '', bad = false, again = 0;
+    this.halted = false; this.changes = new Map(); this.wire.push({ role: 'user', content }); const emit = this.host.emit, t0 = Date.now(), past = []; let revived = 0, words = 0, wrote = 0, spent = 0, cuts = 0, lost = false, note = '', bad = false, again = 0, kept = 0; this.open = null;
     try {
       for (let round = 0; ; round++) {
         if (round >= 60) { note = 'Parei depois de 60 passos. Escreva "continue" para seguir'; break; }
         let r; try { r = await this.reply(); } catch (e) { if (e.big || this.halted || revived++ >= 3 || !await this.host.revive?.()) throw e; if (e.item) emit({ type: 'item', item: { id: e.item, kind: 'text', text: '' } }); if (this.halted) break; continue; } // o cluster se refez: pede de novo
-        words += r.tokens; if (r.speed) fast = r.speed;
+        words += r.tokens; if (r.speed) { wrote += r.tokens; spent += r.tokens / r.speed; }
         let { calls, text } = r; if (!calls.length && this.tools.length) { const w = T.written(text); if (w) { calls = w.calls; text = w.text; emit({ type: 'item', item: { id: r.item, kind: 'text', text } }); } }
         const said = calls.length === 1 && calls[0].name === 'rodar_comando' && spoken(calls[0].args); if (said) { calls = []; emit({ type: 'item', item: { id: r.item, kind: 'text', text: text = text.trim() ? `${text.trim()}\n\n${said}` : said } }); }
-        calls = calls.slice(0, 8).map(c => ({ id: 'c' + id(), type: 'function', function: { name: c.name, arguments: c.args || '{}' } })); let broken = new Set();
+        calls = calls.slice(0, 8).map(c => ({ id: 'c' + id(), type: 'function', function: { name: c.name, arguments: c.args || '{}' } })); let broken = new Set(); const part = new Set();
+        if (r.finish === 'length') for (const c of calls) if (c.function.name === 'criar_arquivo') { const got = this.partial(c.function.arguments); if (got) { c.function.arguments = JSON.stringify(got); part.add(c.id); kept++; } } // o que já chegou não se perde
         for (const c of calls) { try { const a = JSON.parse(c.function.arguments); if (!a || typeof a !== 'object' || Array.isArray(a)) throw 0; } catch { c.function.arguments = '{}'; broken.add(c.id); } } // o motor recusa a conversa se o pedido guardado for inválido
         if (text.trim() || calls.length) this.wire.push({ role: 'assistant', content: text, ...(calls.length ? { tool_calls: calls } : {}) });
         if (this.halted) { for (const c of calls) this.wire.push({ role: 'tool', tool_call_id: c.id, content: 'Interrompido pela pessoa.' }); break; }
-        if (!calls.length) { if (r.finish === 'length') note = 'A resposta bateu no tamanho máximo'; else if (!text.trim() || (this.tools.length && promise(text))) { if (again++ < 2) { this.wire.push({ role: 'user', content: text.trim() ? 'Faça agora, usando as ferramentas. Não só diga o que vai fazer.' : 'Continue. Se já terminou, diga em poucas linhas o que foi feito.' }); continue; } if (!text.trim()) note = 'O modelo terminou sem resposta'; } break; }
+        const good = calls.filter(c => !broken.has(c.id)).map(c => c.function.name); if (good.length) cuts = 0; if (part.size) lost = true; else if (good.some(x => /^(criar|editar|rodar)_/.test(x))) lost = false;
+        // o oMLX joga fora o pedido cortado: o que ele escreveu e não chegou é o que faz os tokens passarem das letras
+        if (r.finish === 'length' && (broken.size || !calls.length)) { cuts++; lost = lost || broken.size > 0 || (text + (r.thought || '')).length < r.tokens; }
+        if (!calls.length) { if (r.finish === 'length') { if (cuts <= 3) { this.wire.push({ role: 'user', content: this.tools.length ? await this.resume(r.cap) : 'Sua resposta foi cortada no tamanho máximo. Continue exatamente de onde parou, sem repetir nem comentar.' }); continue; } note = MANY; } else if (!text.trim() || (this.tools.length && (lost || promise(text)))) { if (again++ < 2) { this.wire.push({ role: 'user', content: lost ? await this.resume(r.cap) : text.trim() ? 'Faça agora, usando as ferramentas. Não só diga o que vai fazer.' : 'Continue. Se já terminou, diga em poucas linhas o que foi feito.' }); continue; } if (!text.trim()) note = 'O modelo terminou sem resposta'; } break; }
         for (const c of calls) {
           const key = c.function.name + c.function.arguments, same = past.slice(-6).filter(k => k === key).length; past.push(key);
-          const out = this.halted ? 'Interrompido pela pessoa.' : broken.has(c.id) ? (r.finish === 'length' ? 'O pedido ficou grande demais e foi cortado. Faça em partes menores.' : 'O pedido veio com JSON inválido. Mande de novo.') : same >= 2 ? 'Você já fez esta mesma chamada e o resultado não muda. Tente outra coisa ou explique à pessoa o que está impedindo.' : await this.perform(c);
+          const out = this.halted ? 'Interrompido pela pessoa.' : broken.has(c.id) ? (r.finish === 'length' ? await this.resume(r.cap) : 'O pedido veio com JSON inválido. Mande de novo.') : same >= 2 ? 'Você já fez esta mesma chamada e o resultado não muda. Tente outra coisa ou explique à pessoa o que está impedindo.' : await this.perform(c, part.has(c.id) && r.cap);
           this.wire.push({ role: 'tool', tool_call_id: c.id, content: out });
         }
+        if (cuts > 3 || kept > 12) { note = MANY; break; }
         if (past.length >= 5 && past.slice(-5).every(k => k === past.at(-1))) { note = 'O modelo ficou repetindo o mesmo passo, então parei'; bad = true; break; }
         if (this.halted) break;
       }
     } catch (e) { note = e.message; bad = true; }
+    if (!note && lost) note = this.open ? `${this.project.rel(this.open)} pode estar incompleto. Escreva "continue" para terminar` : 'Uma parte passou do tamanho máximo e não foi gravada. Escreva "continue" para tentar de novo';
     if (this.halted) note = 'Interrompido'; this.waiting = null;
     const files = [...this.changes].filter(([, c]) => c.before !== c.after).map(([abs, c]) => { const d = T.diff(c.before || '', c.after || ''); return { path: this.project.rel(abs), add: d.add, del: d.del, fresh: c.before === null }; });
-    const n = v => v.toFixed(1).replace('.', ','), secs = (Date.now() - t0) / 1000;
+    const n = v => v.toFixed(1).replace('.', ','), fast = spent && wrote / spent, secs = (Date.now() - t0) / 1000;
     emit({ type: 'item', item: { id: id(), kind: 'end', bad, files, note: [note, fast && `${n(fast)} tokens/s, ${words} tokens`, secs >= 60 ? `${secs / 60 | 0} min ${Math.round(secs % 60)} s` : `${Math.round(secs)} s`].filter(Boolean).join(' · ') } });
     return { changes: this.changes, note, bad };
+  }
+
+  /** O pedido de criar arquivo que veio cortado, se dá para gravar o que chegou: só em arquivo novo ou que já está sendo escrito em partes. */
+  partial(args) {
+    const got = rescue(args); if (!got) return null;
+    try { const abs = this.project.resolve(got.caminho); return !fs.existsSync(abs) || got.continuar === true && this.seen.has(abs) || this.grows(abs, got.conteudo) ? got : null; } catch { return null; }
+  }
+  /** A próxima parte de um arquivo cortado, mesmo que o modelo esqueça o "continuar". Se começa igual ao arquivo, é ele inteiro de novo. */
+  grows(abs, text) { const c = this.open === abs && this.changes.get(abs); return !!c && top(c.after) !== top(text); }
+
+  /** O recado depois de um corte: onde o arquivo parou ou, se nada foi gravado, como mandar em partes. */
+  async resume(cap) {
+    const t = this.open && await this.host.read(this.open).catch(() => null); if (!t) return cutoff(cap); const l = t.trimEnd().split('\n');
+    return `Sua resposta passou do tamanho máximo. O arquivo ${this.project.rel(this.open)} está gravado até a linha ${l.length}, e termina assim:\n${l.slice(-4).join('\n').slice(-600)}\n\nNão mande de novo o que já está gravado. Se falta alguma coisa, mande agora criar_arquivo com continuar: true e só o que vem depois disso. Se não falta nada, diga que terminou.`;
   }
 
   async reply() {
@@ -103,14 +134,15 @@ Você tem ferramentas para trabalhar no projeto. Regras:
     for (let go = 0; go < 4; go++) {
       const item = id(), mind = id(); this.wire = fit(this.wire, budget); let said = false, thought = false, last = 0;
       const chars = fixed + total(this.wire); if (this.halted) return { calls: [], text: '', tokens: 0, item };
-      this.live = this.api.stream([head, ...this.wire], { tools, effort, max: room,
+      const cap = Math.max(room, Math.min(32768, context / 2 | 0, context - chars / this.ratio * 1.05 - 300 | 0)); // todo o espaço que sobra: um arquivo grande não cabe em 8 mil
+      this.live = this.api.stream([head, ...this.wire], { tools, effort, think: room, max: cap,
         onText: t => { if (!said) { if (!t.trim()) return; said = true; emit({ type: 'item', item: { id: item, kind: 'text', text: '' } }); } emit({ type: 'delta', id: item, text: t }); },
         onThought: t => { if (!thought) { thought = true; emit({ type: 'item', item: { id: mind, kind: 'thought', text: '' } }); } emit({ type: 'delta', id: mind, text: t }); },
         onPace: p => { if (Date.now() - last > 250) { last = Date.now(); emit({ type: 'pace', text: this.api.pace(p) }); } },
         onCall: c => { if (Date.now() - last > 250) { last = Date.now(); emit({ type: 'pace', text: `Preparando ${/^(criar|editar)/.test(c.name) ? 'a mudança' : 'o próximo passo'}, ${c.args.length} letras` }); } } });
       try {
         const r = await this.live.promise; if (r.used) { this.full = Math.min(1, r.used / context); const read = r.used - r.tokens; if (read > 500) this.ratio = Math.max(2, Math.min(4, chars / read * 0.95)); emit({ type: 'full', value: this.full }); }
-        return { ...r, item };
+        return { ...r, item, cap };
       } catch (e) { lost = e; if (said) e.item = item; if (!e.big) throw e; budget = Math.min(budget, chars - fixed) * 0.55; } finally { this.live = null; }
     }
     throw lost;
@@ -121,13 +153,13 @@ Você tem ferramentas para trabalhar no projeto. Regras:
     const d = await new Promise(k => { this.answer = k; }); this.answer = null; this.waiting = null; return d;
   }
 
-  async perform(c) {
+  async perform(c, cap = 0) {
     const name = c.function.name, a = JSON.parse(c.function.arguments), p = this.project, context = this.api.info()?.context || 8192, most = Math.max(2500, Math.min(40_000, context * 0.7 | 0)), git = this.host.trusted();
     const item = { id: id(), kind: 'tool', name, target: String(a.caminho ?? a.padrao ?? a.texto ?? a.comando ?? a.busca ?? a.endereco ?? (name === 'ver_conversas' ? [a.procurar, a.id, !a.procurar && !a.id && 'lista'].filter(Boolean).join(', ') : null) ?? (a.parte && [a.parte, a.procurar].filter(Boolean).join(', ')) ?? a.nome ?? '').slice(0, 4000), state: 'running' }, show = o => { Object.assign(item, o); this.host.emit({ type: 'item', item: { ...item } }); };
     try {
       if (!this.tools.some(t => t.function.name === name)) T.NAMES.has(name) ? fail('Agora você só pode ler.') : fail(`A ferramenta ${name} não existe. Use uma destas: ${this.tools.map(t => t.function.name).join(', ')}.`);
       if (name === 'rodar_comando') return await this.command(a.comando, item, show, most);
-      if (name === 'editar_arquivo' || name === 'criar_arquivo') return await this.write(name, a, item, show);
+      if (name === 'editar_arquivo' || name === 'criar_arquivo') return await this.write(name, a, item, show, cap);
       show({}); let r;
       if (name === 'ver_conversas') r = await this.host.chats(a, most, () => this.halted);
       if (name === 'ver_monitormac') { const t = await this.host.monitor(String(a.parte || 'resumo'), String(a.procurar || '')); r = { out: t, sum: '' }; }
@@ -147,13 +179,13 @@ Você tem ferramentas para trabalhar no projeto. Regras:
     } catch (e) { const why = e instanceof T.ToolError ? e.message : `Não deu certo: ${e.message}`; show({ state: 'failed', sum: why }); return 'Erro: ' + why; }
   }
 
-  async write(name, a, item, show) {
+  async write(name, a, item, show, cap = 0) {
     const p = this.project, abs = p.resolve(a.caminho), rel = p.rel(abs), there = fs.existsSync(abs); item.path = rel;
     const real = T.Project.real(abs); // sem atalhos: um link não esconde uma pasta delicada
     if (CLOSED.test(real)) fail('Não mexo dentro da pasta .git.');
-    const before = there ? await this.host.read(abs) : null; let after;
+    const before = there ? await this.host.read(abs) : null; let after, more = false;
     if (name === 'editar_arquivo') { if (!there) fail('Esse arquivo não existe. Use criar_arquivo.'); after = T.replace(before, a.antigo, a.novo, a.todos === true); }
-    else { if (typeof a.conteudo !== 'string') fail('Faltou o conteúdo.'); if (there && !this.seen.has(abs)) fail('Esse arquivo já existe. Leia antes, ou use editar_arquivo.'); after = a.conteudo; if (before === after) fail('O arquivo já está assim.'); }
+    else { if (typeof a.conteudo !== 'string') fail('Faltou o conteúdo.'); if (there && !this.seen.has(abs)) fail('Esse arquivo já existe. Leia antes, ou use editar_arquivo.'); more = there && (a.continuar === true || this.grows(abs, a.conteudo)); after = more ? before + (!before || before.endsWith('\n') ? '' : '\n') + a.conteudo : a.conteudo; if (before === after) fail('O arquivo já está assim.'); }
     const d = T.diff(before || '', after), sum = `+${d.add} −${d.del}`; Object.assign(item, { diff: d.lines, more: d.more, sum, fresh: !there });
     this.host.preview?.(item.id, rel, before || '', after);
     if (this.way !== 'full' && (this.way !== 'editar' || CAREFUL.test(real))) {
@@ -163,9 +195,10 @@ Você tem ferramentas para trabalhar no projeto. Regras:
     const now = fs.existsSync(p.resolve(a.caminho)) ? await this.host.read(abs) : null; if (now !== before) fail('O arquivo mudou enquanto isso. Leia de novo antes de editar.');
     const known = new Set(this.host.errors(abs).filter(x => x.error).map(x => x.text)); await this.host.write(abs, after); p.cache = null; this.seen.add(abs);
     const old = this.changes.get(abs); this.changes.set(abs, { before: old ? old.before : before, after }); show({ state: 'done', warn: null });
+    if (cap) { this.open = abs; return await this.resume(cap); } // pela metade: os erros do editor ainda não dizem nada
     await this.host.settle?.(abs); const fresh = this.host.errors(abs).filter(x => x.error && !known.has(x.text)).slice(0, 8);
     if (fresh.length) show({ errors: fresh.length });
-    return `Pronto, ${there ? 'alterado' : 'criado'}: ${rel} (${sum}).` + (fresh.length ? `\nDepois desta mudança o editor aponta erros:\n${fresh.map(x => `linha ${x.line}: ${x.text}`).join('\n')}` : '');
+    return `Pronto, ${more ? 'acrescentado no fim' : there ? 'alterado' : 'criado'}: ${rel} (${sum}).` + (fresh.length ? `\nDepois desta mudança o editor aponta erros:\n${fresh.map(x => `linha ${x.line}: ${x.text}`).join('\n')}` : '');
   }
 
   no(r, what) { return r.halted ? 'Interrompido pela pessoa.' : `A pessoa não autorizou ${what}.` + (r.note ? ` Ela disse: ${r.note}` : ' Não tente a mesma coisa de novo. Siga de outro jeito ou pergunte o que ela prefere.'); }
@@ -204,4 +237,4 @@ async function attach(text, project, read, most) {
   return { content: out.length ? `${text}\n\n${out.join('\n\n')}` : text, count: out.length };
 }
 
-module.exports = { enclose, spoken, Agent, fit, total, attach, MODES };
+module.exports = { enclose, spoken, rescue, Agent, fit, total, attach, MODES };

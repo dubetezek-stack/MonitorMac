@@ -1,7 +1,7 @@
 // node teste.js  confere a conversa, as ferramentas e o agente com um modelo de mentira
 const http = require('http'), fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert'), { execSync } = require('child_process');
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mcia-'))), f = path.join(tmp, 'api.json'); process.env.MACCLUSTERIA_API = f;
-const api = require('./api'), T = require('./tools'), { Agent, fit, total, attach, enclose, spoken } = require('./agent'), files = require('./anexos');
+const api = require('./api'), T = require('./tools'), { Agent, rescue, fit, total, attach, enclose, spoken } = require('./agent'), files = require('./anexos');
 const root = path.join(tmp, 'obra'), put = (p, t) => { const a = path.join(root, p); fs.mkdirSync(path.dirname(a), { recursive: true }); fs.writeFileSync(a, t); return a; }, get = p => fs.readFileSync(path.join(root, p), 'utf8');
 const user = c => ({ role: 'user', content: c }), wait = ms => new Promise(k => setTimeout(k, ms));
 
@@ -14,10 +14,11 @@ const user = c => ({ role: 'user', content: c }), wait = ms => new Promise(k => 
     const body = JSON.parse(b); asked.push({ auth: q.headers.authorization, body });
     if (mode === 'big') { mode = 'ok'; r.writeHead(400); return r.end('{"error":{"message":"request exceeds the available context size"}}'); }
     for (const m of body.messages) for (const c of m.tool_calls || []) JSON.parse(c.function.arguments);
-    const next = plan.shift() ?? 'Pronto.', parts = [];
+    let next = plan.shift() ?? 'Pronto.'; const parts = [], cut = next.cut !== undefined; if (cut) next = next.cut;
+    if (next.raw) { r.writeHead(200); return void (async () => { for (const [ms, x] of next.raw) { await new Promise(k => setTimeout(k, ms)); r.write(typeof x === 'string' ? x : `data: ${JSON.stringify(x)}\n\n`); } r.end('data: [DONE]\n\n'); })(); }
     if (typeof next === 'string') for (const c of next.match(/[\s\S]{1,5}/g) || []) parts.push({ choices: [{ delta: { content: c } }] });
     else next.forEach(([name, args], index) => { const a = typeof args === 'string' ? args : JSON.stringify(args); parts.push({ choices: [{ delta: { tool_calls: [{ index, function: { name, arguments: '' } }] } }] }); for (const c of a.match(/[\s\S]{1,9}/g) || []) parts.push({ choices: [{ delta: { tool_calls: [{ index, function: { arguments: c } }] } }] }); });
-    parts.push({ choices: [{ delta: {}, finish_reason: 'stop' }], timings: { predicted_per_second: 7.2, predicted_n: 36 } }, { choices: [], usage: { prompt_tokens: 700, completion_tokens: 36 } });
+    parts.push({ choices: [{ delta: {}, finish_reason: cut ? 'length' : 'stop' }], timings: { predicted_per_second: 7.2, predicted_n: 36 } }, { choices: [], usage: { prompt_tokens: 700, completion_tokens: 36 } });
     const all = Buffer.from(parts.map(p => `data: ${JSON.stringify(p)}\n\n`).join('') + 'data: [DONE]\n\n'); r.writeHead(200);
     if (mode === 'slow') { r.write(all.subarray(0, 60)); return; }
     let i = 0; const step = Math.max(7, all.length / 40 | 0), t = setInterval(() => { if (i >= all.length) { clearInterval(t); return r.end(); } r.write(all.subarray(i, i += step)); }, 0); }); }).listen(0, '127.0.0.1');
@@ -38,7 +39,13 @@ const user = c => ({ role: 'user', content: c }), wait = ms => new Promise(k => 
   assert.equal(b.model, 'gpt-oss-20b-MXFP4-Q8'); assert.equal(b.thinking_budget, 750); assert.equal(b.thinking_budget_tokens, undefined); assert.equal(o.tokens, 36); assert.ok(o.speed > 0 && o.speed !== 7.2, 'velocidade medida'); plan = [[['ler_arquivo<|channel|>commentary', { caminho: 'a' }]]]; assert.equal((await api.stream([user('oi')]).promise).calls[0].name, 'ler_arquivo');
   // motor da Meta: a velocidade também é medida aqui, e os níveis vêm do formato do Muse
   fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(old), key: 'm', model: 'Muse', motor: 'meta', formato: `reasoning_effort in ['low', 'medium', 'high', 'xhigh']` })); assert.deepEqual((await api.levels()).map(x => x.id), ['low', 'medium', 'high', 'xhigh']);
-  plan = ['uma resposta comprida o bastante para medir o tempo dela']; const q = await api.stream([user('oi')], { effort: (await api.levels())[3], max: 1000 }).promise; assert.equal(asked.at(-1).body.chat_template_kwargs.reasoning_effort, 'xhigh'); assert.ok(q.speed > 0 && q.speed !== 7.2, 'velocidade medida no da Meta'); fs.writeFileSync(f, old);
+  plan = ['uma resposta comprida o bastante para medir o tempo dela']; const q = await api.stream([user('oi')], { effort: (await api.levels())[3], max: 1000 }).promise; assert.equal(asked.at(-1).body.chat_template_kwargs.reasoning_effort, 'xhigh'); assert.ok(q.speed > 0 && q.speed !== 7.2, 'velocidade medida no da Meta');
+  // o oMLX fica calado enquanto escreve um arquivo: esse tempo conta
+  fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(old), key: 'o', motor: 'omlx' })); const say = (delta, finish_reason = null) => ({ choices: [{ delta, finish_reason }] }), use = (n, more) => ({ choices: [], usage: { prompt_tokens: 9, completion_tokens: n, ...more } }), call = { tool_calls: [{ index: 0, function: { name: 'x', arguments: '{}' } }] };
+  const mute = async raw => { plan = [{ raw }]; return api.stream([user('oi')]).promise; }, near = (v, want) => assert.ok(v > want * 0.6 && v < want * 1.1, `${v} perto de ${want}`);
+  near((await mute([[0, say({ content: 'Vou ' })], [5, say({ content: 'criar' })], [400, say({}, 'length')], [0, use(401)]])).speed, 1000); near((await mute([[0, say({ content: 'Vou' })], [400, say(call)], [0, say({}, 'tool_calls')], [0, use(401)]])).speed, 1000);
+  near((await mute([[0, ': keepalive 5/9\n\n'], [100, ': keepalive 9/9\n\n'], [400, say(call)], [0, say({}, 'tool_calls')], [0, use(401)]])).speed, 1000); const none = await mute([[50, say(call)], [5, say({}, 'tool_calls')], [0, use(401)]]); assert.deepEqual([none.speed, none.tokens], [0, 401], 'sem medida, não inventa');
+  assert.equal((await mute([[0, say({ content: 'a' })], [5, say({}, 'stop')], [0, use(401, { generation_tokens_per_second: 57.5 })]])).speed, 57.5); fs.writeFileSync(f, old);
   }
 
   // arquivos enviados
@@ -98,6 +105,20 @@ const user = c => ({ role: 'user', content: c }), wait = ms => new Promise(k => 
   assert.deepEqual((await ag.undo(one.changes)).back, ['src/soma.js']); assert.match(get('src/soma.js'), /a - b/);
   reply = () => ({ ok: false, note: 'use outra conta' }); start([[edit], 'Certo.']); await ag.run('corrija'); assert.match(get('src/soma.js'), /a - b/); assert.match(last().at(-1).content, /não autorizou esta mudança\. Ela disse: use outra conta/);
   reply = x => { fs.appendFileSync(path.join(root, 'src/soma.js'), '// mudei\n'); return { ok: true }; }; start([[edit], 'Certo.']); await ag.run('corrija'); assert.match(last().at(-1).content, /mudou enquanto isso/); assert.match(get('src/soma.js'), /a - b/);
+  // resposta cortada no tamanho máximo: avisa o modelo e segue, em partes
+  reply = () => ({ ok: true }); const big = (conteudo, continuar) => [['criar_arquivo', { caminho: 'grande.css', conteudo, ...(continuar ? { continuar } : {}) }]];
+  start([{ cut: 'Vou criar.' }, big('a {}'), big('b {}\n', true), 'Pronto.']); await ag.run('crie'); assert.equal(get('grande.css'), 'a {}\nb {}\n'); assert.ok(last().some(m => m.role === 'user' && /foi cortada[\s\S]*nada dele foi gravado[\s\S]*continuar: true/.test(m.content))); assert.ok(!/tamanho/.test(items('end')[0].note)); assert.match(items('end')[0].note, /7,2 tokens\/s, 144 tokens/);
+  const meio = { cut: [['criar_arquivo', '{"caminho":"meio.css","conteudo":"a']] }; start([meio, 'Pronto.', 'Pronto.', 'Pronto.']); await ag.run('crie'); assert.ok(!fs.existsSync(path.join(root, 'meio.css'))); assert.match(last().at(-1).content, /foi cortada[\s\S]*primeiras 200 linhas/); assert.match(items('end')[0].note, /não foi gravada/);
+  let was = asked.length; start(Array(9).fill(meio)); await ag.run('crie'); assert.equal(asked.length - was, 4); assert.match(items('end')[0].note, /várias vezes/); start([meio, 'Vou dividir.', big('c {}\n'), 'Pronto.']); await ag.run('crie'); assert.ok(!/gravada|vezes/.test(items('end')[0].note)); plan = [];
+  was = asked.length; start(Array(9).fill({ cut: 'não acaba' })); await ag.run('crie'); assert.equal(asked.length - was, 4, 'não insiste para sempre'); assert.match(items('end')[0].note, /várias vezes/); plan = [];
+  // o que já chegou de um arquivo cortado fica gravado, e o modelo manda só o resto
+  assert.deepEqual(rescue('{"caminho":"a","conteudo":"x\\n\\"y\\"\\nz'), { caminho: 'a', conteudo: 'x\n"y"\n' }); for (const x of ['{"caminho":"a","conteudo":"x', '{"conteudo":"x\\ny', '{"caminho":"a', '{"caminho":"a","conteudo":"c:\\\\novo', '']) assert.equal(rescue(x), null, x);
+  const half = (file, t, more = '') => ({ cut: [['criar_arquivo', `{"caminho":"${file}",${more}"conteudo":"${t}`]] });
+  start([half('p.css', 'a {}\\nb {}\\nc {'), half('p.css', 'c {}\\nd', '"continuar":true,'), [['criar_arquivo', { caminho: 'p.css', conteudo: 'd {}\n' }]], 'Pronto.']); await ag.run('crie'); assert.equal(get('p.css'), 'a {}\nb {}\nc {}\nd {}\n'); assert.match(items('end')[0].note, /^7,2/); assert.ok(last().some(m => /gravado até a linha 2[\s\S]*b \{\}/.test(m.content))); assert.match(last().at(-1).content, /acrescentado no fim/);
+  start([half('p2.css', 'a {}\\nb'), half('p2.css', 'a {}\\nb'), 'Pronto.', 'Pronto.', 'Pronto.']); await ag.run('crie'); assert.equal(get('p2.css'), 'a {}\n', 'não repete o começo'); assert.match(items('end')[0].note, /p2\.css pode estar incompleto/);
+  const obra = get('LEIA.md'); start([half('LEIA.md', 'x\\ny'), half('../fora.css', 'x\\ny'), 'Pronto.', 'Pronto.', 'Pronto.']); await ag.run('crie'); assert.equal(get('LEIA.md'), obra, 'não troca por metade um arquivo que já existia'); assert.ok(!fs.existsSync(path.join(tmp, 'fora.css')));
+  // o limite é o que sobra da conversa, e pensar continua com o de antes
+  { const ask = async c => { link(here, c); start(['ok']); await ag.run('oi'); return asked.at(-1).body.max_tokens; }; const wide = await ask(65536), mid = await ask(32768), low = await ask(8192); assert.equal(wide, 32768); assert.ok(mid > 8192 && mid <= 16384, mid); assert.ok(low >= 2457 && low <= 4096, low); link(here); }
   // modos
   reply = () => assert.fail('não era para perguntar'); ag.mode = 'plano'; start([[edit, ['rodar_comando', { comando: 'touch x' }]], 'Plano.']); await ag.run('planeje'); assert.ok(!fs.existsSync(path.join(root, 'x'))); assert.match(last().at(-1).content, /só pode ler/); assert.equal(asked.at(-1).body.tools.length, 5);
   ag.mode = 'editar'; trust = false; start([[edit], 'ok']); await ag.run('x'); assert.match(get('src/soma.js'), /a - b/, 'pasta não confiável'); trust = true;
