@@ -26,13 +26,14 @@ enum TasksSelfTest {
 
     nonisolated static func runIfAsked() {
         let a = CommandLine.arguments
-        guard let i = a.firstIndex(where: { $0.hasPrefix("--tasks-") || $0 == "--ia-test" || $0 == "--ia-mac" || $0 == "--ia-rede" || $0 == "--ia-conversas" || $0 == "--ia-editor" || $0 == "--ia-web" || $0 == "--ia-voz" || $0 == "--ia-baixa" || $0 == "--ia-mlx" || $0 == "--ia-meta" || $0 == "--ia-duplo" || $0 == "--ia-biblioteca" || $0 == "--ia-varios" }) else { return }
+        guard let i = a.firstIndex(where: { $0.hasPrefix("--tasks-") || $0 == "--ia-test" || $0 == "--ia-mac" || $0 == "--ia-rede" || $0 == "--ia-conversas" || $0 == "--ia-editor" || $0 == "--ia-menu" || $0 == "--ia-web" || $0 == "--ia-voz" || $0 == "--ia-baixa" || $0 == "--ia-mlx" || $0 == "--ia-meta" || $0 == "--ia-duplo" || $0 == "--ia-biblioteca" || $0 == "--ia-varios" }) else { return }
         let mode = a[i], rest = Array(a[(i + 1)...])
         Task { @MainActor in
             switch mode {
             case "--tasks-test": await local(URL(fileURLWithPath: rest[0]), URL(fileURLWithPath: rest[1]), rest.dropFirst(2).map { URL(fileURLWithPath: $0) })
             case "--tasks-worker": await helper(URL(fileURLWithPath: rest[0])); return
             case "--tasks-network": await network(URL(fileURLWithPath: rest[0]), URL(fileURLWithPath: rest[1]), rest.dropFirst(2).map { URL(fileURLWithPath: $0) })
+            case "--ia-menu": await picker(URL(fileURLWithPath: rest[0]))
             case "--tasks-preview": await preview(URL(fileURLWithPath: rest[0]), rest.count > 1 ? URL(fileURLWithPath: rest[1]) : nil)
             case "--ia-test": await ai(rest)
             case "--ia-mac": await macTools(rest.first)
@@ -871,6 +872,32 @@ enum TasksSelfTest {
             for q in c.jobs { check(q.phase == .finished, "\(q.job.spec.kind.name) \(q.count(.done))/\(q.job.items.count): \(q.phase) \(q.job.items.compactMap(\.error).first ?? "")"); for k in q.cards { say("      \(k.name) [\(k.route?.name ?? "local")]: \(k.done) em \(Int(k.seconds)) s, \(k.status)") } }
         } catch { check(false, error.localizedDescription) }
     }
+
+    /// O painel de modelos na janela normal, que se redesenha a cada leitura: tem que ficar aberto e deixar escolher. Devolve a escolha da pessoa no fim.
+    static func picker(_ out: URL) async {
+        _ = NSApplication.shared; NSApp.setActivationPolicy(.accessory); NSApp.appearance = NSAppearance(named: .darkAqua); let key = "MonitorMac.AIModel", was = UserDefaults.standard.string(forKey: key); defer { UserDefaults.standard.set(was, forKey: key) }
+        try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        let store = SystemMonitorStore(), all = AIModels.shared; store.start(); TaskBrowser.shared.start(); all.scan(); AICluster.shared.refresh(); try? await Task.sleep(for: .seconds(5))
+        let size = NSSize(width: 1280, height: 860), v = NSHostingView(rootView: MainWindowView(section: .ia).environmentObject(store).environmentObject(HoverHelpStore()).preferredColorScheme(.dark).frame(width: size.width, height: size.height))
+        let w = NSWindow(contentRect: NSRect(origin: NSPoint(x: 60, y: 60), size: size), styleMask: [.titled], backing: .buffered, defer: false); w.isReleasedWhenClosed = false; w.contentView = v; w.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true); try? await Task.sleep(for: .seconds(2))
+        func click(_ w: NSWindow, _ p: NSPoint) { for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { if let e = NSEvent.mouseEvent(with: t, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { w.sendEvent(e) } } }
+        func panel() -> NSWindow? { NSApp.windows.first { $0.isVisible && String(describing: type(of: $0)).contains("Popover") } }
+        func shot(_ w: NSWindow, _ n: String) { if let v = w.contentView, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) { v.cacheDisplay(in: v.bounds, to: r); try? r.representation(using: .png, properties: [:])?.write(to: out.appendingPathComponent(n)) } }
+        let b = NSPoint(x: 660, y: 86) // o botão do modelo, na caixa de escrever
+        click(w, b); check(await wait(3) { panel() != nil }, "o painel abre na janela normal"); guard let p = panel() else { return }
+        try? await Task.sleep(for: .seconds(1)); shot(p, "menu_painel.png"); shot(w, "menu_janela.png"); let y0 = p.frame
+        var gone = false; for _ in 0..<60 { try? await Task.sleep(for: .milliseconds(100)); gone = gone || panel() !== p }; check(!gone && p.frame == y0, "fica aberto e parado por 6 s, com os gráficos mudando")
+        let names = all.ranked(fits: AICluster.shared.alone), rest = names.dropFirst(ModelPicker.top).map(\.id)
+        say("      \(names.map { "\(ChatStore.short($0.name)) [\($0.size), \($0.engine), \(AICluster.shared.place($0).place.rawValue)]" }.joined(separator: "; "))")
+        if let s = p.contentView.flatMap({ scroll($0) }), let d = s.documentView, !rest.isEmpty {
+            d.scroll(NSPoint(x: 0, y: d.isFlipped ? d.bounds.height : 0)); try? await Task.sleep(for: .milliseconds(600)); shot(p, "menu_outros.png")
+            let f = s.convert(s.bounds, to: nil); var y = f.minY + 30 // de baixo para cima, até um que dê para escolher
+            while panel() != nil, y < f.maxY - 40 { click(p, NSPoint(x: f.midX, y: y)); try? await Task.sleep(for: .milliseconds(400)); y += 30 }
+            let now = UserDefaults.standard.string(forKey: key); check(now.map(rest.contains) == true, "o clique em Outros modelos escolhe: \(names.first { $0.id == now }?.name ?? "nada")"); check(panel() == nil, "e o painel fecha"); check(!AICluster.shared.isBusy, "sem ligar nada sozinho"); shot(w, "menu_depois.png")
+        } else { check(false, "lista com Outros modelos") }
+        click(w, b); check(await wait(3) { panel() != nil }, "abre de novo"); panel()?.close(); w.close()
+    }
+    private static func scroll(_ v: NSView) -> NSScrollView? { (v as? NSScrollView) ?? v.subviews.lazy.compactMap { scroll($0) }.first }
 
     static func preview(_ out: URL, _ blend: URL?) async {
         _ = NSApplication.shared

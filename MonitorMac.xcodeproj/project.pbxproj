@@ -57,6 +57,7 @@
 		B000000000000000000000D1 /* WebTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000D1 /* WebTools.swift */; };
 		B000000000000000000000C4 /* ClusterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000C4 /* ClusterView.swift */; };
 		B000000000000000000000C6 /* AIChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000C6 /* AIChatView.swift */; };
+		B0000000000000000000E110 /* ModelPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000E110 /* ModelPicker.swift */; };
 		B000000000000000000000CB /* MessageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000CB /* MessageView.swift */; };
 		B0000000000000000000E103 /* VoiceViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000E103 /* VoiceViews.swift */; };
 		B000000000000000000000C5 /* AIView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000C5 /* AIView.swift */; };
@@ -248,6 +249,7 @@
 		F000000000000000000000D1 /* WebTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebTools.swift; sourceTree = "<group>"; };
 		F000000000000000000000C4 /* ClusterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClusterView.swift; sourceTree = "<group>"; };
 		F000000000000000000000C6 /* AIChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIChatView.swift; sourceTree = "<group>"; };
+		F0000000000000000000E110 /* ModelPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelPicker.swift; sourceTree = "<group>"; };
 		F000000000000000000000CB /* MessageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageView.swift; sourceTree = "<group>"; };
 		F0000000000000000000E103 /* VoiceViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceViews.swift; sourceTree = "<group>"; };
 		F000000000000000000000C5 /* AIView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIView.swift; sourceTree = "<group>"; };
@@ -469,6 +471,7 @@
 				F000000000000000000000E6 /* TasksView.swift */,
 				F000000000000000000000C4 /* ClusterView.swift */,
 				F000000000000000000000C6 /* AIChatView.swift */,
+				F0000000000000000000E110 /* ModelPicker.swift */,
 				F000000000000000000000CB /* MessageView.swift */,
 				F0000000000000000000E103 /* VoiceViews.swift */,
 				F000000000000000000000C5 /* AIView.swift */,
@@ -793,6 +796,7 @@
 				B000000000000000000000D1 /* WebTools.swift in Sources */,
 				B000000000000000000000C4 /* ClusterView.swift in Sources */,
 				B000000000000000000000C6 /* AIChatView.swift in Sources */,
+				B0000000000000000000E110 /* ModelPicker.swift in Sources */,
 				B000000000000000000000CB /* MessageView.swift in Sources */,
 				B0000000000000000000E103 /* VoiceViews.swift in Sources */,
 				B000000000000000000000C5 /* AIView.swift in Sources */,

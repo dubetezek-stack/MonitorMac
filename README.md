@@ -34,6 +34,7 @@ Monitor de desempenho nativo para **macOS** (Swift + SwiftUI) inspirado no **Ger
   - **Internet:** o modelo procura (DuckDuckGo) e lê páginas e PDFs públicos quando precisa, e cita o endereço. Só a busca sai dos seus Macs, e dá para desligar no botão Internet. Não abre endereços da sua rede local.
   - **As conversas em todos os aparelhos:** cada Mac e o iPhone autorizado veem as conversas de todos, ao vivo, e continuam qualquer uma. A resposta sai no aparelho onde a conversa começou; se ele estiver fora, ela passa para quem continuou. Comandos de terminal só são autorizados no próprio Mac, a menos que você libere o iPhone (abaixo) ou ligue essa opção em IA Config.
   - **Janela flutuante:** o chat em uma janela pequena, na frente das outras telas. Abre pelo chat ou pela barra de menus.
+  - **Painel de modelos:** clique no nome do modelo, na caixa de mensagem. Cada um mostra o motor, a quantização, o tamanho, a data e em quais Macs roda. Ali também se escolhem os Macs e o tamanho da conversa. No iPhone, a tela *Modelos* mostra o mesmo, com filtro por motor, e liga ou desliga o modelo de cada Mac.
   - **Escolha dos Macs:** automático (o mínimo, mais rápido) ou todos os que você marcar.
   - **Modo Full:** com *Usar o Mac* ligado, o botão Full deixa a IA rodar comandos neste Mac sem perguntar, até terminar a tarefa. Vem desligado e pede confirmação na primeira vez. Mesmo nele, os comandos mais óbvios de apagar o disco ou a pasta pessoal inteira perguntam. Pedidos de outro Mac só rodam sozinhos se *Deixar outro aparelho autorizar comandos* também estiver ligado.
   - **Comandos pelo iPhone:** na conversa, toque em **+** e em *Comandos no Mac*. Em cada Mac você escolhe: autorizar só no Mac (o padrão), autorizar daqui, um por um, ou Full, sem perguntar. Dar mais permissão pede o Face ID ou o código do iPhone, vale só para o que esse iPhone pedir, e o Mac avisa. Vale também para as conversas do Antigravity e do VS Code abertos nesse Mac. Em IA Config dá para tirar.
@@ -71,8 +72,8 @@ Monitor de desempenho nativo para **macOS** (Swift + SwiftUI) inspirado no **Ger
 
 ### Opção 1: Instalador `.dmg` ou `.pkg`
 Baixe a versão mais recente na aba **Releases** do GitHub:
-- **`MonitorMac-2.9.1.dmg`**: arraste `MonitorMac.app` para `Applications`.
-- **`MonitorMac-2.9.1.pkg`**: assistente padrão do macOS (fecha a versão antiga, substitui `/Applications/MonitorMac.app`, aceita Touch ID e abre a nova versão automaticamente).
+- **`MonitorMac-2.9.2.dmg`**: arraste `MonitorMac.app` para `Applications`.
+- **`MonitorMac-2.9.2.pkg`**: assistente padrão do macOS (fecha a versão antiga, substitui `/Applications/MonitorMac.app`, aceita Touch ID e abre a nova versão automaticamente).
 
 > Como o app é assinado localmente (ad-hoc), na primeira abertura no macOS pode ser necessário clicar com o botão direito → **Abrir** (ou permitir em *Ajustes do Sistema → Privacidade e Segurança*).
 
@@ -90,7 +91,7 @@ open MonitorMac.xcodeproj
 
 # Gerar app Release + instaladores DMG e PKG em dist/
 chmod +x scripts/build_installer.sh
-./scripts/build_installer.sh 2.9.1
+./scripts/build_installer.sh 2.9.2
 ```
 
 ### App para iPhone / iPad (`iPhone Monitor`)

@@ -23,6 +23,8 @@ struct AIChatView: View {
     @State private var only: String? // mostrar só as conversas deste aparelho
     @State private var erase: UUID?
     @State private var askFull = false
+    @State private var choosing = false // painel de modelos aberto
+    @State private var shut = Date.distantPast
     @AppStorage("MonitorMac.AIFullOK") private var fullOK = false
     /// Janela flutuante: larga, a lista fica ao lado; estreita, a lista e a conversa se revezam.
     @AppStorage("MonitorMac.ChatPanelList") private var beside = true
@@ -171,6 +173,9 @@ struct AIChatView: View {
             if let n = note ?? chat.notice ?? voice.problem { TaskNote(n, AppTheme.thermalOrange) }
             TextField("Pergunte alguma coisa", text: $text, axis: .vertical).textFieldStyle(.plain).font(.system(size: 14.5)).lineLimit(1...9).focused($typing).onSubmit(send)
             ViewThatFits(in: .horizontal) { if !small { controls(names: true) }; controls(names: false); controls(names: false, tight: true) }
+                // Preso à linha inteira, e não ao botão: a linha troca de versão quando a largura muda, e levaria o painel junto.
+                .popover(isPresented: $choosing, attachmentAnchor: .rect(.rect(CGRect(x: 36, y: 0, width: 150, height: 26))), arrowEdge: .top) { ModelPicker(model: model, far: far, choose: choose, power: { power() }, openCluster: openCluster, close: { choosing = false }) }
+                .onChange(of: choosing) { if !choosing { shut = Date() } }
         }
         .padding(13).background(AppTheme.bgCard).clipShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).stroke(typing ? AppTheme.cpuPerf.opacity(0.55) : AppTheme.borderHairline, lineWidth: 1))
@@ -197,31 +202,18 @@ struct AIChatView: View {
     private var ready: Bool { (model != nil || chat.canAsk) && !chat.queued && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     private func modelMenu(_ tight: Bool) -> some View {
-        Menu {
-            if !remote.order.isEmpty { Section("Já ligado em outro Mac") { ForEach(remote.order, id: \.self) { id in Button { if cluster.isBusy || rests { cluster.stop() }; remote.picked = id } label: { Text("\(ChatStore.short(remote.offers[id]?.model ?? "")) no \(remote.name(id))"); if far == id { Image(systemName: "checkmark") } } } } }
-            let order = models.ranked(fits: alone), first = order.prefix(5), others = order.dropFirst(5)
-            ForEach(first) { item($0) }
-            if !others.isEmpty { Menu("Outros modelos") { ForEach(Array(others)) { item($0) } } }
-            Divider()
-            if cluster.isBusy { Button("Desligar o modelo e liberar memória") { chat.unqueue(); cluster.stop() } } else if model != nil { Button("Ligar agora") { power() } }
-            macsMenu
-            Button("Modelos e Macs", action: openCluster)
-        } label: {
-            HStack(spacing: 6) { Circle().fill(cluster.isOn || far != nil ? AppTheme.gpuDevice : cluster.isBusy ? AppTheme.cpuSuper : rests ? AppTheme.cpuPerf : AppTheme.textMuted).frame(width: 7, height: 7).help(rests ? "Em descanso: a memória está livre, e o modelo volta quando você escrever" : ""); Text(far.flatMap { remote.offers[$0] }.map { ChatStore.short($0.model) } ?? model.map { ChatStore.short($0.name) } ?? "Nenhum modelo").lineLimit(1).frame(maxWidth: tight ? 84 : nil); if !tight, let e = far.map({ remote.offers[$0]?.engine }) ?? model?.engine { Text(e).font(.system(size: 9.5, weight: .semibold)).foregroundStyle(e == "oMLX" ? AppTheme.memoryPurple : AppTheme.cpuPerf).padding(.horizontal, 5).padding(.vertical, 1.5).background((e == "oMLX" ? AppTheme.memoryPurple : AppTheme.cpuPerf).opacity(0.15)).clipShape(Capsule()).help("Motor \(e)") }; if let far, !small { Text("no \(remote.name(far))").foregroundStyle(AppTheme.cpuPerf).lineLimit(1) }; if !tight, cluster.isOn && cluster.parts.count > 1 { Text("\(cluster.parts.count) Macs").foregroundStyle(AppTheme.cpuPerf) }; Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)) }
-                .font(.system(size: 12, weight: .medium)).padding(.horizontal, 10).frame(height: 26).background(Color.white.opacity(0.06)).clipShape(Capsule()).contentShape(Capsule())
-        }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().foregroundStyle(AppTheme.textPrimary)
-    }
-    private func item(_ m: AIModel) -> some View { Button { choose(m) } label: { Text("\(m.name)  (\(m.home.map { "copia de \($0.name)" } ?? (alone(m) ? "neste Mac" : "no cluster")), \(m.engine))"); if m == model && far == nil { Image(systemName: "checkmark") } } }
-    /// Quantos Macs usar: o app escolhe, ou a pessoa.
-    @ViewBuilder private var macsMenu: some View {
-        let known = peers.list.filter { $0.outboundSecret != nil && !$0.isPhone }, use = cluster.chosen
-        if !known.isEmpty {
-            Menu(cluster.useAll ? "Macs: \(use.count + 1) escolhidos" : "Macs: automático") {
-                Button { cluster.gather(all: false) } label: { Text("Automático: o mínimo, mais rápido"); if !cluster.useAll { Image(systemName: "checkmark") } }
-                Button { cluster.gather(all: true, known.map(\.id)) } label: { Text("Todos os \(known.count + 1): soma mais memória, responde mais devagar"); if cluster.useAll && use.count == known.count { Image(systemName: "checkmark") } }
-                Section("Escolher") { ForEach(known) { p in Button { let on = use.contains(p.id); cluster.gather(all: true, cluster.useAll ? (on ? use.filter { $0 != p.id } : use + [p.id]) : [p.id]) } label: { Text("Este Mac e \(p.name)"); if cluster.useAll && use.contains(p.id) { Image(systemName: "checkmark") } } } }
-            }.disabled(chat.working)
-        }
+        Button { if Date().timeIntervalSince(shut) > 0.25 { choosing = true } } label: { // o clique que fecha o painel também chega aqui
+            let o = far.flatMap { remote.offers[$0] }, e = far != nil ? o?.engine.flatMap(AIMotor.init(rawValue:)) : model?.motor
+            HStack(spacing: 6) {
+                Circle().fill(cluster.isOn || far != nil ? AppTheme.gpuDevice : cluster.isBusy ? AppTheme.cpuSuper : rests ? AppTheme.cpuPerf : AppTheme.textMuted).frame(width: 7, height: 7).help(rests ? "Em descanso: a memória está livre, e o modelo volta quando você escrever" : "")
+                Text((o?.model ?? model?.name).map(ChatStore.short) ?? "Nenhum modelo").lineLimit(1).frame(maxWidth: tight ? 84 : nil)
+                if !tight, !small, far == nil, let z = model?.size, !z.isEmpty { AIView.tag(z, AppTheme.textSecondary) }
+                if !tight, let e { AIView.tag(e) }
+                if let far, !small { Text("no \(remote.name(far))").foregroundStyle(AppTheme.cpuPerf).lineLimit(1) }
+                if !tight, cluster.isOn && cluster.parts.count > 1 { Text("\(cluster.parts.count) Macs").foregroundStyle(AppTheme.cpuPerf) }
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
+            }.font(.system(size: 12, weight: .medium)).padding(.horizontal, 10).frame(height: 26).background(Color.white.opacity(choosing ? 0.13 : 0.06)).clipShape(Capsule()).contentShape(Capsule())
+        }.buttonStyle(.plain).fixedSize().foregroundStyle(AppTheme.textPrimary).help("Escolher o modelo e os Macs")
     }
     private func chip(_ t: String, icon: String, on: Bool, tint: Color = AppTheme.cpuPerf, names: Bool, tight: Bool) -> some View { HStack(spacing: 5) { Image(systemName: icon); if names { Text(t).lineLimit(1).fixedSize() } }.font(.system(size: 12, weight: .medium)).foregroundStyle(on ? tint : AppTheme.textSecondary).padding(.horizontal, tight ? 7 : 10).frame(height: 26).background(on ? tint.opacity(0.16) : Color.white.opacity(0.06)).clipShape(Capsule()).contentShape(Capsule()).accessibilityLabel(t).accessibilityAddTraits(on ? .isSelected : []) }
     private func round(_ icon: String, _ label: String, _ c: Color, _ go: @escaping () -> Void) -> some View { Button(action: go) { Image(systemName: icon).font(.system(size: 13, weight: .bold)).foregroundStyle(.white).frame(width: 30, height: 30).background(c).clipShape(Circle()) }.buttonStyle(.plain).accessibilityLabel(label) }

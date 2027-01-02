@@ -4,6 +4,8 @@ import Foundation
 enum AIMotor: String {
     case llama = "llama.cpp", mlx = "oMLX", meta = "Meta"
     init(_ path: String) { switch (path as NSString).pathExtension.lowercased() { case "gguf": self = .llama; case "pte": self = .meta; default: self = .mlx } }
+    /// Instalado neste Mac e pronto para abrir um modelo.
+    @MainActor var ready: Bool { switch self { case .llama: return AIFiles.engineVersion != nil; case .mlx: return OMLX.shared.ready; case .meta: return MetaMotor.shared.ready && MetaMotor.fits } }
 }
 
 /// Motor da Meta (muse-inference, licença Apache 2.0): abre o Muse 1.5 no formato .pte, em um Mac só.

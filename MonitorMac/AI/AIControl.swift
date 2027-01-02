@@ -108,7 +108,7 @@ final class AIControl {
         func names(_ x: Any?) -> [String] { (x as? [[String: Any]] ?? []).compactMap { $0["nome"] as? String } }
         return AIMenu(state: s["estado"] as? String ?? "", text: s["texto"] as? String, model: (s["modelo"] as? String).map(Self.tag), busy: busy, items: all.compactMap { m in
             guard let id = m["id"] as? String, let n = m["nome"] as? String, let b = m["bytes"] as? Int64 else { return nil }
-            return AIMenu.Item(id: Self.tag(id), name: n, bytes: b, engine: m["motor"] as? String ?? "", place: m["onde"] as? String ?? "", macs: names(s["modelo"] as? String == id ? s["macs"] : m["macs"]), born: m["lancado"] as? String)
+            return AIMenu.Item(id: Self.tag(id), name: n, bytes: b, engine: m["motor"] as? String ?? "", place: m["onde"] as? String ?? "", macs: names(s["modelo"] as? String == id ? s["macs"] : m["macs"]), born: m["lancado"] as? String, size: m["tamanho"] as? String, quick: m["rapido"] as? Bool, why: (m["motivo"] as? String).flatMap { $0.isEmpty ? nil : $0 })
         }, rests: cluster.resting.map { Self.tag($0.id) })
     }
     func power(tag t: String) throws {
@@ -142,10 +142,10 @@ final class AIControl {
         switch cluster.state { case .off: out["estado"] = "desligado"; case .starting(let s): out["estado"] = "ligando"; out["texto"] = s; case .on: out["estado"] = "ligado"; case .failed(let s): out["estado"] = "falhou"; out["texto"] = s }
         if let m = cluster.resting { out["descansando"] = m.id }; out["descanso"] = cluster.rest
         if cluster.isBusy, let m = cluster.model { out["modelo"] = m.id; out["macs"] = shares(cluster.loads, cluster.parts.map(\.id)) }
-        let waiting = ids.contains { cluster.memory[$0] == nil } // Mac dormindo ou ainda sem resposta: não dá para dizer que não cabe
         out["modelos"] = models.ranked(fits: cluster.alone).map { m -> [String: Any] in // os mais usados primeiro
-            let one = cluster.alone(m), plan = one && !cluster.useAll ? [TaskQueue.localID: AICluster.need(m, context: cluster.context)] : cluster.plan(m, ids)
-            return ["id": m.id, "nome": m.name, "bytes": m.bytes, "motor": m.engine, "lancado": models.born(m)?.text ?? "", "tamanho": m.size, "vezes": models.uses[m.name]?.count ?? 0, "origem": m.home?.name ?? "", "onde": one ? "este" : m.splits && (plan != nil || waiting) ? "cluster" : "nao", "macs": plan.map { shares($0, [TaskQueue.localID] + ids) } ?? []]
+            let w = cluster.place(m)
+            var why: String?; if !m.motor.ready { why = m.motor == .meta && !MetaMotor.fits ? "O motor da Meta pede o macOS 26.2" : "Falta instalar o motor \(m.motor == .meta ? "da Meta" : m.engine) neste Mac" } else if w.place == .no, !m.splits { why = "Não cabe neste Mac, e este formato não divide" }
+            return ["id": m.id, "rapido": m.quick, "motivo": why ?? "", "nome": m.name, "bytes": m.bytes, "motor": m.engine, "lancado": models.born(m)?.text ?? "", "tamanho": m.size, "vezes": models.uses[m.name]?.count ?? 0, "origem": m.home?.name ?? "", "onde": w.place.rawValue, "macs": w.shares.map { ["nome": names[$0.id] ?? "Mac", "bytes": $0.bytes] as [String: Any] }]
         }
         return out
     }

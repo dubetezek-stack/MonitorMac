@@ -45,12 +45,14 @@ struct PhoneChatView: View {
     private var status: (String, Color) {
         if chat.asking != nil { return ("esperando a sua resposta", AppTheme.cpuSuper) }; if chat.writing { return (chat.pace.map { "respondendo, \($0.short)" } ?? "respondendo", AppTheme.gpuDevice) }; if chat.queued { return (chat.farStatus ?? "esperando um modelo", AppTheme.textSecondary) }
         if let p = chat.farPlace { return chat.reachable ? ("no \(Look.short(p)), no ar", AppTheme.textSecondary) : ("\(Look.short(p)) está fora do ar", AppTheme.cpuSuper) }
-        if let id = remote.chosen, let o = remote.offers[id] { return (o.rests == true ? "\(ChatStore.short(o.model)), em descanso" : "\(ChatStore.short(o.model)), \(o.macs.count) \(o.macs.count == 1 ? "Mac" : "Macs")\(o.engine.map { ", \($0)" } ?? "")", AppTheme.textSecondary) }; return ("nenhum modelo ligado", AppTheme.textSecondary)
+        if let id = remote.chosen, let o = remote.offers[id] { return (o.rests == true ? "\(ChatStore.short(o.model)), em descanso" : ChatStore.short(o.model), AppTheme.textSecondary) }; return ("nenhum modelo ligado", AppTheme.textSecondary)
     }
+    /// O motor de quem vai responder, quando é isso que o cabeçalho mostra.
+    private var engine: String? { chat.asking == nil && !chat.writing && !chat.queued && chat.farPlace == nil ? remote.chosen.flatMap { remote.offers[$0]?.engine } : nil }
     private var header: some View {
         HStack(spacing: 10) {
             DeviceFace(name: chat.farPlace ?? "iPhone", size: 34)
-            VStack(alignment: .leading, spacing: 0) { Text(chat.conversation?.title ?? "Conversa nova").font(.system(size: 16, weight: .semibold)).foregroundStyle(AppTheme.textPrimary); Text(status.0).font(.system(size: 12.5)).foregroundStyle(status.1).contentTransition(.opacity) }.lineLimit(1)
+            VStack(alignment: .leading, spacing: 0) { Text(chat.conversation?.title ?? "Conversa nova").font(.system(size: 16, weight: .semibold)).foregroundStyle(AppTheme.textPrimary); HStack(spacing: 5) { Text(status.0).font(.system(size: 12.5)).foregroundStyle(status.1).contentTransition(.opacity); if let e = engine { ModelTag(engine: e, size: 10) } } }.lineLimit(1)
         }.frame(maxWidth: 250, alignment: .leading).accessibilityElement(children: .combine)
     }
     private var options: some View {

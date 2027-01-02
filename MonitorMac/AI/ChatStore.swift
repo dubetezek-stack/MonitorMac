@@ -149,7 +149,7 @@ final class ChatStore: ObservableObject {
     #endif
     private static func load(_ f: URL) -> [Conversation] { (try? Data(contentsOf: f)).flatMap { try? JSONDecoder().decode([Conversation].self, from: $0) } ?? [] }
     /// "Qwen4-35B-A3B-UD-Q4_K_M" → "Qwen4 35B A3B"
-    static func short(_ n: String) -> String { n.replacingOccurrences(of: #"[-_.](UD|Q\d|IQ\d|BF16|F16|it|Instruct).*$"#, with: "", options: [.regularExpression, .caseInsensitive]).replacingOccurrences(of: "-", with: " ") }
+    static func short(_ n: String) -> String { n.replacingOccurrences(of: #"[-_.](UD|Q\d|IQ\d|oQ\d|BF16|F16|MLX|\d+bit|it|Instruct).*$"#, with: "", options: [.regularExpression, .caseInsensitive]).replacingOccurrences(of: "-", with: " ") }
     var conversation: Conversation? { all.first { $0.id == current } }
 
     /// Conversas de antes desta versão são deste aparelho.

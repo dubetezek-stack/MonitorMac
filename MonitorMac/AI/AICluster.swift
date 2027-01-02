@@ -219,6 +219,13 @@ final class AICluster: ObservableObject {
         if restart, isBusy, let m = model, before != (useAll, chosen) { power(m) }
     }
     func alone(_ m: AIModel) -> Bool { Self.need(m, context: context) <= (most(TaskQueue.localID) ?? 0) - Self.margin(m.motor) }
+    /// Onde o modelo roda do jeito que está escolhido agora, e quanto vai para cada Mac. `no`: falta memória, ou o formato não divide.
+    enum Place: String { case here = "este", cluster, no = "nao" }
+    func place(_ m: AIModel) -> (place: Place, shares: [(id: String, bytes: Int64)]) {
+        let here = TaskQueue.localID, ids = chosen, one = alone(m), plan = one && !useAll ? [here: Self.need(m, context: context)] : plan(m, ids)
+        let waiting = ids.contains { memory[$0] == nil } // Mac dormindo ou ainda sem resposta: não dá para dizer que não cabe
+        return (one ? .here : m.splits && (plan != nil || waiting) ? .cluster : .no, ([here] + ids).compactMap { id in plan?[id].map { (id, $0) } })
+    }
     /// Liga com os Macs marcados. Se cabe só neste, nem acorda os outros.
     func power(_ m: AIModel) { start(m, with: alone(m) && !useAll ? [] : chosen) }
 

@@ -229,6 +229,19 @@ enum Formatters {
     }
 }
 
+extension AppTheme {
+    /// Cada motor de IA tem a sua cor, igual no Mac, no iPhone e na extensão.
+    static func engine(_ n: String) -> Color { n == "oMLX" ? memoryPurple : n == "Meta" ? gpuDevice : cpuPerf }
+}
+
+/// Etiqueta pequena: o motor, na cor dele, ou a quantização.
+struct ModelTag: View {
+    let text: String; var color: Color = AppTheme.textSecondary; var size: CGFloat = 9.5
+    init(_ t: String, _ c: Color = AppTheme.textSecondary, size: CGFloat = 9.5) { text = t; color = c; self.size = size }
+    init(engine n: String, size: CGFloat = 9.5) { self.init(n, AppTheme.engine(n), size: size) }
+    var body: some View { Text(text).font(.system(size: size, weight: .semibold)).foregroundStyle(color).padding(.horizontal, size * 0.55).padding(.vertical, size * 0.18).background(color.opacity(0.15)).clipShape(Capsule()).fixedSize() }
+}
+
 /// Bateria: desenho e porcentagem.
 struct BatteryTag: View {
     let b: MacBattery; var size: CGFloat = 14

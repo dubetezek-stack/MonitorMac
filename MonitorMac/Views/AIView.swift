@@ -211,10 +211,10 @@ struct AIView: View {
         }.contextMenu { Button("Copiar o link") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(o.page.absoluteString, forType: .string) } }
     }
     @ViewBuilder private static func birth(_ b: AIBorn?) -> some View { if let b { Text(b.text).font(.system(size: 10.5)).foregroundStyle(AppTheme.textSecondary).lineLimit(1) } }
-    private static func tag(_ m: AIMotor) -> some View { tag(m.rawValue, m == .mlx ? AppTheme.memoryPurple : m == .meta ? AppTheme.gpuDevice : AppTheme.cpuPerf).help(m == .meta ? "Motor da Meta" : "Motor \(m.rawValue)") }
+    static func tag(_ m: AIMotor) -> some View { ModelTag(engine: m.rawValue).help(m == .meta ? "Motor da Meta" : "Motor \(m.rawValue)") }
     /// O motor deste modelo está instalado?
-    private func has(_ m: AIModel) -> Bool { switch m.motor { case .llama: return AIFiles.engineVersion != nil; case .mlx: return omlx.ready; case .meta: return meta.ready && MetaMotor.fits } }
-    private static func tag(_ t: String, _ c: Color) -> some View { Text(t).font(.system(size: 9.5, weight: .semibold)).foregroundStyle(c).padding(.horizontal, 5).padding(.vertical, 1.5).background(c.opacity(0.15)).clipShape(Capsule()).fixedSize() }
+    private func has(_ m: AIModel) -> Bool { m.motor.ready }
+    static func tag(_ t: String, _ c: Color) -> some View { ModelTag(t, c) }
     private func pickFolder() { let p = NSOpenPanel(); p.canChooseDirectories = true; p.canChooseFiles = true; p.allowedContentTypes = [UTType(filenameExtension: "gguf") ?? .data, .folder]; if p.runModal() == .OK, let u = p.url { models.add(u) } }
 }
 

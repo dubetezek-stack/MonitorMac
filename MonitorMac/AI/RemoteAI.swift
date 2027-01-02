@@ -13,7 +13,11 @@ struct AIShare: Codable, Equatable, Sendable {
 }
 /// Os modelos de um Mac, para escolher pelo iPhone.
 struct AIMenu: Codable, Equatable, Sendable {
-    struct Item: Codable, Equatable, Identifiable, Sendable { var id: String; var name: String; var bytes: Int64; var engine: String; var place: String; var macs: [String]; var born: String? }
+    struct Item: Codable, Equatable, Identifiable, Sendable { var id: String; var name: String; var bytes: Int64; var engine: String; var place: String; var macs: [String]; var born: String?
+        var size: String? // quantização: "Q4_K_M", "4 bits"
+        var quick: Bool? // algo adianta as próximas palavras
+        var why: String? // por que não liga, quando não é só falta de memória
+    }
     var state: String // desligado, ligando, ligado, falhou
     var text: String?
     var model: String? // o que está ligado ou ligando
