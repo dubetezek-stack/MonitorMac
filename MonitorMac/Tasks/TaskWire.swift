@@ -60,6 +60,7 @@ struct WorkerInfo: Codable, Equatable, Sendable {
     var room: Int64? // livres para IA agora
     var engine: String?
     var omlx: String? // motor MLX dividido: a versão, ou vazio quando dá para instalar
+    var mlx: [String]? // modelos MLX que já estão neste Mac
     /// Os Macs do cluster de quem responde: identificação e nome, sem chaves
     var members: [String: String]?
     var load: MacLoad?
@@ -83,6 +84,15 @@ struct MLXJoin: Codable, Sendable {
             && files.allSatisfy { f in plain(f.name) && Self.kinds.contains((f.name as NSString).pathExtension) && (1...60_000_000_000).contains(f.size) && f.sha.map { $0.count == 64 && only($0, "", 64...64) } ?? true }
             && only(plan, "+/=_-", 0...400_000) && !plan.hasPrefix("-") && (mark.isEmpty || only(mark, "", 64...64)) && (token.isEmpty || only(token, "", 48...64))
     }
+}
+
+/// Um modelo que outro Mac do cluster pode copiar.
+struct AIShelf: Codable, Equatable, Sendable {
+    struct File: Codable, Equatable, Sendable { var name: String; var size: Int64 }
+    var id: String, name: String, bytes: Int64, arch: String, talk: [Int64], aside: Int64, mlx: Bool, size: String
+    var pte: Bool? // formato do motor da Meta
+    static func tag(_ id: String) -> String { SHA256.hash(data: Data(id.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined() }
+    static func plain(_ s: String) -> Bool { (1...150).contains(s.utf8.count) && !s.hasPrefix(".") && !s.contains("..") && s.unicodeScalars.allSatisfy { $0.value >= 32 && $0 != "/" && $0 != "\\" && $0 != ":" } }
 }
 
 /// Retrato das tarefas para o iPhone.
@@ -142,7 +152,7 @@ enum TaskWire {
     static let pairService = "_mmparear._tcp"
 
     struct Request: Codable, Sendable {
-        var op: String // info, cena, limpar, fazer, vigia, velocidade, ia, tunel, motor, modelo, estado, comando, chat, chat-estado, chat-relatorio, conversas, apps, icone
+        var op: String // info, cena, limpar, fazer, vigia, velocidade, ia, tunel, motor, modelo, estado, comando, chat, chat-estado, chat-relatorio, conversas, apps, icone, modelos, modelo-ligar, modelo-desligar, estante, pegar
         var from: String
         var nonce = UUID().uuidString
         var proof = Data()
@@ -177,6 +187,9 @@ enum TaskWire {
         var state: CenterState?
         var ai: AIShare?
         var text: String?
+        var menu: AIMenu?
+        var shelf: [AIShelf]?
+        var files: [AIShelf.File]?
         var apps: [PhoneApp]?
         var image: Data?
     }

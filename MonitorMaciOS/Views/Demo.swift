@@ -8,7 +8,9 @@ enum Demo {
     static var on: Bool { env["DEMO"] != nil }
     static var tab: Tab? { env["DEMO"].flatMap { Tab(rawValue: $0) } ?? (on ? ["mac", "graficos", "energia"].contains(env["DEMO"]!) ? .macs : .chats : nil) }
     static var device: String? { env["DEMO"] == "chatsair" ? "demo-MacBook Air" : nil }
-    static var chat: Bool { env["DEMO"]?.hasPrefix("conversa") == true }
+    static var chat: Bool { env["DEMO"]?.hasPrefix("conversa") == true || voice }
+    static var voice: Bool { env["DEMO"]?.hasPrefix("voz") == true }
+    static var models: Bool { env["DEMO"] == "conversamodelos" }
     static var page: TaskPeer? { env["DEMO"] == "mac" ? TaskPeers.shared.list.first { $0.name.contains("Air") } : nil }
     /// Gráficos de um Mac: a leitura vem de um arquivo, com a bateria trocada.
     static var energy: Bool { env["DEMO"] == "energia" }
@@ -26,6 +28,7 @@ enum Demo {
         for c in [first, writing, conv("Ideias para a fachada do prédio", "Três caminhos: ripado de madeira, concreto aparente com jardineiras ou branco com esquadrias pretas.", "Mac mini", 5400), conv("Lista de compras para sábado", "Separei por corredor: frutas, laticínios, limpeza.", nil, 90000), conv("Por que o céu é azul?", "Porque a luz azul se espalha mais no ar do que a vermelha.", "MacBook Pro", 300000)] { _ = s.take(c) }
         _ = s.take(ChatLive(conv: writing.id, seq: 1, message: writing.messages.last, writing: true, pace: .init(perSecond: 28.4, tokens: 40)))
         ChatSeen.shared.mark(s.all.first { $0.id == first.id }!)
+        if voice { VoiceChat.shared.demo(env["DEMO"]!) }
         if chat { s.current = env["DEMO"] == "conversanova" ? nil : first.id }
         let gb: Int64 = 1_000_000_000, macs: [(String, String, Double, Double, Int64, Int64, Double)] = [("MacBook Pro", "Apple M5 Pro", 34, 71, 24, 19, 58), ("MacBook Air", "Apple M5", 12, 8, 16, 7, 47), ("Mac mini", "Apple M4", 91, 22, 16, 11, 66)]
         for p in TaskPeers.shared.list { TaskPeers.shared.remove(p.id, inbound: false) }
@@ -35,10 +38,13 @@ enum Demo {
             let ai = i == 0 ? AIShare(model: "Qwen4-35B-A3B-UD-Q4_K_M", context: 32768, macs: ["a", "b", "c"], quick: Data("{}".utf8)) : nil
             PhoneTasks.shared.demo(id, CenterState(name: m.0, jobs: i == 2 ? [job] : [], ai: ai, load: MacLoad(memTotal: m.4 * gb, memUsed: m.5 * gb, swap: gb, pressure: 40, level: 1, cpu: m.2, gpu: m.3, diskFree: 210 * gb), temp: m.6, chip: m.1, battery: [MacBattery(percent: 100, plugged: true, charging: false), MacBattery(percent: 62, plugged: false, charging: false, minutes: 320), nil][i]))
         }
+        func item(_ n: String, _ b: Int64, _ p: String, _ m: [String], _ d: String, _ e: String = "llama.cpp") -> AIMenu.Item { .init(id: n + e, name: n, bytes: b * 100_000_000, engine: e, place: p, macs: m, born: d) }
+        PhoneModels.shared.demo(["demo-MacBook Pro": AIMenu(state: "ligado", model: "Qwen4-35B-A3B-oQ4e-mtpoMLX", items: [item("Qwen4-35B-A3B-oQ4e-mtp", 352, "cluster", ["MacBook Pro de Fulano", "Mac mini de Fulano"], "Lançado em 04/12/2026", "oMLX"), item("Muse-Glimmer-1.5-30B-Uncensored-Q4_K_M", 169, "cluster", ["MacBook Pro de Fulano", "Mac mini de Fulano"], "Na Hugging Face desde 18/12/2026"), item("Qwen2.5-Coder-14B-Instruct-Q8_0", 157, "este", ["MacBook Pro de Fulano"], "Lançado em 12/11/2024"), item("Qwen2.5-Coder-32B-Instruct-Q6_K", 269, "nao", [], "Lançado em 12/11/2024")]),
+            "demo-Mac mini": AIMenu(state: "desligado", items: [item("Qwen3.5-9B-MLX-4bit", 60, "este", ["Mac mini de Fulano"], "Lançado em 02/03/2026", "oMLX")])], errors: ["demo-MacBook Air": "MacBook Air está fora da rede"])
         PhoneApps.shared.demo(["WhatsApp", "Fotos", "Safari", "Mapas", "Música", "Notas", "Banco", "Câmera", "Spotify", "YouTube"].enumerated().map { PhoneApp(id: "demo.\($0.offset * 7)", name: $0.element, version: "1.\($0.offset)", pid: 99 - $0.offset) })
     }
     #else
-    static let on = false, chat = false
+    static let on = false, chat = false, voice = false, models = false
     static let tab: Tab? = nil
     static let page: TaskPeer? = nil
     static let device: String? = nil

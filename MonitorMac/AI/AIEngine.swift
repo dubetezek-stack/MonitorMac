@@ -12,6 +12,10 @@ enum AIFiles {
         return folder.appendingPathComponent("modelos", isDirectory: true)
     }
     static var cache: URL { folder.appendingPathComponent("pedacos", isDirectory: true) }
+    /// O que o llama.cpp já leu das conversas. Ao religar, ele continua daqui sem ler tudo de novo.
+    static var told: URL { folder.appendingPathComponent("lidas", isDirectory: true) }
+    /// Espaço para isso, em MB: até 10 GB, e nada se o disco está apertado.
+    static func toldRoom(free: Int64) -> Int { let n = min(10_240, Int((free - 20_000_000_000) / 4_194_304)); return n < 1024 ? 0 : n }
     /// Endereço e chave para o MacClusterIA (extensão do editor).
     static var api: URL { folder.appendingPathComponent("api.json") }
     static let engine = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/llama", isDirectory: true)
@@ -99,7 +103,7 @@ final class EngineProcess: TaskRunner, @unchecked Sendable {
         guard let p, p.isRunning else { return }
         if now { kill(p.processIdentifier, SIGKILL); return }
         kill(p.processIdentifier, SIGCONT); p.terminate()
-        DispatchQueue.global().asyncAfter(deadline: .now() + 3) { if p.isRunning { kill(p.processIdentifier, SIGKILL) } }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 6) { if p.isRunning { kill(p.processIdentifier, SIGKILL) } }
     }
     func stop() { stop(now: false) }
     func setSuspended(_ on: Bool) { if let p = lock.withLock({ process }), p.isRunning { kill(p.processIdentifier, on ? SIGSTOP : SIGCONT) } }

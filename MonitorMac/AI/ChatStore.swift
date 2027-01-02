@@ -21,7 +21,7 @@ struct ChatLive: Codable, Equatable { var conv: UUID; var seq: Double; var messa
 }
 /// Um pedido para a conversa de outro aparelho.
 struct ChatAct: Codable, Equatable { enum Kind: String, Codable { case send, redo, stop, decide }
-    var id = UUID(); var conv: UUID; var kind: Kind; var text: String?; var file: String?; var attached: String?; var think: Bool?; var web: Bool?; var ok: Bool?; var step: String?; var hop = 0
+    var id = UUID(); var conv: UUID; var kind: Kind; var text: String?; var file: String?; var attached: String?; var think: Bool?; var web: Bool?; var ok: Bool?; var step: String?; var voice: Bool?; var hop = 0
 }
 
 /// Velocidade medida pelo motor, só da escrita (sem contar a leitura da pergunta).
@@ -46,7 +46,7 @@ final class ChatStore: ObservableObject {
     #endif
     let remote: RemoteAI
     /// Trabalho em andamento neste aparelho, por conversa.
-    private struct Run { var writing = false, queued = false, think = false, web = false; var asking: String?; var decision: CheckedContinuation<Bool, Never>?; var job: Task<Void, Never>?; var pace: ChatPace?
+    private struct Run { var writing = false, queued = false, think = false, web = false, voice = false, far = false; var asking: String?; var decision: CheckedContinuation<Bool, Never>?; var job: Task<Void, Never>?; var pace: ChatPace?
         #if os(macOS)
         var shell: ShellRun?
         #endif
@@ -58,6 +58,13 @@ final class ChatStore: ObservableObject {
     @Published var current: UUID?
     @Published var think = false
     @Published var useMac: Bool { didSet { if !Self.testing { UserDefaults.standard.set(useMac, forKey: "MonitorMac.AIUseMac") } } }
+    /// Modo Full: os comandos da IA rodam neste Mac sem perguntar.
+    @Published var full = UserDefaults.standard.bool(forKey: "MonitorMac.AIFull") && !testing { didSet {
+        if !Self.testing { UserDefaults.standard.set(full, forKey: "MonitorMac.AIFull") }
+        if full { for (c, r) in runs { if let s = r.asking, let x = all.first(where: { $0.id == c })?.messages.last?.steps?.first(where: { $0.id == s }), free(x.command, c) { settle(c, true) } } } // o pedido que já estava na tela
+    } }
+    /// Pode rodar sem perguntar? O que apaga tudo sempre pergunta; pedido de outro aparelho só com a autorização de longe ligada.
+    private func free(_ command: String, _ c: UUID) -> Bool { full && !MacTools.wipes(command) && (runs[c]?.far != true || farShell()) }
     @Published var useWeb: Bool { didSet { if !Self.testing { UserDefaults.standard.set(useWeb, forKey: "MonitorMac.AIUseWeb") } } }
     /// Aviso de um pedido que não chegou ao outro aparelho, e o texto para tentar de novo
     @Published var notice: String?
@@ -91,6 +98,12 @@ final class ChatStore: ObservableObject {
     var farShell: () -> Bool = { UserDefaults.standard.bool(forKey: "MonitorMac.AIRemoteShell") }
     /// Liga o modelo quando chega mensagem de outro aparelho e nada está ligado.
     var wake: @MainActor () -> Void = {}
+    #if os(macOS)
+    /// O modelo daqui está em descanso: volta sozinho com a próxima mensagem.
+    private var rests: Bool { cluster.resting != nil }
+    #else
+    private var rests: Bool { false }
+    #endif
 
     #if os(macOS)
     init(cluster: AICluster, file: URL, remote: RemoteAI = .shared) {
@@ -100,9 +113,9 @@ final class ChatStore: ObservableObject {
     /// O modelo deste Mac; se estiver desligado, o que outro Mac do cluster já ligou.
     #if DEBUG
     var fake: ChatBrain? // modelo de mentira, para testar sem ocupar memória
-    var brain: ChatBrain? { fake ?? (cluster.isOn ? cluster : cluster.isBusy ? nil : remote.brain()) }
+    var brain: ChatBrain? { fake ?? (cluster.isOn ? cluster : cluster.isBusy || cluster.resting != nil ? nil : remote.brain()) }
     #else
-    var brain: ChatBrain? { cluster.isOn ? cluster : cluster.isBusy ? nil : remote.brain() }
+    var brain: ChatBrain? { cluster.isOn ? cluster : cluster.isBusy || cluster.resting != nil ? nil : remote.brain() }
     #endif
     #else
     init(file: URL, remote: RemoteAI = .shared) { self.file = file; self.remote = remote; useMac = UserDefaults.standard.object(forKey: "MonitorMac.AIUseMac") as? Bool ?? true; useWeb = UserDefaults.standard.object(forKey: "MonitorMac.AIUseWeb") as? Bool ?? true; all = Self.load(file); adopt() }
@@ -202,9 +215,9 @@ final class ChatStore: ObservableObject {
             #if os(iOS)
             guard brain != nil else { throw TaskError(.refused, "Nenhum Mac está com modelo ligado") } // o iPhone não liga modelo
             #endif
-            push(t, a.file, a.attached, to: a.conv, think: a.think ?? false, web: a.web ?? false)
+            push(t, a.file, a.attached, to: a.conv, think: a.think ?? false, web: a.web ?? false, voice: a.voice ?? false, far: true)
             if runs[a.conv]?.queued == true { wake() }
-        case .redo: guard all[i].messages.last?.role == "assistant", !busy.contains(a.conv), brain != nil else { throw TaskError(.refused, "Não dá para refazer agora") }; again(a.conv, think: a.think ?? false, web: a.web ?? false)
+        case .redo: guard all[i].messages.last?.role == "assistant", !busy.contains(a.conv), brain != nil || rests else { throw TaskError(.refused, "Não dá para refazer agora") }; again(a.conv, think: a.think ?? false, web: a.web ?? false, far: true)
         case .stop: halt(a.conv)
         case .decide:
             guard let r = runs[a.conv], let s = r.asking, s == a.step else { throw TaskError(.refused, "Esse comando não está mais esperando") }
@@ -219,28 +232,29 @@ final class ChatStore: ObservableObject {
     /// Quem manda na conversa aberta está ao alcance?
     var reachable: Bool { conversation.map { isMine($0) || sync?.reaches($0.home ?? "") == true } ?? true }
     /// Dá para escrever: há modelo aqui ou a conversa mora em um aparelho que responde.
-    var canAsk: Bool { conversation.map { !isMine($0) && reachable } == true || brain != nil }
+    var canAsk: Bool { conversation.map { !isMine($0) && reachable } == true || brain != nil || rests }
 
     // MARK: - Perguntar
 
-    func send(_ text: String, file: String? = nil, attached: String? = nil) {
+    /// `voice`: a resposta vai ser ouvida, então sai curta e sem pensar antes.
+    func send(_ text: String, file: String? = nil, attached: String? = nil, voice: Bool = false) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines); guard !t.isEmpty, !writing, !queued else { return }; notice = nil
-        if let c = conversation, !isMine(c), reachable { ask(.init(conv: c.id, kind: .send, text: t, file: file, attached: attached, think: think, web: useWeb)); return }
+        if let c = conversation, !isMine(c), reachable { ask(.init(conv: c.id, kind: .send, text: t, file: file, attached: attached, think: think && !voice, web: useWeb, voice: voice ? true : nil)); return }
         if conversation == nil { let c = Conversation(home: me, place: remote.peers.myName, rev: 0); all.insert(c, at: 0); current = c.id }
-        if let c = current { live[c] = nil; push(t, file, attached, to: c, think: think, web: useWeb) }
+        if let c = current { live[c] = nil; push(t, file, attached, to: c, think: think && !voice, web: useWeb, voice: voice) }
     }
-    private func push(_ t: String, _ file: String?, _ attached: String?, to c: UUID, think: Bool, web: Bool) {
+    private func push(_ t: String, _ file: String?, _ attached: String?, to c: UUID, think: Bool, web: Bool, voice: Bool, far: Bool = false) {
         guard let i = all.firstIndex(where: { $0.id == c }) else { return }
-        all[i].messages.append(ChatMessage(role: "user", text: t, file: file, attached: attached)); runs[c] = Run(think: think, web: web); save(c)
+        all[i].messages.append(ChatMessage(role: "user", text: t, file: file, attached: attached)); runs[c] = Run(think: think, web: web, voice: voice, far: far); save(c)
         if brain != nil { answer(c) } else { runs[c]?.queued = true; tell(c) }
     }
 
     /// Responde de novo a última pergunta.
     func redo() {
         guard !writing, let c = conversation, c.messages.last?.role == "assistant" else { return }
-        if !isMine(c), reachable { ask(.init(conv: c.id, kind: .redo, think: think, web: useWeb)) } else if brain != nil { live[c.id] = nil; again(c.id, think: think, web: useWeb) }
+        if !isMine(c), reachable { ask(.init(conv: c.id, kind: .redo, think: think, web: useWeb)) } else if brain != nil || rests { live[c.id] = nil; again(c.id, think: think, web: useWeb) }
     }
-    private func again(_ c: UUID, think: Bool, web: Bool) { guard let i = all.firstIndex(where: { $0.id == c }) else { return }; all[i].messages.removeLast(); runs[c] = Run(think: think, web: web); answer(c) }
+    private func again(_ c: UUID, think: Bool, web: Bool, far: Bool = false) { guard let i = all.firstIndex(where: { $0.id == c }) else { return }; all[i].messages.removeLast(); runs[c] = Run(think: think, web: web, far: far); if brain != nil { answer(c) } else { runs[c]?.queued = true; tell(c); wake() } }
 
     /// O modelo ligou: responde quem estava esperando.
     private func resume() { for c in runs.filter(\.value.queued).keys { runs[c]?.queued = false; answer(c) } }
@@ -278,6 +292,8 @@ final class ChatStore: ObservableObject {
     func decide(_ ok: Bool) { guard let c = conversation else { return }; if isMine(c) { settle(c.id, ok) } else { ask(.init(conv: c.id, kind: .decide, ok: ok, step: asking)) } }
     private func settle(_ c: UUID, _ ok: Bool) { let d = runs[c]?.decision; runs[c]?.asking = nil; runs[c]?.decision = nil; d?.resume(returning: ok); tell(c) }
 
+    private static let aloud = " Agora a pessoa está conversando por voz e vai ouvir a resposta. Fale como em uma conversa: de uma a três frases curtas, sem listas, tabelas, código, emojis, símbolos nem endereços, a menos que ela peça. Se o assunto for longo, diga o principal e pergunte se ela quer mais detalhes. A fala dela foi transcrita e pode ter palavras trocadas: entenda pelo contexto."
+
     static func wire(_ x: ChatMessage) -> [[String: Any]] {
         guard let s = x.steps?.filter({ $0.output != nil }), !s.isEmpty else { return [["role": x.role, "content": x.sent]] }
         return Self.wire(s) + (x.text.isEmpty ? [] : [["role": x.role, "content": x.sent]])
@@ -288,11 +304,16 @@ final class ChatStore: ObservableObject {
 
     /// Responde; se o modelo pedir para consultar o Mac, faz e devolve o resultado para ele continuar.
     private func talk(_ history: [ChatMessage], _ c: UUID, _ m: UUID, _ brain: ChatBrain) async throws {
+        #if os(macOS)
+        let free = full && (runs[c]?.far != true || farShell()), rules = free ? MacTools.freely : MacTools.rules, rounds = free ? 40 : 12
+        #else
+        let rules = MacTools.rules, rounds = 12
+        #endif
         let mac = useMac, web = runs[c]?.web ?? useWeb, day = Date().formatted(.dateTime.weekday(.wide).day().month(.wide).year().locale(Locale(identifier: "pt_BR")))
-        var messages: [[String: Any]] = [["role": "system", "content": "Você é o MacClusterIA, um assistente que roda nos Macs da própria pessoa. Hoje é \(day). Responda em português do Brasil, a menos que peçam outra língua. Se não souber, diga." + (mac ? MacTools.rules : "") + (web ? WebTools.rules : " Você está sem internet: para o que muda com o tempo, avise que pode estar desatualizado.")]] + history.flatMap(Self.wire)
+        var messages: [[String: Any]] = [["role": "system", "content": "Você é o MacClusterIA, um assistente que roda nos Macs da própria pessoa. Hoje é \(day). Responda em português do Brasil, a menos que peçam outra língua. Se não souber, diga." + (mac ? rules : "") + (web ? WebTools.rules : " Você está sem internet: para o que muda com o tempo, avise que pode estar desatualizado.") + (runs[c]?.voice == true ? Self.aloud : "")]] + history.flatMap(Self.wire)
         let tools = (mac ? MacTools.definitions : []) + (web ? WebTools.definitions : [])
-        for round in 0..<13 {
-            let calls = try await stream(messages, c, m, brain, tools: round < 12 ? tools : []); if calls.isEmpty { break }
+        for round in 0...rounds {
+            let calls = try await stream(messages, c, m, brain, tools: round < rounds ? tools : []); if calls.isEmpty { break }
             if calls.count == 1, calls[0].name == MacTools.terminal, let said = MacTools.spoken(calls[0].command) { edit(c, m) { $0.text += ($0.text.isEmpty ? "" : "\n\n") + said }; break }
             var done: [ToolStep] = []
             for x in calls.prefix(6) { done.append(await perform(x, c, m, brain, web)); try Task.checkCancellation() }
@@ -313,10 +334,10 @@ final class ChatStore: ObservableObject {
         #if os(macOS)
         case MacTools.terminal where useMac:
             if let why = MacTools.refusal(s.command) { s.output = why; s.state = .failed; break }
-            s.state = .asking; show()
-            let ok = Task.isCancelled ? false : await withCheckedContinuation { runs[c]?.decision = $0; runs[c]?.asking = s.id; tell(c) }
+            let free = free(s.command, c); if !free { s.state = .asking; show() }
+            let ok = Task.isCancelled ? false : free ? true : await withCheckedContinuation { runs[c]?.decision = $0; runs[c]?.asking = s.id; tell(c) }
             guard ok, !Task.isCancelled else { s.output = "A pessoa não autorizou este comando. Não tente de novo; siga sem ele."; s.state = .denied; break }
-            s.state = .running; show(); let r = ShellRun(); runs[c]?.shell = r; let (text, code) = await r.run(s.command); runs[c]?.shell = nil
+            s.state = .running; show(); let r = ShellRun(); runs[c]?.shell = r; let (text, code) = await r.run(s.command, seconds: free ? 600 : 120); runs[c]?.shell = nil
             s.output = MacTools.cut(text.isEmpty ? "(sem saída)" : text, limit) + (code == 0 ? "" : "\n[terminou com código \(code)]"); s.state = code == 0 ? .done : .failed
         #endif
         default: s.output = "Essa ferramenta não existe"; s.state = .failed
@@ -330,7 +351,7 @@ final class ChatStore: ObservableObject {
     private func stream(_ messages: [[String: Any]], _ c: UUID, _ m: UUID, _ brain: ChatBrain, tools: [[String: Any]]) async throws -> [ToolStep] {
         var body: [String: Any] = ["stream": true, "timings_per_token": true, "messages": messages]; if !tools.isEmpty { body["tools"] = tools }
         if runs[c]?.think != true { body["chat_template_kwargs"] = brain.direct }
-        let answer = brain.lines(try JSONSerialization.data(withJSONObject: body))
+        let answer = brain.lines(try JSONSerialization.data(withJSONObject: body, options: .sortedKeys)) // sempre na mesma ordem: se o começo muda, o motor lê a conversa toda de novo
         let before = all.first { $0.id == c }?.messages.first { $0.id == m }, lead = before.map { $0.text.isEmpty ? "" : $0.text + "\n\n" } ?? "", thought = before?.thinking.map { $0 + "\n\n" } ?? ""
         var calls: [Int: (name: String, args: String)] = [:]
         func full(_ t: String) -> String { t.isEmpty ? before?.text ?? "" : lead + t }; func mindful(_ t: String) -> String? { t.isEmpty ? before?.thinking : thought + t }

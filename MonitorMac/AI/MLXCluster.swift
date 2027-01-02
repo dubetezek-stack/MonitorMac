@@ -5,7 +5,7 @@ import CryptoKit
 /// oMLX dividido entre dois Macs: cada um carrega só as suas camadas.
 enum MLXPart {
     /// Muda quando a pasta MotorMLX muda: os Macs só trabalham juntos com a mesma.
-    static let version = OMLX.version + "-c1"
+    static let version = OMLX.version + "-c2"
     static let source = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/MotorMLX", isDirectory: true)
     static var folder: URL { OMLX.engine.appendingPathComponent("cluster", isDirectory: true) }
     static var installed: Bool { OMLX.installed && (try? String(contentsOf: folder.appendingPathComponent("versao.txt"), encoding: .utf8)) == version }

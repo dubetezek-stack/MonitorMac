@@ -23,6 +23,7 @@ final class AICluster: ObservableObject {
     static let least: Int64 = 2_000_000_000
     @Published private(set) var problems: [String: String] = [:]
     private var omlx: [String: String] = [:] // versão do oMLX dividido em cada Mac; vazio quando falta instalar
+    private var kept: [String: Set<String>] = [:], disks: [String: Int64] = [:] // modelos MLX e espaço livre em disco de cada Mac
     private var backs: [Task<Void, Never>] = []
     @Published private(set) var sent: Int64 = 0
     /// Memória do modelo em cada Mac ligado
@@ -33,6 +34,19 @@ final class AICluster: ObservableObject {
     @Published var pace: ChatPace?
     @Published var context: Int { didSet { if apiFile == AIFiles.api { UserDefaults.standard.set(context, forKey: "MonitorMac.AIContext") } } }
     @Published var useAll: Bool { didSet { if apiFile == AIFiles.api { UserDefaults.standard.set(useAll, forKey: "MonitorMac.AIUseAll") } } }
+    /// Minutos sem uso até soltar a memória de todos os Macs. 0: nunca.
+    @Published var rest: Int { didSet { if apiFile == AIFiles.api { UserDefaults.standard.set(rest, forKey: "MonitorMac.AIRest") } } }
+    /// O modelo que descansa: não ocupa memória e volta sozinho na próxima mensagem.
+    @Published private(set) var resting: AIModel?
+    private var used = Date()
+    /// Está voltando do descanso.
+    private(set) var lately = false
+    private var ending: Task<Void, Never>? // desligando com calma
+    private var bare = Set<String>(), guessing = false // modelos que não abriram com o rascunho, e se o de agora usa um
+    private var idler: Task<Void, Never>?
+    /// Alguém ainda vai usar, mesmo sem resposta saindo: conversa por voz, autorização esperando na tela.
+    var holds: () -> Bool = { false }
+    var minute = 60.0 // só os testes encurtam
     private(set) var port: UInt16 = 0
     private(set) var lastLog: [String] = []
     var engineLog: [String] { server?.log ?? lastLog }
@@ -54,7 +68,7 @@ final class AICluster: ObservableObject {
     init(peers: TaskPeers, gate: LaneGate, api: URL = AIFiles.api) {
         self.peers = peers; apiFile = api
         dialer = TaskQueue(job: TaskJob(name: "IA", spec: TaskSpec(), output: "", workers: [], items: []), peers: peers, gate: gate, base: peers.folder)
-        let c = UserDefaults.standard.integer(forKey: "MonitorMac.AIContext"); context = c > 0 ? c : 16384; useAll = UserDefaults.standard.bool(forKey: "MonitorMac.AIUseAll")
+        let c = UserDefaults.standard.integer(forKey: "MonitorMac.AIContext"); context = c > 0 ? c : 16384; useAll = UserDefaults.standard.bool(forKey: "MonitorMac.AIUseAll"); rest = UserDefaults.standard.object(forKey: "MonitorMac.AIRest") as? Int ?? 10
         limits = api == AIFiles.api ? (UserDefaults.standard.dictionary(forKey: "MonitorMac.AILimits") as? [String: Int] ?? [:]).mapValues { Int64($0) } : [:]
     }
 
@@ -79,7 +93,7 @@ final class AICluster: ObservableObject {
             let i = try await dialer.info(id); peers.remember(id, macs: i.macs); if rosters[id] != i.members { rosters[id] = i.members }
             guard let g = i.gpuBytes, let v = i.engine else { memory[id] = nil; problems[id] = "Precisa atualizar o MonitorMac lá"; return }
             guard v == AIFiles.engineVersion else { memory[id] = nil; problems[id] = "Versão diferente do MonitorMac lá"; return }
-            omlx[id] = i.omlx; memory[id] = g; rooms[id] = min(g, i.room ?? g); problems[id] = nil
+            omlx[id] = i.omlx; kept[id] = Set(i.mlx ?? []); disks[id] = i.freeBytes; memory[id] = g; rooms[id] = min(g, i.room ?? g); problems[id] = nil
         } catch { memory[id] = nil; problems[id] = error.localizedDescription }
     }
 
@@ -92,12 +106,17 @@ final class AICluster: ObservableObject {
     }
 
     /// Memória que o modelo pede: ele mesmo mais o espaço da conversa.
-    static func need(_ m: AIModel, context: Int) -> Int64 { m.mlx ? need(mlx: m.bytes, talk: m.talk, context: context) : need(bytes: m.bytes, onDisk: m.arch.hasPrefix("qwen4"), talk: m.talk, context: context) }
+    static func need(_ m: AIModel, context: Int) -> Int64 { m.motor == .meta ? need(meta: m.bytes, talk: m.talk, context: context) : m.mlx ? need(mlx: m.bytes, talk: m.talk, context: context) : need(bytes: m.bytes, onDisk: m.arch.hasPrefix("qwen4"), talk: m.talk, context: context) + (m.mtp && m.arch.hasPrefix("qwen4") ? 600_000_000 : 0) } // o MTP guarda uma conversa dele (medido)
     /// No Qwen4, cerca de um terço é uma tabela que fica no disco.
     static func need(bytes: Int64, onDisk: Bool, talk: AITalk, context: Int) -> Int64 { Int64(Double(bytes) * (onDisk ? 0.66 : 1.04)) + talk.bytes(context) }
 
     /// Dividido pelo oMLX: a parte que fica no disco não conta, e cada um dos dois Macs tem o seu motor.
     static func need(split m: AIModel, context: Int) -> Int64 { Int64(Double(m.bytes - m.aside) * 1.02) + 1_600_000_000 + m.talk.bytes(context) }
+
+    /// O motor da Meta ocupa 1,65 GB além do modelo, já com o rascunho e os cálculos (medido no Muse 1.5 com uma conversa).
+    static func need(meta bytes: Int64, talk: AITalk, context: Int) -> Int64 { bytes + 1_650_000_000 + talk.bytes(context) }
+    /// Folga na memória da GPU. No da Meta a conta é a medida inteira, sem nada por fora, e a folga pode ser menor.
+    static func margin(_ m: AIMotor) -> Int64 { m == .meta ? 600_000_000 : margin }
 
     /// O oMLX ocupa uns 700 MB dele mesmo (medido: 9B com conversa longa, 8,0 GB).
     static func need(mlx bytes: Int64, talk: AITalk, context: Int) -> Int64 { Int64(Double(bytes) * 1.04) + 700_000_000 + talk.bytes(context) }
@@ -130,15 +149,37 @@ final class AICluster: ObservableObject {
         return Self.choose(need: need, mine: me.bytes, others: others, all: useAll).map { use in Self.share(need, [me] + use.compactMap { id in others.first { $0.id == id } }) }
     }
 
+    /// Só este Mac, quando o motor não divide.
+    private func solo(_ m: AIModel, _ need: Int64) -> (need: Int64, use: [(id: String, bytes: Int64)])? {
+        guard alone(m) else { return nil }; let here = TaskQueue.localID; return (need, [(here, most(here) ?? 0)])
+    }
+
     /// O mesmo, para um modelo: quem entra e quanto ele pede. No oMLX são no máximo dois Macs.
     func pick(_ m: AIModel, _ ids: [String]) -> (need: Int64, use: [(id: String, bytes: Int64)])? {
-        let n = Self.need(m, context: context); guard m.mlx else { return pick(n, ids).map { (n, $0) } }
+        let n = Self.need(m, context: context) + (draft(m, ids)?.need ?? 0); guard m.mlx else { return m.splits ? pick(n, ids).map { (n, $0) } : solo(m, n) }
         let here = TaskQueue.localID, mine = most(here) ?? 0; if alone(m), !(useAll && m.splits && ids.contains { omlx[$0] != nil && most($0) != nil }) { return (n, [(here, mine)]) }
         guard m.splits else { return nil }
         let both = Self.need(split: m, context: context), me = Seat(id: here, bytes: mine, fixed: limits[here] != nil)
         let others = ids.filter { omlx[$0] != nil }.compactMap { id in most(id).map { Seat(id: id, bytes: $0, free: min($0, rooms[id] ?? $0), wired: fastest(id) == .thunderbolt, fixed: limits[id] != nil) } }
-        let fits = others.filter { $0.room + me.room >= both }.max { ($0.wired ? 1 : 0, $0.free, $0.bytes, $1.id) < ($1.wired ? 1 : 0, $1.free, $1.bytes, $0.id) }
-        return fits.map { (both, Self.share(both, [me, $0])) }
+        let has = Set(ids.filter { kept[$0]?.contains(m.name) == true })
+        return Self.partner(others.filter { $0.room + me.room >= both }, has: has, tight: Set(ids.filter { !has.contains($0) && (disks[$0] ?? .max) < m.bytes + 15_000_000_000 })).map { (both, Self.share(both, [me, $0])) }
+    }
+
+    /// O rascunho do modelo, se couber sem chamar mais um Mac: um Mac a mais atrasa mais do que o rascunho adianta.
+    func draft(_ m: AIModel, _ ids: [String]) -> AIDraft? {
+        guard let d = m.draft, m.motor == .llama, !bare.contains(m.id), let without = pick(Self.need(m, context: context), ids)?.count, pick(Self.need(m, context: context) + d.need, ids)?.count == without else { return nil }; return d
+    }
+
+    /// Opções do motor para adivinhar as próximas palavras. Medido no Qwen4 35B em dois Macs (M5 Pro e M4): 50 palavras por segundo em código e 42 em texto, contra 31 sem. Com 3 por vez cai para 48, e com o arquivo à parte do Muse 1.5, 4 é o melhor número.
+    static func guess(_ m: AIModel, _ d: AIDraft?, split: Bool) -> [String] {
+        if m.mtp, m.arch.hasPrefix("qwen4") { return ["--spec-type", "draft-mtp", "--spec-draft-n-max", "2"] }
+        return d.map { ["-md", $0.file.path, "--spec-type", $0.kind, "--spec-draft-n-max", "4"] + (split ? ["-devd", "MTL0"] : []) } ?? [] // dividido, o rascunho fica todo neste Mac
+    }
+
+    /// O segundo Mac do oMLX: um com espaço para a cópia, depois o Thunderbolt, depois quem já tem o modelo e, por fim, mais memória livre.
+    static func partner(_ all: [Seat], has: Set<String>, tight: Set<String>) -> Seat? {
+        func rank(_ s: Seat) -> Int { (tight.contains(s.id) ? 0 : 4) + (s.wired ? 2 : 0) + (has.contains(s.id) ? 1 : 0) }
+        return all.max { (rank($0), $0.free, $0.bytes, $1.id) < (rank($1), $1.free, $1.bytes, $0.id) }
     }
 
     /// Quanto do modelo vai para cada Mac, na mesma proporção usada para ligar.
@@ -177,16 +218,23 @@ final class AICluster: ObservableObject {
         if useAll != all { useAll = all } else { objectWillChange.send() }
         if restart, isBusy, let m = model, before != (useAll, chosen) { power(m) }
     }
-    func alone(_ m: AIModel) -> Bool { Self.need(m, context: context) <= (most(TaskQueue.localID) ?? 0) - Self.margin }
+    func alone(_ m: AIModel) -> Bool { Self.need(m, context: context) <= (most(TaskQueue.localID) ?? 0) - Self.margin(m.motor) }
     /// Liga com os Macs marcados. Se cabe só neste, nem acorda os outros.
     func power(_ m: AIModel) { start(m, with: alone(m) && !useAll ? [] : chosen) }
 
     /// `again`: refazendo sozinho. Espera menos por quem não responde.
     func start(_ m: AIModel, with asked: [String], again: Bool = false) {
-        let ids = m.mlx && (!m.splits || alone(m) && !useAll) ? [] : asked
-        stop(); wanted = ids; if !again { drops = [:] }; dialer.forgive(); let me = UUID(); run = me; awake = StayAwake("Cluster de IA", urgent: true); model = m; state = .starting("Falando com os Macs"); sent = 0; traffic.reset()
+        let ids = !m.splits || m.mlx && alone(m) && !useAll ? [] : asked
+        let back = again && lately; stop(); lately = back; wanted = ids; if !again { drops = [:] }; dialer.forgive(); let me = UUID(); run = me; awake = StayAwake("Cluster de IA", urgent: true); model = m; state = .starting(m.home == nil ? "Falando com os Macs" : "Preparando a cópia do modelo"); sent = 0; traffic.reset()
         job = Task {
             do {
+                await ending?.value; ending = nil; guard run == me else { return } // os Macs do modelo anterior ainda estão soltando a memória
+                var m = m
+                if m.home != nil {
+                    let id = m.id; m = try await AILibrary.shared.bring(m) { if self.run == me { self.state = .starting($0) } }; guard run == me else { return }
+                    model = m; state = .starting("Falando com os Macs"); if apiFile == AIFiles.api, UserDefaults.standard.string(forKey: "MonitorMac.AIModel") == id { UserDefaults.standard.set(m.id, forKey: "MonitorMac.AIModel") }
+                }
+                if !again, apiFile == AIFiles.api { AIModels.shared.use(m); AILibrary.touch(m) }
                 // Pergunta a todos ao mesmo tempo; quem estiver dormindo recebe o sinal de acordar e uma espera.
                 let t0 = Date(); var missing = ids
                 repeat {
@@ -197,9 +245,10 @@ final class AICluster: ObservableObject {
                 } while !missing.isEmpty && Date().timeIntervalSince(t0) < (again ? 20 : 45)
                 guard run == me else { return }
                 let here = TaskQueue.localID, others = ids.compactMap { id in most(id).map { (id: id, bytes: $0) } }, mine = most(here) ?? 0
-                guard let (need, use) = pick(m, ids) else {
+                let small = draft(m, ids); guard let (need, use) = pick(m, ids) else {
                     let need = m.mlx && m.splits ? Self.need(split: m, context: context) : Self.need(m, context: context)
                     if m.mlx, m.splits { throw TaskError(.refused, "\(m.name) pede \(Formatters.gb(need)) divididos em dois Macs, e \(others.isEmpty ? "não há outro Mac disponível" : "nenhum dos disponíveis completa o que falta neste"). Aumente a memória em IA Config, diminua a conversa, ou use a versão GGUF, que aceita mais Macs.") }
+                    if m.motor == .meta { throw TaskError(.refused, "\(m.name) pede \(Formatters.gb(need)) e este Mac pode dar \(Formatters.gb(max(0, mine - Self.margin(.meta)))). O motor da Meta roda em um Mac só. Escolha uma conversa mais curta, ou a versão GGUF do Muse, que dá para dividir entre os Macs.") }
                     if m.mlx { throw TaskError(.refused, "\(m.name) pede \(Formatters.gb(need)) e este Mac pode dar \(Formatters.gb(max(0, mine - Self.margin))). Este modelo MLX roda em um Mac só. Escolha um menor, uma conversa mais curta, ou a versão GGUF, que dá para dividir entre os Macs.") }
                     throw TaskError(.refused, "\(m.name) pede \(Formatters.gb(need)) e os Macs disponíveis somam \(Formatters.gb(others.reduce(mine - Self.margin) { $0 + $1.bytes - Self.margin })). \(limits[here] != nil || others.contains { limits[$0.id] != nil } ? "Aumente a memória em IA Config, escolha um modelo menor" : "Escolha um modelo menor") ou adicione outro Mac.")
                 }
@@ -217,19 +266,54 @@ final class AICluster: ObservableObject {
                 guard run == me else { return }
                 if parts.count > 1 { watcher = Task { await self.follow(m, me) } }
                 loads = Self.split(need, parts.map { ($0.id, $0.bytes) }) // previsão até o motor dizer
-                if m.mlx { try await launch(mlx: m, me) } else { try await launch(m, rpc, me) }
+                switch m.motor { case .mlx: try await launch(mlx: m, me); case .meta: try await launch(meta: m, me); case .llama: try await launch(m, rpc, small, me) }
             } catch { if run == me { fail(error.localizedDescription) } }
         }
     }
 
-    func stop() { run = UUID(); job?.cancel(); job = nil; clear(); state = .off }
+    /// Ao fechar o app: segura uns instantes, com os outros Macs ainda ligados, para o motor guardar as conversas.
+    func quit() {
+        if isOn, model?.motor == .llama, let e = server { e.stop(); let t = Date(); while e.running, Date().timeIntervalSince(t) < 4 { usleep(50_000) } }
+        stop()
+    }
+    func stop() { run = UUID(); job?.cancel(); job = nil; clear(calm: isOn); resting = nil; lately = false; state = .off }
 
-    private func fail(_ why: String) { run = UUID(); clear(); state = .failed(why) }
+    // MARK: - Descanso
 
-    private func clear() {
-        watcher?.cancel(); watcher = nil
+    /// Solta a memória de todos os Macs.
+    func doze() { guard isOn, let m = model else { return }; stop(); resting = m }
+    /// Volta do descanso.
+    @discardableResult func wake() -> Bool { guard let m = resting, !isBusy else { return false }; power(m); lately = true; return true }
+    /// Alguém acabou de usar.
+    func touch() { used = Date() }
+    /// Quanto falta para descansar, em segundos.
+    var left: Double? { isOn && rest > 0 ? max(0, Double(rest) * minute - Date().timeIntervalSince(used)) : nil }
+
+    /// Olha de tempos em tempos se chegou pedido novo, venha do app, do editor ou de outro aparelho.
+    private func idle(_ me: UUID) async {
+        used = Date(); var last: String?
+        while run == me, !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(min(15, minute / 4))); guard run == me, !Task.isCancelled else { return }
+            let p = await pulse(); guard run == me else { return }
+            if p.busy || p.mark != last || holds() { last = p.mark; used = Date() }
+            if let left, left <= 0 { doze(); return }
+        }
+    }
+
+    private func fail(_ why: String) { run = UUID(); clear(); lately = false; state = .failed(why) }
+
+    /// `calm`: ninguém caiu, foi só um desligar. As conexões esperam o motor guardar as conversas no disco, até 5 s.
+    private func clear(calm: Bool = false) {
+        watcher?.cancel(); watcher = nil; idler?.cancel(); idler = nil
         awake?.end(); awake = nil; backs.forEach { $0.cancel() }; backs = []
-        if let l = server?.log { lastLog = l }; server?.stop(now: !leases.isEmpty); server = nil; listeners.forEach { $0.cancel() }; listeners = []; leases.values.forEach { $0.close() }; leases = [:]; parts = []; loads = [:]; port = 0; pace = nil
+        if let l = server?.log { lastLog = l }
+        let engine = server, doorsOpen = listeners, links = Array(leases.values), wait = calm && !links.isEmpty && model?.motor == .llama; server = nil; listeners = []; leases = [:]
+        func shut() { doorsOpen.forEach { $0.cancel() }; links.forEach { $0.close() } }
+        if wait, let engine { engine.stop(); ending = Task { for _ in 0..<50 where engine.running { try? await Task.sleep(for: .milliseconds(100)) }; engine.stop(now: true); shut() } } else {
+            engine?.stop(now: !links.isEmpty); shut()
+            if let engine, model?.motor == .meta { ending = Task { for _ in 0..<60 where engine.running { try? await Task.sleep(for: .milliseconds(100)) } } } // ele leva até 3 s para soltar os 18 GB, e o próximo modelo espera
+        }
+        parts = []; loads = [:]; port = 0; pace = nil
         try? FileManager.default.removeItem(at: apiFile)
     }
 
@@ -251,6 +335,7 @@ final class AICluster: ObservableObject {
 
     /// O motor parou sem ninguém pedir. Com outros Macs, quase sempre foi a conexão, que ele percebe antes do app.
     private func crashed(_ m: AIModel, _ why: String) {
+        if guessing, !isOn { bare.insert(m.id); return redo(m, wanted, "Abrindo de outro jeito") } // não abriu com o rascunho: tenta sem ele
         let text = Self.explain(why); drops["", default: []].append(Date())
         guard parts.count > 1, text.hasPrefix("O motor de IA parou"), fell("", within: 300) <= 3 else { return fail(text) }
         redo(m, wanted, "A conexão entre os Macs falhou. Refazendo o cluster", cable: parts.first { $0.route == .thunderbolt }?.id)
@@ -275,12 +360,17 @@ final class AICluster: ObservableObject {
         }
     }
 
-    private func isAnswering() async -> Bool {
-        let mlx = model?.mlx == true; var r = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/\(mlx ? "ocupado" : "slots")")!, timeoutInterval: 3); r.setValue("Bearer " + key, forHTTPHeaderField: "Authorization"); r.cachePolicy = .reloadIgnoringLocalCacheData
-        guard let (d, _) = try? await URLSession.shared.data(for: r) else { return true }
-        if mlx { return ((try? JSONSerialization.jsonObject(with: d)) as? [String: Int])?["ocupado"] != 0 }
-        guard let l = (try? JSONSerialization.jsonObject(with: d)) as? [[String: Any]] else { return true } // sem resposta, não mexe
-        return l.contains { $0["is_processing"] as? Bool == true }
+    func isAnswering() async -> Bool { await pulse().busy }
+    /// O motor está respondendo? E uma marca que muda a cada pedido, para não perder os que começam e acabam entre duas olhadas.
+    private func pulse() async -> (busy: Bool, mark: String) {
+        let motor = model?.motor ?? .llama, path = motor == .llama ? "slots" : motor == .meta || parts.count > 1 ? "ocupado" : "api/status"
+        var r = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/\(path)")!, timeoutInterval: 3); r.setValue("Bearer " + key, forHTTPHeaderField: "Authorization"); r.cachePolicy = .reloadIgnoringLocalCacheData
+        guard let (d, _) = try? await URLSession.shared.data(for: r) else { return (true, "") }; return Self.pulse((try? JSONSerialization.jsonObject(with: d)) as Any)
+    }
+    static func pulse(_ o: Any) -> (busy: Bool, mark: String) {
+        if let l = o as? [[String: Any]] { return (l.contains { $0["is_processing"] as? Bool == true }, l.map { "\($0["id_task"] as? Int ?? -1)" }.joined(separator: ",")) }
+        if let m = o as? [String: Any], let n = (m["ocupado"] ?? m["active_requests"]) as? Int { return (n > 0, "\((m["pedidos"] ?? m["total_requests"]) as? Int ?? 0)") }
+        return (true, "") // sem resposta, não mexe
     }
 
     /// Porta neste Mac que leva, por dentro da conexão cifrada, até o motor do outro.
@@ -368,18 +458,23 @@ final class AICluster: ObservableObject {
     }
     private static func time(_ s: Double) -> String { s < 90 ? "\(Int(max(1, s))) s" : "\(Int((s / 60).rounded(.up))) min" }
 
-    private func launch(_ m: AIModel, _ rpc: [String], _ me: UUID) async throws {
+    private func launch(_ m: AIModel, _ rpc: [String], _ d: AIDraft?, _ me: UUID) async throws {
         AIFiles.make(AIFiles.folder)
         if key.isEmpty { key = (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined() }
         let keyFile = FileManager.default.temporaryDirectory.appendingPathComponent("macclusteria-\(me.uuidString)"); try key.write(to: keyFile, atomically: true, encoding: .utf8)
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: keyFile.path); defer { try? FileManager.default.removeItem(at: keyFile) }
         let p = AIFiles.isOpen(18765) ? AIFiles.freePort() : 18765
         var args = ["-m", m.file.path, "--host", "127.0.0.1", "--port", "\(p)", "--api-key-file", keyFile.path, "--cors-origins", "localhost", "--no-ui", "--offline", "-a", m.name, "-c", "\(context)", "-np", "2", "--kv-unified", "-ngl", "all", "--jinja", "-lv", "4"] // 4: o registro diz a memória usada em cada Mac
-        if !rpc.isEmpty { args += ["--rpc", rpc.joined(separator: ","), "-ts", (parts.dropFirst() + parts.prefix(1)).map { "\(max(1, ($0.bytes - Self.margin) / 1_000_000))" }.joined(separator: ",")] } // na ordem do motor: os outros Macs e depois este
+        let guess = bare.contains(m.id) ? [] : Self.guess(m, d, split: !rpc.isEmpty), here = TaskQueue.localID; args += guess; guessing = !guess.isEmpty
+        if !rpc.isEmpty { args += ["--rpc", rpc.joined(separator: ","), "-ts", (parts.dropFirst() + parts.prefix(1)).map { "\(max(1, ($0.bytes - Self.margin - ($0.id == here ? d?.need ?? 0 : 0)) / 1_000_000))" }.joined(separator: ",")] } // na ordem do motor: os outros Macs e depois este
+        // Conversas já lidas: o motor guardaria até 8 GB na memória. Fica o bastante para uma conversa cheia, e o resto vai para o disco, de onde volta mesmo depois de desligar (medido no Qwen4 em dois Macs: 0,8 s em vez de 6,5 s).
+        let told = apiFile == AIFiles.api ? AIFiles.told : apiFile.deletingLastPathComponent().appendingPathComponent("lidas", isDirectory: true); AIFiles.make(told); try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: told.path)
+        let free = (try? told.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage ?? 0, disk = AIFiles.toldRoom(free: free)
+        args += ["--cache-ram", "\(min(4096, max(2048, m.talk.bytes(context) / 900_000)))"] + (disk > 0 ? ["--cache-disk", told.path, "--cache-disk-max-size", "\(disk)"] : [])
         if m.arch.hasPrefix("qwen4") { args += ["--load-mode", "mmap", "--lazy-mode", "on", "-ot", "per_layer_token_embd=CPU"] } else if !rpc.isEmpty { args += ["--load-mode", "dio"] } // a tabela grande fica no disco e é lida aos poucos. Nos outros, ler direto do disco enche melhor o Thunderbolt (medido: 14 em vez de 8,7 Gb/s)
         let e = EngineProcess(); server = e
         e.onExit = { [weak self] asked, why in Task { @MainActor in if !asked, self?.run == me { self?.crashed(m, why) } } }
-        try e.start("llama-server", args, read: [m.file.deletingLastPathComponent()])
+        try e.start("llama-server", args, read: [m.file.deletingLastPathComponent()] + (d.map { [$0.file.deletingLastPathComponent()] } ?? []), write: disk > 0 ? [told] : [])
         let t0 = Date(); var seen: [(Date, Int64)] = []
         while run == me {
             try await Task.sleep(for: .milliseconds(500)); sent = traffic.value; seen = seen.suffix(5) + [(Date(), sent)]
@@ -390,7 +485,7 @@ final class AICluster: ObservableObject {
             if Date().timeIntervalSince(t0) > 1200 { throw TaskError(.lost, "O modelo demorou demais para abrir") }
         }
         guard run == me else { return }
-        let real = Self.loads(e.log, doors: doors, here: TaskQueue.localID); if real.count == parts.count { loads = real }
+        let real = Self.loads(e.log, doors: doors, here: here); if real.count == parts.count { loads = real }
         publish(m, p)
     }
 
@@ -414,16 +509,32 @@ final class AICluster: ObservableObject {
         publish(m, p)
     }
 
+    /// Abre o motor da Meta já com o modelo. Ele só responde depois de carregar tudo.
+    private func launch(meta m: AIModel, _ me: UUID) async throws {
+        guard MetaMotor.installed else { throw TaskError(.worker, "Falta instalar o motor da Meta, que abre o Muse no formato .pte. O botão fica em IA Config, em Motores.") }
+        if key.isEmpty { key = (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined() }
+        let p = AIFiles.isOpen(18765) ? AIFiles.freePort() : 18765, talks = Self.need(m, context: context * 2) + 400_000_000 <= (most(TaskQueue.localID) ?? 0) - Self.margin ? 2 : 1 // com memória sobrando, a do app e a do editor ficam prontas ao mesmo tempo
+        let s = MetaMotor.setup(m, context: context, talks: talks, port: p, key: key), e = EngineProcess(), t0 = Date(); server = e; state = .starting("Abrindo o modelo no motor da Meta")
+        e.onExit = { [weak self] asked, why in Task { @MainActor in if !asked, self?.run == me { self?.crashed(m, why) } } }
+        try e.start(MetaMotor.python, s.args, read: s.read, write: [MetaMotor.desk], env: s.env, engine: MetaMotor.engine)
+        while run == me {
+            var r = URLRequest(url: URL(string: "http://127.0.0.1:\(p)/health")!, timeoutInterval: 3); r.cachePolicy = .reloadIgnoringLocalCacheData
+            if let (_, res) = try? await URLSession.shared.data(for: r), (res as? HTTPURLResponse)?.statusCode == 200 { break }
+            if Date().timeIntervalSince(t0) > 300 { throw TaskError(.lost, "O modelo demorou demais para abrir") }; try await Task.sleep(for: .milliseconds(300))
+        }
+        guard run == me else { return }; publish(m, p)
+    }
+
     /// No ar: guarda o endereço e a chave para a extensão do editor.
     private func publish(_ m: AIModel, _ p: UInt16) {
-        port = p; state = .on
+        port = p; state = .on; lately = false; idler = Task { await self.idle(run) }
         var info: [String: Any] = ["url": "http://127.0.0.1:\(p)/v1", "key": key, "model": m.name, "context": context, "macs": parts.map(\.name), "quick": Self.quick(m.arch)]
-        if m.mlx { info["motor"] = "omlx"; info["formato"] = OMLX.format(m) }
+        switch m.motor { case .mlx: info["motor"] = "omlx"; info["formato"] = OMLX.format(m); case .meta: info["motor"] = "meta"; info["formato"] = MetaMotor.format; case .llama: break }
         if let d = try? JSONSerialization.data(withJSONObject: info) { FileManager.default.createFile(atPath: apiFile.path, contents: d, attributes: [.posixPermissions: 0o600]) }
     }
 
-    /// Como pedir resposta direta, sem pensar antes.
-    static func quick(_ arch: String) -> [String: Any] { arch.hasPrefix("qwen4") ? ["enable_thinking": false, "reasoning_effort": "off"] : arch.hasPrefix("gpt-oss") ? ["reasoning_effort": "low"] : ["enable_thinking": false] }
+    /// Como pedir resposta direta, sem pensar antes. O gpt-oss e o Muse não têm essa opção: pensam o mínimo (sem pedir nada, o Muse pensa o máximo).
+    static func quick(_ arch: String) -> [String: Any] { arch.hasPrefix("qwen4") ? ["enable_thinking": false, "reasoning_effort": "off"] : arch.hasPrefix("gpt-oss") || arch.hasPrefix("muse") ? ["reasoning_effort": "low"] : ["enable_thinking": false] }
 
     private static func explain(_ s: String) -> String {
         let l = s.lowercased()

@@ -114,13 +114,14 @@ class Chat {
 
   get start() { const s = setting('ligarSozinho', 'enviar'); return START.includes(s) ? s : 'enviar'; }
   /** O último que a pessoa usou aqui, o escolhido no MonitorMac ou o primeiro que cabe. */
-  best(s) { const fit = s.modelos.filter(m => m.onde !== 'nao'), by = i => i && fit.find(m => m.id === i); return by(this.ctx.globalState.get('modelo')) || by(s.preferido) || fit[0] || null; }
+  best(s) { const fit = s.modelos.filter(m => m.onde !== 'nao'), by = i => i && fit.find(m => m.id === i); return by(s.descansando) || by(this.ctx.globalState.get('modelo')) || by(s.preferido) || fit[0] || null; }
   /** Antes de responder: se o modelo está desligado, liga e espera, contando o andamento na conversa. */
   async ready(again = false) {
-    if (api.info()) return; if (!again && this.start === 'nao') throw new Error(api.OFF);
+    if (api.info()) return; if (!again && this.start === 'nao' && !this.mac?.descansando) throw new Error(api.OFF);
     const item = { id: id(), kind: 'ligar', state: 'running', name: 'o modelo', text: 'Falando com o MonitorMac' }, t0 = Date.now(), show = o => { if (Object.keys(o).some(k => o[k] !== item[k]) || !this.now.items.some(x => x.id === item.id)) this.event({ type: 'item', item: Object.assign(item, o) }); }, nap = () => new Promise(k => setTimeout(k, 600)); show({}); this.waking = true;
     try {
       let s = await this.wake();
+      if (s.descansando && !this.quit) s = await api.mac('POST', '/acordar'); // soltou a memória sozinho: volta do jeito que estava
       if (s.estado !== 'ligado' && s.estado !== 'ligando' && !this.quit && !again) { const b = this.best(s); if (!b) throw new Error(s.modelos.length ? 'Nenhum modelo cabe na memória com a conversa máxima atual. Escolha uma menor ou baixe um modelo menor.' : 'Nenhum modelo neste Mac. Baixe um no MonitorMac, em IA Config.'); s = await api.mac('POST', '/ligar', { id: b.id }); }
       for (;;) {
         if (!s) throw new Error('O MonitorMac fechou antes de ligar o modelo.'); this.mac = s; this.refresh(); const m = s.modelos.find(x => x.id === s.modelo); if (this.quit) return show({ state: 'denied', text: '' });
@@ -135,7 +136,7 @@ class Chat {
   /** A resposta caiu no meio. Se o MonitorMac está refazendo o cluster, espera e diz que dá para continuar. */
   async revive() {
     for (let i = 0; i < 8 && !this.quit; i++) {
-      const s = await api.mac('GET', '/estado').catch(() => null); if (!s) return false; if (s.estado === 'ligando') { await this.ready(true); return !this.quit && !!api.info(); }
+      const s = await api.mac('GET', '/estado').catch(() => null); if (!s) return false; if (s.estado === 'ligando' || s.descansando) { await this.ready(true); return !this.quit && !!api.info(); }
       if (s.estado !== 'ligado') return false; await new Promise(k => setTimeout(k, 500));
     }
     return !this.quit && !!api.info();
@@ -205,6 +206,7 @@ class Chat {
       case 'olhar': return this.look();
       case 'ligar': return this.power('/ligar', { id: String(m.id || ''), contexto: m.contexto | 0 || undefined });
       case 'desligar': return this.power('/desligar', {});
+      case 'acordar': if (this.mac?.descansando && this.start !== 'nao') { this.mac = await api.mac('POST', '/acordar'); this.refresh(); this.look(); } return;
       case 'site': if (/^https?:\/\//i.test(m.url)) return vscode.env.openExternal(vscode.Uri.parse(m.url));
     }
   }

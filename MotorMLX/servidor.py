@@ -13,6 +13,7 @@ KEY = os.environ.pop("MM_KEY", "")
 CONTEXT = int(os.environ.pop("MM_CONTEXT", "16384"))
 LIMIT = 64 * 1024 * 1024
 _busy = 0
+_total = 0
 _lock = threading.Lock()
 _post = server.APIHandler.do_POST
 _get = server.APIHandler.do_GET
@@ -54,13 +55,13 @@ def do_GET(self):
     if self.path == "/ocupado":
         self._set_completion_headers(200)
         self.end_headers()
-        self.wfile.write(json.dumps({"ocupado": _busy}).encode())
+        self.wfile.write(json.dumps({"ocupado": _busy, "pedidos": _total}).encode())
         return None
     return _refuse(self, 404, "Não existe")
 
 
 def do_POST(self):
-    global _busy
+    global _busy, _total
     if not _allowed(self):
         return _refuse(self, 401, "Chave errada")
     try:
@@ -83,6 +84,7 @@ def do_POST(self):
     source, self.rfile = self.rfile, io.BytesIO(data)
     with _lock:
         _busy += 1
+        _total += 1
     try:
         return _post(self)
     finally:

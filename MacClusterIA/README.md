@@ -2,7 +2,7 @@
 
 Um agente de programação no Antigravity e no VS Code, com a IA que roda nos seus próprios Macs. Só a busca na internet, quando ligada, sai deles.
 
-1. Escreva a primeira mensagem: o modelo liga sozinho e responde (o MonitorMac abre se estiver fechado). Para escolher outro, clique no nome do modelo, dentro da caixa de mensagem. A lista mostra quantos GB vão para cada Mac. Para programar, use conversa máxima **média** ou **longa**.
+1. Escreva a primeira mensagem: o modelo liga sozinho e responde (o MonitorMac abre se estiver fechado). Para escolher outro, clique no nome do modelo, dentro da caixa de mensagem. A lista começa pelos cinco mais usados, com os outros logo abaixo, e mostra a quantização e quantos GB vão para cada Mac. Para programar, use conversa máxima **média** ou **longa**.
 2. No editor, abra a pasta do projeto e clique no ícone do MacClusterIA. A barra lateral mostra as conversas; **Conversa nova** abre um chat em uma aba do editor. `Cmd+Option+M` volta para a última.
 
 ## O que ele faz
@@ -55,4 +55,4 @@ O **Full** pede uma confirmação na primeira vez em cada projeto e fica fora do
 - Em pasta que você não marcou como confiável, só lê.
 - Um comando autorizado roda com as mesmas permissões que você tem no Terminal. Confira antes de clicar em **Rodar**.
 
-Para instalar: Extensões, menu `…`, **Instalar do VSIX**, e escolha o arquivo `MacClusterIA-2.7.0.vsix`. Depois disso ela se atualiza sozinha pelos releases do GitHub. Para cuidar disso à mão, desligue **Atualizar sozinho pelo GitHub** em Ajustes.
+Para instalar: Extensões, menu `…`, **Instalar do VSIX**, e escolha o arquivo `MacClusterIA-2.10.0.vsix`. Depois disso ela se atualiza sozinha pelos releases do GitHub. Para cuidar disso à mão, desligue **Atualizar sozinho pelo GitHub** em Ajustes.

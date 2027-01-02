@@ -102,6 +102,12 @@ final class SystemMonitorStore: ObservableObject {
     nonisolated(unsafe) private var cachedNetSample = NetworkSample(downBytesPerSec: 0, upBytesPerSec: 0, sessionDownBytes: 0, sessionUpBytes: 0, interfaceName: "—", displayName: "Rede", ipv4Address: "—")
     nonisolated(unsafe) private var cachedPowerClock = PowerClockSample()
 
+    /// Alguém está vendo alguma janela do app? Coberta por outra, minimizada ou em outra mesa, ela não precisa ser redesenhada a cada segundo.
+    private(set) var seen = true
+    func setSeen(_ on: Bool) {
+        guard !isRemote, seen != on else { return }; seen = on; setMainWindowVisible(on); if on { objectWillChange.send() }
+    }
+
     func setMainWindowVisible(_ visible: Bool) {
         stateFlagsLock.lock()
         mainWindowVisibleFlag = visible
@@ -565,8 +571,9 @@ final class SystemMonitorStore: ObservableObject {
             }
 
             // Single SwiftUI notification for the entire tick instead of 22+ separate @Published updates
-            self.objectWillChange.send()
+            if self.seen { self.objectWillChange.send() }
             self.snapshot = enrichedSnap
+            MenuBarText.shared.show(enrichedSnap)
             DockIconManager.shared.update(snapshot: enrichedSnap)
             self.thermalDetail = thermal
             self.diskDetail = disk

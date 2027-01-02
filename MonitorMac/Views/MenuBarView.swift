@@ -1,22 +1,26 @@
 import SwiftUI
 import AppKit
 
+/// O que aparece na barra de menus. Cada troca faz o macOS redesenhar o item em todas as telas: só muda com texto novo, e no máximo a cada 3 segundos.
+@MainActor
+final class MenuBarText: ObservableObject {
+    static let shared = MenuBarText()
+    @Published private(set) var text = "MonitorMac"
+    private var last = Date.distantPast
+    func show(_ s: TelemetrySnapshot) {
+        let t = "CPU \(Int(s.cpuTotalPercent.rounded()))%\(s.cpuTempC.map { " \(Int($0.rounded()))°" } ?? "")"
+        guard t != text, Date().timeIntervalSince(last) > 2.8 else { return }; last = Date(); text = t
+    }
+}
+
 struct MenuBarLabelView: View {
-    @EnvironmentObject private var store: SystemMonitorStore
+    @ObservedObject private var bar = MenuBarText.shared
 
     var body: some View {
         HStack(spacing: 5) {
             Image(systemName: "waveform.path.ecg")
                 .font(.system(size: 11, weight: .semibold))
-            if let snap = store.snapshot {
-                let cpuTxt = "\(Int(snap.cpuTotalPercent.rounded()))%"
-                let tempTxt = snap.cpuTempC.map { " \(Int($0.rounded()))°" } ?? ""
-                Text("CPU \(cpuTxt)\(tempTxt)")
-                    .font(.system(size: 11.5, weight: .medium).monospacedDigit())
-            } else {
-                Text("MonitorMac")
-                    .font(.system(size: 11.5, weight: .medium))
-            }
+            Text(bar.text).font(.system(size: 11.5, weight: .medium).monospacedDigit())
         }
     }
 }

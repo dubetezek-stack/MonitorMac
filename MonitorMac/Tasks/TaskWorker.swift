@@ -42,6 +42,8 @@ final class TaskWorker: ObservableObject {
     var state: () -> CenterState = { CenterState(name: "", jobs: []) }
     var command: (String, String) -> Void = { _, _ in }
     var brain: AICluster? // o modelo que este Mac pode oferecer
+    var desk: AIControl? // liga e desliga modelos a pedido do iPhone
+    var shelf: AILibrary? // os modelos que os outros Macs do cluster podem copiar
     var talks: ChatSync? // as conversas de todos os aparelhos
     var shares: () -> Bool = { AICluster.shares }
     private var chats = 0
@@ -191,7 +193,7 @@ final class TaskWorker: ObservableObject {
         let version = await Task.detached { BlenderRunner.locate().flatMap(BlenderRunner.version) }.value
         let free = (try? peers.folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage ?? 0
         return WorkerInfo(name: peers.myName, chip: AppDelegate.shared?.store.snapshot?.chipName ?? "", blender: version, freeBytes: free, slots: gate.slots,
-                          macs: LocalNet.all().filter { $0.kind != .thunderbolt }.compactMap(\.mac), system: ProcessInfo.processInfo.operatingSystemVersion.majorVersion, temp: gate.temperature(), gpuBytes: gate.settings.gpu ? AIFiles.gpuBytes : 0, room: AIFiles.room(), engine: AIFiles.engineVersion, omlx: MLXPart.installed ? MLXPart.version : OMLX.installed || OMLX.package != nil ? "" : nil,
+                          macs: LocalNet.all().filter { $0.kind != .thunderbolt }.compactMap(\.mac), system: ProcessInfo.processInfo.operatingSystemVersion.majorVersion, temp: gate.temperature(), gpuBytes: gate.settings.gpu ? AIFiles.gpuBytes : 0, room: AIFiles.room(), engine: AIFiles.engineVersion, omlx: MLXPart.installed ? MLXPart.version : OMLX.installed || OMLX.package != nil ? "" : nil, mlx: AIModels.shared.list.filter { $0.mlx && $0.home == nil }.map(\.name),
                           members: Dictionary(peers.list.filter { !$0.isPhone && $0.outboundSecret != nil }.map { ($0.id, $0.name) }) { a, _ in a }, load: MacTools.load(MacTools.mine))
     }
 
@@ -228,6 +230,16 @@ final class TaskWorker: ObservableObject {
                 guard let talks else { throw TaskError(.refused, "Pedido desconhecido") }; try await talks.serve(link, from: peer.id) { [weak self] in !peer.isPhone || self?.phone == true }; return
             case "apps" where phone && peer.isPhone: try await link.send(json: TaskWire.Reply(apps: try await PhoneInspector.shared.apps(q.job ?? "")))
             case "icone" where phone && peer.isPhone: try await link.send(json: TaskWire.Reply(image: try await PhoneInspector.shared.icon(q.command ?? "", q.job ?? "")))
+            case "modelos" where phone && peer.isPhone, "modelo-ligar" where phone && peer.isPhone, "modelo-desligar" where phone && peer.isPhone:
+                guard let desk else { throw TaskError(.refused, "Pedido desconhecido") }
+                guard shares() else { throw TaskError(.refused, "Neste Mac, ligue em IA Config a opção de deixar o iPhone conversar com o modelo") }
+                if q.op == "modelo-ligar" { try desk.power(tag: q.job ?? "") } else if q.op == "modelo-desligar" { desk.cluster.stop() }
+                try await link.send(json: TaskWire.Reply(menu: await desk.menu()))
+            // Os modelos de todos os Macs do cluster, para copiar ao ligar.
+            case "estante" where !peer.isPhone: try await link.send(json: TaskWire.Reply(shelf: shelf?.offer() ?? []))
+            case "pegar" where !peer.isPhone:
+                guard let shelf else { throw TaskError(.refused, "Pedido desconhecido") }
+                let awake = StayAwake("Mandando um modelo de IA"); defer { awake.end() }; try await shelf.hand(q.job ?? "", link)
             case "comando" where phone && peer.isPhone:
                 command(q.job ?? "", q.command ?? ""); try await link.send(json: TaskWire.Reply(state: state()))
             case _ where peer.isPhone || !helps: throw TaskError(.worker, "Este Mac não está ajudando agora")

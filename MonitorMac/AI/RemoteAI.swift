@@ -7,7 +7,19 @@ struct AIShare: Codable, Equatable, Sendable {
     var context: Int
     var macs: [String]
     var quick: Data // como pedir resposta direta a este modelo
+    var rests: Bool? // a memória está livre: ele liga sozinho ao receber a mensagem, e demora mais para começar
+    var engine: String? // oMLX ou llama.cpp
     var direct: [String: Any] { (try? JSONSerialization.jsonObject(with: quick)) as? [String: Any] ?? [:] }
+}
+/// Os modelos de um Mac, para escolher pelo iPhone.
+struct AIMenu: Codable, Equatable, Sendable {
+    struct Item: Codable, Equatable, Identifiable, Sendable { var id: String; var name: String; var bytes: Int64; var engine: String; var place: String; var macs: [String]; var born: String? }
+    var state: String // desligado, ligando, ligado, falhou
+    var text: String?
+    var model: String? // o que está ligado ou ligando
+    var busy = false // respondendo a alguém agora
+    var items: [Item]
+    var rests: String? // soltou a memória e volta sozinho com uma mensagem
 }
 struct ChatAsk: Codable, Sendable { var body: Data }
 struct ChatLine: Codable, Sendable { var data: String?; var error: String?; var end: Bool? }
@@ -33,7 +45,7 @@ final class RemoteAI: ObservableObject {
     init(peers: TaskPeers, routes: @escaping @MainActor (String) -> [TaskRoute] = { TaskBrowser.shared.routes($0) }) { self.peers = peers; self.routes = routes }
 
     func name(_ id: String) -> String { peers.list.first { $0.id == id }?.name ?? "outro Mac" }
-    var order: [String] { offers.keys.sorted { (name($0), $0) < (name($1), $1) } }
+    var order: [String] { offers.keys.sorted { (offers[$0]?.rests == true ? 1 : 0, name($0), $0) < (offers[$1]?.rests == true ? 1 : 0, name($1), $1) } } // os já ligados primeiro
     var chosen: String? { picked.flatMap { offers[$0] == nil ? nil : $0 } ?? order.first }
     func brain() -> RemoteBrain? { chosen.flatMap { id in offers[id].map { RemoteBrain(id: id, share: $0, remote: self) } } }
     func set(_ id: String, _ s: AIShare?) { if offers[id] != s { offers[id] = s } }
@@ -109,12 +121,16 @@ extension AICluster: ChatBrain {
     nonisolated static let shareKey = "MonitorMac.AIShare"
     static var shares: Bool { UserDefaults.standard.object(forKey: shareKey) as? Bool ?? true }
     var direct: [String: Any] { Self.quick(model?.arch ?? "") }
-    var share: AIShare? { isOn ? model.map { AIShare(model: $0.name, context: context, macs: parts.map(\.name), quick: (try? JSONSerialization.data(withJSONObject: direct)) ?? Data()) } : nil }
+    /// Em descanso, continua oferecido: quem mandar mensagem acorda o modelo.
+    var share: AIShare? {
+        guard isOn || resting != nil || lately && isBusy, let m = resting ?? model else { return nil }
+        return AIShare(model: m.name, context: context, macs: isOn ? parts.map(\.name) : [peers.myName], quick: (try? JSONSerialization.data(withJSONObject: Self.quick(m.arch))) ?? Data(), rests: isOn ? nil : true, engine: m.engine)
+    }
     func report() async -> String { await MacTools.report(self) }
 
     func lines(_ body: Data) -> AsyncThrowingStream<String, Error> {
-        let port = port, key = key, mlx = model?.mlx == true; var body = body
-        if mlx, var o = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] { o["model"] = model?.name ?? ""; o["stream_options"] = ["include_usage": true]; body = (try? JSONSerialization.data(withJSONObject: o)) ?? body }
+        touch(); let port = port, key = key, mlx = model.map { $0.motor != .llama } ?? false; var body = body
+        if mlx, var o = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] { o["model"] = model?.name ?? ""; o["stream_options"] = ["include_usage": true]; body = (try? JSONSerialization.data(withJSONObject: o, options: .sortedKeys)) ?? body }
         let ask = body
         return AsyncThrowingStream { k in
             let t = Task {
@@ -134,10 +150,12 @@ extension AICluster: ChatBrain {
     /// Atende a conversa de outro aparelho. Dele só passam as mensagens e as ferramentas; o resto quem decide é este Mac.
     func serve(_ link: TaskLink) async throws {
         let ask = try await link.receive(ChatAsk.self, timeout: 20)
+        wake(); while lately, isBusy, !isOn { try await Task.sleep(for: .milliseconds(200)) }
+        if case .failed(let why) = state { throw TaskError(.refused, why) }
         guard isOn else { throw TaskError(.refused, "O modelo foi desligado") }
         guard let o = try? JSONSerialization.jsonObject(with: ask.body) as? [String: Any], o["messages"] is [[String: Any]] else { throw TaskError(.refused, "Pedido inválido") }
         var body = o.filter { ["messages", "tools", "chat_template_kwargs"].contains($0.key) }; body["stream"] = true; body["timings_per_token"] = true
-        let data = try JSONSerialization.data(withJSONObject: body), stream = lines(data)
+        let data = try JSONSerialization.data(withJSONObject: body, options: .sortedKeys), stream = lines(data)
         let work = Task { for try await d in stream { try await link.send(json: ChatLine(data: d)) }; try Task.checkCancellation(); try await link.send(json: ChatLine(end: true)) }
         let watch = Task { _ = try? await link.receive(1, timeout: 7200); work.cancel() } // quem pediu parou ou caiu
         defer { watch.cancel() }

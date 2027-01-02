@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import AppKit
+import CryptoKit
 
 /// Porta de controle para a extensão do editor: ver os modelos, ligar e desligar.
 /// Só atende este próprio Mac e só quem lê a chave do arquivo, que é desta conta.
@@ -62,9 +63,8 @@ final class AIControl {
         switch (head.first ?? "").split(separator: " ").prefix(2).joined(separator: " ") {
         case "GET /estado": return (200, state())
         case "POST /ligar":
-            guard let m = models.list.first(where: { $0.id == q["id"] as? String }) else { return (404, ["erro": "Este modelo não está mais neste Mac"]) }
-            guard m.mlx || AIFiles.engineVersion != nil else { return (409, ["erro": "Esta cópia do MonitorMac veio sem o motor de IA"]) }
-            guard !m.mlx || OMLX.installed else { return (409, ["erro": "Falta instalar o motor oMLX. O botão fica no MonitorMac, em IA Config, em Motores"]) }
+            guard let m = models.list.first(where: { $0.id == q["id"] as? String }) else { return (404, ["erro": Self.gone]) }
+            if let why = lacks(m) { return (409, ["erro": why]) }
             let size = (q["contexto"] as? Int).flatMap { n in Self.sizes.contains { $0.0 == n } ? n : nil } ?? cluster.context
             if cluster.isBusy, cluster.model?.id == m.id, cluster.context == size, q["religar"] as? Bool != true { return (200, state()) } // duas janelas do editor pediram o mesmo: não começa de novo
             cluster.context = size
@@ -78,8 +78,31 @@ final class AIControl {
         case "POST /pagina": // quem pede já conferiu de onde veio o endereço
             let a = q["endereco"] as? String ?? ""; do { return (200, ["texto": MacTools.cut(try await WebTools.read(a, known: [a]), 200_000)]) } catch { return (502, ["erro": error.localizedDescription]) }
         case "POST /desligar": cluster.stop(); return (200, state())
+        case "POST /acordar": cluster.wake(); return (200, state()) // a pessoa começou a escrever: o modelo em descanso já vai voltando
         default: return (404, ["erro": "pedido desconhecido"])
         }
+    }
+
+    private static let gone = "Este modelo não está mais neste Mac"
+    private func lacks(_ m: AIModel) -> String? { m.motor == .meta ? MetaMotor.installed ? nil : "Falta instalar o motor da Meta. O botão fica no MonitorMac, em IA Config, em Motores" : m.mlx ? OMLX.installed ? nil : "Falta instalar o motor oMLX. O botão fica no MonitorMac, em IA Config, em Motores" : AIFiles.engineVersion == nil ? "Esta cópia do MonitorMac veio sem o motor de IA" : nil }
+
+    // MARK: - Pelo iPhone
+
+    /// O iPhone não precisa saber em que pasta o modelo está.
+    private static func tag(_ id: String) -> String { AIShelf.tag(id) }
+    func menu() async -> AIMenu {
+        if models.list.isEmpty { models.scan(); try? await Task.sleep(for: .milliseconds(600)) }
+        let s = state(), busy = cluster.isOn ? await cluster.isAnswering() : false, all = s["modelos"] as? [[String: Any]] ?? []
+        func names(_ x: Any?) -> [String] { (x as? [[String: Any]] ?? []).compactMap { $0["nome"] as? String } }
+        return AIMenu(state: s["estado"] as? String ?? "", text: s["texto"] as? String, model: (s["modelo"] as? String).map(Self.tag), busy: busy, items: all.compactMap { m in
+            guard let id = m["id"] as? String, let n = m["nome"] as? String, let b = m["bytes"] as? Int64 else { return nil }
+            return AIMenu.Item(id: Self.tag(id), name: n, bytes: b, engine: m["motor"] as? String ?? "", place: m["onde"] as? String ?? "", macs: names(s["modelo"] as? String == id ? s["macs"] : m["macs"]), born: m["lancado"] as? String)
+        }, rests: cluster.resting.map { Self.tag($0.id) })
+    }
+    func power(tag t: String) throws {
+        guard let m = models.list.first(where: { Self.tag($0.id) == t }) else { throw TaskError(.refused, Self.gone) }
+        if let why = lacks(m) { throw TaskError(.refused, why) }
+        if cluster.isBusy, cluster.model?.id == m.id { return }; pick(m); cluster.power(m)
     }
 
     static let sizes = [(8192, "curta"), (16384, "média"), (32768, "longa"), (65536, "muito longa")]
@@ -99,17 +122,18 @@ final class AIControl {
     }
 
     func state() -> [String: Any] {
-        if Date().timeIntervalSince(asked) > 20 { asked = Date(); cluster.refresh(); models.scan() }
+        if Date().timeIntervalSince(asked) > 20 { asked = Date(); cluster.refresh(); models.scan(); if models === AIModels.shared { Task { await AILibrary.shared.look() } } }
         let ids = cluster.chosen, names = Dictionary(cluster.peers.list.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }).merging([TaskQueue.localID: cluster.peers.myName]) { $1 }
         func shares(_ s: [String: Int64], _ order: [String]) -> [[String: Any]] { order.compactMap { id in s[id].map { ["nome": names[id] ?? "Mac", "bytes": $0] } } }
         var out: [String: Any] = ["contexto": cluster.context, "contextos": Self.sizes.map { ["valor": $0.0, "nome": $0.1] as [String: Any] }, "app": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""]
         if let p = UserDefaults.standard.string(forKey: "MonitorMac.AIModel") { out["preferido"] = p }
         switch cluster.state { case .off: out["estado"] = "desligado"; case .starting(let s): out["estado"] = "ligando"; out["texto"] = s; case .on: out["estado"] = "ligado"; case .failed(let s): out["estado"] = "falhou"; out["texto"] = s }
+        if let m = cluster.resting { out["descansando"] = m.id }; out["descanso"] = cluster.rest
         if cluster.isBusy, let m = cluster.model { out["modelo"] = m.id; out["macs"] = shares(cluster.loads, cluster.parts.map(\.id)) }
         let waiting = ids.contains { cluster.memory[$0] == nil } // Mac dormindo ou ainda sem resposta: não dá para dizer que não cabe
-        out["modelos"] = models.list.map { m -> [String: Any] in
+        out["modelos"] = models.ranked(fits: cluster.alone).map { m -> [String: Any] in // os mais usados primeiro
             let one = cluster.alone(m), plan = one && !cluster.useAll ? [TaskQueue.localID: AICluster.need(m, context: cluster.context)] : cluster.plan(m, ids)
-            return ["id": m.id, "nome": m.name, "bytes": m.bytes, "motor": m.mlx ? "oMLX" : "llama.cpp", "onde": one ? "este" : m.splits && (plan != nil || waiting) ? "cluster" : "nao", "macs": plan.map { shares($0, [TaskQueue.localID] + ids) } ?? []]
+            return ["id": m.id, "nome": m.name, "bytes": m.bytes, "motor": m.engine, "lancado": models.born(m)?.text ?? "", "tamanho": m.size, "vezes": models.uses[m.name]?.count ?? 0, "origem": m.home?.name ?? "", "onde": one ? "este" : m.splits && (plan != nil || waiting) ? "cluster" : "nao", "macs": plan.map { shares($0, [TaskQueue.localID] + ids) } ?? []]
         }
         return out
     }

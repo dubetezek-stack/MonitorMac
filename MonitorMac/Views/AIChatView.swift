@@ -11,6 +11,7 @@ struct AIChatView: View {
     @ObservedObject var remote = RemoteAI.shared
     @ObservedObject var sync = ChatSync.shared
     @ObservedObject private var panel = ChatPanel.shared
+    @ObservedObject var voice = VoiceChat.shared
     /// Dentro da janela flutuante: tudo mais estreito
     var small = false
     var openCluster: () -> Void = {}
@@ -21,6 +22,8 @@ struct AIChatView: View {
     @State private var note: String?
     @State private var only: String? // mostrar só as conversas deste aparelho
     @State private var erase: UUID?
+    @State private var askFull = false
+    @AppStorage("MonitorMac.AIFullOK") private var fullOK = false
     /// Janela flutuante: larga, a lista fica ao lado; estreita, a lista e a conversa se revezam.
     @AppStorage("MonitorMac.ChatPanelList") private var beside = true
     @State private var width: CGFloat = ChatPanel.size.width
@@ -40,13 +43,15 @@ struct AIChatView: View {
             if (small ? wide && beside : showHistory) && !chat.all.isEmpty { history.frame(width: small ? 190 : 206); Rectangle().fill(AppTheme.borderHairline).frame(width: 1) }
             VStack(spacing: 0) {
                 top
-                if onList { history } else { if messages.isEmpty { welcome } else { talk }; composer }
+                if onList { history } else { if messages.isEmpty { welcome } else { talk }; if voice.on { VoiceBar(voice: voice, small: small) } else { composer } }
             }
         }
         .foregroundStyle(AppTheme.textPrimary)
         .onAppear { models.scan(); typing = true; listing = chat.current == nil }
+        .onChange(of: text.isEmpty) { if !text.isEmpty, chat.farPlace == nil, cluster.resting?.id == model?.id { cluster.wake() } } // começou a escrever: o modelo já vai voltando
         .onChange(of: chat.bounced) { if let b = chat.bounced { if text.isEmpty { text = b }; chat.bounced = nil } }
         .confirmationDialog("Apagar esta conversa em todos os aparelhos?", isPresented: Binding(get: { erase != nil }, set: { if !$0 { erase = nil } })) { Button("Apagar", role: .destructive) { if let e = erase { chat.remove(e) }; erase = nil } }
+        .confirmationDialog("Ativar o modo Full neste Mac?", isPresented: $askFull) { Button("Ativar o Full") { fullOK = true; chat.useMac = true; chat.full = true }; Button("Cancelar", role: .cancel) {} } message: { Text("A IA roda comandos sem perguntar, com as mesmas permissões que você tem no Terminal. Um erro dela pode mudar ou apagar arquivos, e isso não tem desfazer. Só continua perguntando antes de apagar o disco ou a sua pasta pessoal inteira.") }
         .task { TaskBrowser.shared.start(); while !Task.isCancelled { if !cluster.isBusy { await remote.refresh() }; try? await Task.sleep(for: .seconds(4)) } }
         .onDrop(of: [.fileURL], isTargeted: nil) { items in for p in items { _ = p.loadObject(ofClass: URL.self) { u, _ in if let u { Task { @MainActor in attach(u) } } } }; return true }
     }
@@ -133,9 +138,9 @@ struct AIChatView: View {
 
     private var download: some View {
         VStack(spacing: 10) {
-            if let d = models.downloading { Text("\(models.stage) \(d.name)"); ProgressView(value: min(1, Double(models.received) / Double(max(1, d.bytes)))).frame(width: 300) }
+            if models.isDownloading { ForEach(models.downloads.filter(\.isActive)) { d in Text("Baixando \(d.offer.name)"); ProgressView(value: d.part).frame(width: 300) } }
             else { Button("Baixar \(AIOffer.picks[1].name)") { models.download(AIOffer.picks[1]) }.buttonStyle(.borderedProminent); Button("Ver outros modelos", action: openCluster).buttonStyle(.link) }
-            if let e = models.error { TaskNote(e, AppTheme.thermalOrange) }
+            ForEach(models.downloads) { if case .failed(let e) = $0.stage { TaskNote("\($0.offer.name) parou: \(e). Clique de novo para continuar.", AppTheme.thermalOrange) } }
         }
     }
 
@@ -163,40 +168,50 @@ struct AIChatView: View {
     private var composer: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let f = file { HStack(spacing: 7) { Image(systemName: "doc.text"); Text(f.name).lineLimit(1); Button { file = nil } label: { Image(systemName: "xmark") }.buttonStyle(.plain).accessibilityLabel("Tirar o arquivo") }.font(.system(size: 12)).padding(.horizontal, 10).padding(.vertical, 6).background(AppTheme.cpuPerf.opacity(0.14)).clipShape(Capsule()) }
-            if let n = note ?? chat.notice { TaskNote(n, AppTheme.thermalOrange) }
+            if let n = note ?? chat.notice ?? voice.problem { TaskNote(n, AppTheme.thermalOrange) }
             TextField("Pergunte alguma coisa", text: $text, axis: .vertical).textFieldStyle(.plain).font(.system(size: 14.5)).lineLimit(1...9).focused($typing).onSubmit(send)
-            HStack(spacing: 8) {
-                Button { pick() } label: { Image(systemName: "paperclip").frame(width: 28, height: 26) }.buttonStyle(.plain).foregroundStyle(AppTheme.textSecondary).help("Anexar um arquivo de texto ou código").accessibilityLabel("Anexar arquivo")
-                modelMenu
-                Button { chat.think.toggle() } label: { chip("Pensar antes", icon: "brain", on: chat.think) }.buttonStyle(.plain).help("Mais devagar, melhor para problemas difíceis")
-                Button { chat.useWeb.toggle() } label: { chip("Internet", icon: "globe", on: chat.useWeb) }.buttonStyle(.plain).help("A IA pode procurar na internet e ler páginas. O que ela procurar vai para o buscador DuckDuckGo.")
-                Button { chat.useMac.toggle() } label: { chip("Usar o Mac", icon: "terminal", on: chat.useMac) }.buttonStyle(.plain).help("A IA vê a memória e o estado dos Macs. No terminal, cada comando só roda depois do seu clique.").disabled(chat.writing)
-                Spacer()
-                if let p = chat.pace { Label(small ? String(p.short.prefix { $0 != " " }) : p.short, systemImage: "speedometer").font(.system(size: 12, weight: .semibold)).lineLimit(1).monospacedDigit().foregroundStyle(chat.writing ? AppTheme.gpuDevice : AppTheme.textSecondary).fixedSize().help("Velocidade da escrita: \(p.full)") }
-                if chat.writing { round("stop.fill", "Parar", AppTheme.thermalOrange) { chat.stop() } }
-                else { round("arrow.up", "Enviar", ready ? AppTheme.cpuPerf : AppTheme.textMuted.opacity(0.4), send).disabled(!ready) }
-            }
+            ViewThatFits(in: .horizontal) { if !small { controls(names: true) }; controls(names: false); controls(names: false, tight: true) }
         }
         .padding(13).background(AppTheme.bgCard).clipShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).stroke(typing ? AppTheme.cpuPerf.opacity(0.55) : AppTheme.borderHairline, lineWidth: 1))
         .padding(.horizontal, small ? 10 : 24).padding(.bottom, small ? 10 : 18).padding(.top, 6).frame(maxWidth: 848)
     }
-    private var far: String? { cluster.isBusy ? nil : remote.chosen }
+    /// Os botões da caixa. Os nomes aparecem só quando cabem.
+    private func controls(names: Bool, tight: Bool = false) -> some View {
+        HStack(spacing: tight ? 5 : 8) {
+            Button { pick() } label: { Image(systemName: "paperclip").frame(width: 28, height: 26) }.buttonStyle(.plain).foregroundStyle(AppTheme.textSecondary).help("Anexar um arquivo de texto ou código").accessibilityLabel("Anexar arquivo")
+            modelMenu(tight)
+            Button { chat.think.toggle() } label: { chip("Pensar antes", icon: "brain", on: chat.think, names: names, tight: tight) }.buttonStyle(.plain).help("Mais devagar, melhor para problemas difíceis")
+            Button { chat.useWeb.toggle() } label: { chip("Internet", icon: "globe", on: chat.useWeb, names: names, tight: tight) }.buttonStyle(.plain).help("A IA pode procurar na internet e ler páginas. O que ela procurar vai para o buscador DuckDuckGo.")
+            Button { chat.useMac.toggle() } label: { chip("Usar o Mac", icon: "terminal", on: chat.useMac, names: names, tight: tight) }.buttonStyle(.plain).help("A IA vê a memória e o estado dos Macs. No terminal, cada comando só roda depois do seu clique, ou na hora, no modo Full.").disabled(chat.writing)
+            if chat.useMac { Button { if chat.full { chat.full = false } else if fullOK { chat.full = true } else { askFull = true } } label: { chip("Full", icon: chat.full ? "bolt.fill" : "bolt", on: chat.full, tint: AppTheme.thermalOrange, names: names, tight: tight) }.buttonStyle(.plain).help(chat.full ? "Full ligado: a IA roda comandos neste Mac sem perguntar. Clique para voltar a perguntar." : "Full: a IA roda comandos neste Mac sem perguntar") }
+            Spacer(minLength: 0)
+            if !tight, let p = chat.pace { Label(!names ? String(p.short.prefix { $0 != " " }) : p.short, systemImage: "speedometer").font(.system(size: 12, weight: .semibold)).lineLimit(1).monospacedDigit().foregroundStyle(chat.writing ? AppTheme.gpuDevice : AppTheme.textSecondary).fixedSize().help("Velocidade da escrita: \(p.full)") }
+            if chat.writing { round("stop.fill", "Parar", AppTheme.thermalOrange) { chat.stop() } }
+            else if VoiceChat.supported, text.isEmpty, file == nil, model != nil || chat.canAsk { round("waveform", "Conversar por voz", AppTheme.gpuTiler) { voice.start() }.disabled(chat.queued).help("Conversar por voz. Atalho em qualquer programa: \(VoiceKey.name)") }
+            else { round("arrow.up", "Enviar", ready ? AppTheme.cpuPerf : AppTheme.textMuted.opacity(0.4), send).disabled(!ready) }
+        }
+    }
+    private var far: String? { cluster.isBusy || cluster.resting != nil ? nil : remote.chosen }
+    private var rests: Bool { cluster.resting != nil }
     private var ready: Bool { (model != nil || chat.canAsk) && !chat.queued && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
-    private var modelMenu: some View {
+    private func modelMenu(_ tight: Bool) -> some View {
         Menu {
-            if !remote.order.isEmpty { Section("Já ligado em outro Mac") { ForEach(remote.order, id: \.self) { id in Button { if cluster.isBusy { cluster.stop() }; remote.picked = id } label: { Text("\(ChatStore.short(remote.offers[id]?.model ?? "")) no \(remote.name(id))"); if far == id { Image(systemName: "checkmark") } } } } }
-            ForEach(models.list) { m in Button { choose(m) } label: { Text("\(m.name)  (\(alone(m) ? "neste Mac" : "no cluster"))"); if m == model && far == nil { Image(systemName: "checkmark") } } }
+            if !remote.order.isEmpty { Section("Já ligado em outro Mac") { ForEach(remote.order, id: \.self) { id in Button { if cluster.isBusy || rests { cluster.stop() }; remote.picked = id } label: { Text("\(ChatStore.short(remote.offers[id]?.model ?? "")) no \(remote.name(id))"); if far == id { Image(systemName: "checkmark") } } } } }
+            let order = models.ranked(fits: alone), first = order.prefix(5), others = order.dropFirst(5)
+            ForEach(first) { item($0) }
+            if !others.isEmpty { Menu("Outros modelos") { ForEach(Array(others)) { item($0) } } }
             Divider()
             if cluster.isBusy { Button("Desligar o modelo e liberar memória") { chat.unqueue(); cluster.stop() } } else if model != nil { Button("Ligar agora") { power() } }
             macsMenu
             Button("Modelos e Macs", action: openCluster)
         } label: {
-            HStack(spacing: 6) { Circle().fill(cluster.isOn || far != nil ? AppTheme.gpuDevice : cluster.isBusy ? AppTheme.cpuSuper : AppTheme.textMuted).frame(width: 7, height: 7); Text(far.flatMap { remote.offers[$0] }.map { ChatStore.short($0.model) } ?? model.map { ChatStore.short($0.name) } ?? "Nenhum modelo").lineLimit(1); if let far, !small { Text("no \(remote.name(far))").foregroundStyle(AppTheme.cpuPerf).lineLimit(1) }; if cluster.isOn && cluster.parts.count > 1 { Text("\(cluster.parts.count) Macs").foregroundStyle(AppTheme.cpuPerf) }; Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)) }
+            HStack(spacing: 6) { Circle().fill(cluster.isOn || far != nil ? AppTheme.gpuDevice : cluster.isBusy ? AppTheme.cpuSuper : rests ? AppTheme.cpuPerf : AppTheme.textMuted).frame(width: 7, height: 7).help(rests ? "Em descanso: a memória está livre, e o modelo volta quando você escrever" : ""); Text(far.flatMap { remote.offers[$0] }.map { ChatStore.short($0.model) } ?? model.map { ChatStore.short($0.name) } ?? "Nenhum modelo").lineLimit(1).frame(maxWidth: tight ? 84 : nil); if !tight, let e = far.map({ remote.offers[$0]?.engine }) ?? model?.engine { Text(e).font(.system(size: 9.5, weight: .semibold)).foregroundStyle(e == "oMLX" ? AppTheme.memoryPurple : AppTheme.cpuPerf).padding(.horizontal, 5).padding(.vertical, 1.5).background((e == "oMLX" ? AppTheme.memoryPurple : AppTheme.cpuPerf).opacity(0.15)).clipShape(Capsule()).help("Motor \(e)") }; if let far, !small { Text("no \(remote.name(far))").foregroundStyle(AppTheme.cpuPerf).lineLimit(1) }; if !tight, cluster.isOn && cluster.parts.count > 1 { Text("\(cluster.parts.count) Macs").foregroundStyle(AppTheme.cpuPerf) }; Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)) }
                 .font(.system(size: 12, weight: .medium)).padding(.horizontal, 10).frame(height: 26).background(Color.white.opacity(0.06)).clipShape(Capsule()).contentShape(Capsule())
         }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().foregroundStyle(AppTheme.textPrimary)
     }
+    private func item(_ m: AIModel) -> some View { Button { choose(m) } label: { Text("\(m.name)  (\(m.home.map { "copia de \($0.name)" } ?? (alone(m) ? "neste Mac" : "no cluster")), \(m.engine))"); if m == model && far == nil { Image(systemName: "checkmark") } } }
     /// Quantos Macs usar: o app escolhe, ou a pessoa.
     @ViewBuilder private var macsMenu: some View {
         let known = peers.list.filter { $0.outboundSecret != nil && !$0.isPhone }, use = cluster.chosen
@@ -208,7 +223,7 @@ struct AIChatView: View {
             }.disabled(chat.working)
         }
     }
-    private func chip(_ t: String, icon: String, on: Bool) -> some View { HStack(spacing: 5) { Image(systemName: icon); if !small { Text(t) } }.font(.system(size: 12, weight: .medium)).foregroundStyle(on ? AppTheme.cpuPerf : AppTheme.textSecondary).padding(.horizontal, 10).frame(height: 26).background(on ? AppTheme.cpuPerf.opacity(0.16) : Color.white.opacity(0.06)).clipShape(Capsule()).contentShape(Capsule()).accessibilityLabel(t).accessibilityAddTraits(on ? .isSelected : []) }
+    private func chip(_ t: String, icon: String, on: Bool, tint: Color = AppTheme.cpuPerf, names: Bool, tight: Bool) -> some View { HStack(spacing: 5) { Image(systemName: icon); if names { Text(t).lineLimit(1).fixedSize() } }.font(.system(size: 12, weight: .medium)).foregroundStyle(on ? tint : AppTheme.textSecondary).padding(.horizontal, tight ? 7 : 10).frame(height: 26).background(on ? tint.opacity(0.16) : Color.white.opacity(0.06)).clipShape(Capsule()).contentShape(Capsule()).accessibilityLabel(t).accessibilityAddTraits(on ? .isSelected : []) }
     private func round(_ icon: String, _ label: String, _ c: Color, _ go: @escaping () -> Void) -> some View { Button(action: go) { Image(systemName: icon).font(.system(size: 13, weight: .bold)).foregroundStyle(.white).frame(width: 30, height: 30).background(c).clipShape(Circle()) }.buttonStyle(.plain).accessibilityLabel(label) }
 
     // MARK: - Ações
@@ -219,7 +234,7 @@ struct AIChatView: View {
     }
     private func send() {
         guard ready, !chat.writing else { return }
-        let t = text, f = file; text = ""; file = nil; note = nil
+        let t = text, f = file; text = ""; file = nil; note = nil; voice.forgive()
         chat.send(t, file: f?.name, attached: f?.text); if chat.queued, chat.farPlace == nil, !cluster.isBusy { power() }
     }
     private func pick() { let p = NSOpenPanel(); p.allowsMultipleSelection = false; if p.runModal() == .OK, let u = p.url { attach(u) } }

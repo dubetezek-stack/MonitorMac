@@ -13,6 +13,8 @@ struct PhoneChatView: View {
     @State private var note: String?
     @State private var picking = false
     @State private var erase = false
+    @State private var aloud = Demo.voice
+    @State private var choosing = Demo.models
     @FocusState private var typing: Bool
     @Environment(\.dismiss) private var dismiss
     private var messages: [ChatMessage] { chat.conversation?.messages ?? [] }
@@ -24,10 +26,12 @@ struct PhoneChatView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity).foregroundStyle(AppTheme.textPrimary).background { Wall() }
             .safeAreaInset(edge: .bottom, spacing: 0) { composer }
             .navigationBarTitleDisplayMode(.inline).toolbar(.hidden, for: .tabBar)
-            .toolbar { ToolbarItem(placement: .principal) { header }; ToolbarItem(placement: .topBarTrailing) { options } }
+            .toolbar { ToolbarItem(placement: .principal) { Button { typing = false; choosing = true } label: { header }.buttonStyle(.plain).accessibilityHint("Escolher o modelo") }; ToolbarItem(placement: .topBarTrailing) { options } }
             .onChange(of: chat.bounced) { if let b = chat.bounced { if text.isEmpty { text = b }; chat.bounced = nil } }
             .onChange(of: voice.text) { if voice.on { text = before + voice.text } }
             .onDisappear { voice.stop() }
+            .fullScreenCover(isPresented: $aloud) { PhoneVoiceView() }
+            .sheet(isPresented: $choosing) { PhoneModelsView() }
             .fileImporter(isPresented: $picking, allowedContentTypes: [.text, .sourceCode, .json, .data]) { if case .success(let u) = $0 { attach(u) } }
             .confirmationDialog("Apagar esta conversa de todos os aparelhos?", isPresented: $erase, titleVisibility: .visible) { Button("Apagar", role: .destructive) { if let c = chat.current { chat.remove(c); dismiss() } } }
     }
@@ -37,7 +41,7 @@ struct PhoneChatView: View {
     private var status: (String, Color) {
         if chat.asking != nil { return ("esperando a sua resposta", AppTheme.cpuSuper) }; if chat.writing { return (chat.pace.map { "respondendo, \($0.short)" } ?? "respondendo", AppTheme.gpuDevice) }; if chat.queued { return (chat.farStatus ?? "esperando um modelo", AppTheme.textSecondary) }
         if let p = chat.farPlace { return chat.reachable ? ("no \(Look.short(p)), no ar", AppTheme.textSecondary) : ("\(Look.short(p)) está fora do ar", AppTheme.cpuSuper) }
-        if let id = remote.chosen, let o = remote.offers[id] { return ("\(ChatStore.short(o.model)), \(o.macs.count) \(o.macs.count == 1 ? "Mac" : "Macs")", AppTheme.textSecondary) }; return ("nenhum modelo ligado", AppTheme.textSecondary)
+        if let id = remote.chosen, let o = remote.offers[id] { return (o.rests == true ? "\(ChatStore.short(o.model)), em descanso" : "\(ChatStore.short(o.model)), \(o.macs.count) \(o.macs.count == 1 ? "Mac" : "Macs")\(o.engine.map { ", \($0)" } ?? "")", AppTheme.textSecondary) }; return ("nenhum modelo ligado", AppTheme.textSecondary)
     }
     private var header: some View {
         HStack(spacing: 10) {
@@ -47,7 +51,8 @@ struct PhoneChatView: View {
     }
     private var options: some View {
         Menu {
-            if remote.order.count > 1, chat.farPlace == nil { Picker("Modelo", selection: Binding(get: { remote.chosen ?? "" }, set: { remote.picked = $0 })) { ForEach(remote.order, id: \.self) { id in Text("\(ChatStore.short(remote.offers[id]?.model ?? "")) no \(Look.short(remote.name(id)))").tag(id) } } }
+            Button { typing = false; choosing = true } label: { Label("Escolher modelo", systemImage: "sparkles") }
+            if remote.order.count > 1, chat.farPlace == nil { Picker("Responder com", selection: Binding(get: { remote.chosen ?? "" }, set: { remote.picked = $0 })) { ForEach(remote.order, id: \.self) { id in Text("\(ChatStore.short(remote.offers[id]?.model ?? "")) no \(Look.short(remote.name(id)))").tag(id) } } }
             Button { chat.new(); text = "" } label: { Label("Conversa nova", systemImage: "square.and.pencil") }.disabled(messages.isEmpty)
             if !messages.isEmpty { ShareLink(item: messages.filter { !$0.text.isEmpty }.map { ($0.role == "user" ? "Você: " : "IA: ") + $0.text }.joined(separator: "\n\n")) { Label("Compartilhar", systemImage: "square.and.arrow.up") }; Button(role: .destructive) { erase = true } label: { Label("Apagar", systemImage: "trash") } }
         } label: { Image(systemName: "ellipsis") }.accessibilityLabel("Opções da conversa")
@@ -65,7 +70,8 @@ struct PhoneChatView: View {
                 } else {
                     VStack(alignment: .leading, spacing: 9) {
                         Text("Nenhum modelo ligado").font(.system(size: 16, weight: .semibold))
-                        Text("1. No Mac, abra IA Config e clique em Ligar.\n2. Este iPhone precisa estar autorizado, na aba Macs.\n3. O iPhone e o Mac precisam estar na mesma rede.").font(.system(size: 14)).foregroundStyle(AppTheme.textSecondary).lineSpacing(5)
+                        Text("Escolha um modelo e ele liga no Mac. O Mac precisa estar autorizado, na aba Macs, e na mesma rede que o iPhone.").font(.system(size: 14)).foregroundStyle(AppTheme.textSecondary).lineSpacing(3)
+                        Button("Escolher modelo") { choosing = true }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).padding(.top, 4)
                     }.padding(16).frame(maxWidth: .infinity, alignment: .leading).background(AppTheme.bgCard).clipShape(RoundedRectangle(cornerRadius: 14))
                 }
             }.padding(20)
@@ -106,7 +112,8 @@ struct PhoneChatView: View {
                 HStack(alignment: .bottom, spacing: 4) {
                     TextField(voice.on ? "Pode falar" : "Mensagem", text: $text, axis: .vertical).font(.system(size: 16.5)).lineLimit(1...6).focused($typing).padding(.vertical, 11)
                     if chat.think { Image(systemName: "brain").font(.system(size: 14)).foregroundStyle(AppTheme.cpuPerf).frame(height: 44).accessibilityLabel("Vai pensar antes") }
-                }.padding(.horizontal, 16).glass(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    if VoiceChat.supported, !filled, !voice.on, !chat.writing, !chat.queued, chat.canAsk { Button { typing = false; voice.stop(); aloud = true } label: { Image(systemName: "waveform").font(.system(size: 19, weight: .semibold)).foregroundStyle(AppTheme.gpuTiler).frame(width: 34, height: 44).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("Conversar por voz") }
+                }.padding(.leading, 16).padding(.trailing, 10).glass(RoundedRectangle(cornerRadius: 22, style: .continuous))
                 action
             }
         }.padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 8)

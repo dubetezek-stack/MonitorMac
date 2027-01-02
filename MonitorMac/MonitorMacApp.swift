@@ -75,7 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     nonisolated static func enforceSingleInstanceAndExitIfDuplicate() {
         let myPID = ProcessInfo.processInfo.processIdentifier
-        guard let bundleID = Bundle.main.bundleIdentifier else { return }
+        guard let bundleID = Bundle.main.bundleIdentifier, ProcessInfo.processInfo.environment["MEDIDA"] == nil else { return }
         let myURL = Bundle.main.bundleURL.standardizedFileURL
         let myVer = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
         let myBuild = Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "0") ?? 0
@@ -136,6 +136,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.appearance = NSAppearance(named: .darkAqua)
         store.start()
 
+        sight = NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.look() } }
+        #if DEBUG
+        // Só para medir quanto o app gasta: nada de rede, modelo ou ventoinha.
+        if let m = ProcessInfo.processInfo.environment["MEDIDA"] {
+            Task { try? await Task.sleep(for: .seconds(2)); if m == "escondida" { NSApp.windows.filter { $0.canBecomeMain }.forEach { $0.orderOut(nil) } }; try? await Task.sleep(for: .seconds(2)); print("vendo: \(store.seen), janelas \(NSApp.windows.filter(\.isVisible).map(\.className))"); fflush(stdout); try? await Task.sleep(for: .seconds(22)); exit(0) }
+            return
+        }
+        #endif
         reopenObserver = DistributedNotificationCenter.default().addObserver(
             forName: Self.reopenNotificationName,
             object: nil,
@@ -150,14 +158,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Tarefas: filas por parte do Mac, ajuda para outros Macs, iPhone e trabalhos interrompidos
         LaneGate.shared.temperature = { [store] in [store.snapshot?.gpuTempC, store.snapshot?.cpuTempC].compactMap { $0 }.max() }
         TaskWorker.shared.onPrompt = { [weak self] in self?.reopenMainWindow(); NSApp.requestUserAttention(.criticalRequest) }
-        TaskWorker.shared.brain = .shared
+        TaskWorker.shared.brain = .shared; TaskWorker.shared.desk = .shared; TaskWorker.shared.shelf = .shared
         // As conversas de todos os aparelhos. Entre dois Macs, liga o de menor identificação.
         TaskWorker.shared.talks = .shared
         ChatSync.shared.dials = { TaskPeers.shared.myID < $0.id }; ChatSync.shared.start()
         ChatStore.shared.wake = {
             let c = AICluster.shared, m = AIModels.shared; guard !c.isBusy else { return }; if m.list.isEmpty { m.scan() }
+            if let r = c.resting, (UserDefaults.standard.string(forKey: "MonitorMac.AIModel") ?? r.id) == r.id { c.wake(); return }
             if let x = m.list.first(where: { $0.id == UserDefaults.standard.string(forKey: "MonitorMac.AIModel") }) ?? m.list.first(where: c.alone) ?? m.list.first { c.power(x) }
         }
+        AICluster.shared.holds = { VoiceChat.shared.on || ChatStore.shared.working }
+        VoiceKey.register()
         ChatPanel.shared.openMain = { [weak self] in self?.reopenMainWindow() }
         TaskWorker.shared.state = { TaskCenter.shared.state }
         TaskWorker.shared.command = { TaskCenter.shared.command($0, $1) }
@@ -169,7 +180,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         RemoteTelemetryServer.shared.configure(store: store)
         RemoteMacBrowser.shared.start()
         UpdateManager.shared.idle = {
-            !AICluster.shared.isBusy && !ChatStore.shared.working && AIModels.shared.downloading == nil && TaskWorker.shared.lending == nil && !TaskWorker.shared.isBusy && !TaskCenter.shared.jobs.contains { $0.isActive } && (!NSApp.isActive || LaneGate.shared.idleSeconds() > 300) // num Mac sem ninguém usando, o app pode ficar na frente para sempre
+            !AICluster.shared.isBusy && !ChatStore.shared.working && !VoiceChat.shared.on && !AIModels.shared.isDownloading && AILibrary.shared.busy == nil && TaskWorker.shared.lending == nil && !TaskWorker.shared.isBusy && !TaskCenter.shared.jobs.contains { $0.isActive } && (!NSApp.isActive || LaneGate.shared.idleSeconds() > 300) // num Mac sem ninguém usando, o app pode ficar na frente para sempre
         }
         UpdateManager.shared.startAutoCheck()
         AIControl.shared.start()
@@ -194,10 +205,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private var sight: NSObjectProtocol?
+    /// O item da barra de menus não conta: ele tem o próprio texto.
+    private func look() { store.setSeen(NSApp.windows.contains { $0.isVisible && $0.occlusionState.contains(.visible) && !$0.className.contains("StatusBar") }) }
+
     func reopenMainWindow() {
         wasQuitToWidgetOnly = false
         LaunchAtLoginManager.shared.refresh()
-        store.setMainWindowVisible(true)
+        store.setSeen(true); store.setMainWindowVisible(true)
         NSApp.setActivationPolicy(.regular)
         DockIconManager.shared.refreshNow(snapshot: store.snapshot)
         NSApp.activate(ignoringOtherApps: true)
@@ -241,7 +256,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         FanControlManager.shared.restoreAutoSynchronously()
         TaskCenter.shared.stopAll()
-        AICluster.shared.stop(); AIControl.shared.stop()
+        AICluster.shared.quit(); AIControl.shared.stop()
         TaskWorker.shared.stopCurrent()
     }
 
@@ -296,7 +311,6 @@ struct MonitorMacApp: App {
                 .environmentObject(appDelegate.store)
         } label: {
             MenuBarLabelView()
-                .environmentObject(appDelegate.store)
         }
         .menuBarExtraStyle(.window)
     }

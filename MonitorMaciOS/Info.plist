@@ -17,9 +17,9 @@
 	<key>CFBundlePackageType</key>
 	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
 	<key>CFBundleShortVersionString</key>
-	<string>2.6.0</string>
+	<string>2.9.0</string>
 	<key>CFBundleVersion</key>
-	<string>30</string>
+	<string>35</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSAppTransportSecurity</key>
@@ -36,7 +36,7 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>O iPhone Monitor usa a rede local para descobrir seus Macs e compartilhar o desempenho deste iPhone ao vivo.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Para você falar em vez de digitar nas conversas. O áudio não sai do iPhone.</string>
+	<string>Para você conversar por voz com a IA e falar em vez de digitar. O áudio não é gravado nem sai do iPhone.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Transforma a sua fala em texto, no próprio iPhone.</string>
 	<key>UILaunchScreen</key>

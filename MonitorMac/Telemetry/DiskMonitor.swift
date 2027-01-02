@@ -126,6 +126,7 @@ final class DiskMonitor {
         return mine.reduce((0, 0, 0, 0)) { ($0.0 &+ $1.c.rb, $0.1 &+ $1.c.wb, $0.2 &+ $1.c.ro, $0.3 &+ $1.c.wo) }
     }
 
+    private var room: (total: UInt64, free: UInt64) = (0, 0), roomTime: TimeInterval = -100
     private static func readCapacity() -> (total: UInt64, free: UInt64) {
         let rootURL = URL(fileURLWithPath: "/")
         if let vals = try? rootURL.resourceValues(forKeys: [.volumeTotalCapacityKey, .volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey]) {
@@ -144,7 +145,8 @@ final class DiskMonitor {
 
         let now = ProcessInfo.processInfo.systemUptime
         let cur = Self.readTotals()
-        let cap = Self.readCapacity()
+        if now - roomTime > 20 { room = Self.readCapacity(); roomTime = now } // perguntar o espaço livre ao macOS é caro, e ele muda devagar
+        let cap = room
 
         var readBPS: Double = 0
         var writeBPS: Double = 0

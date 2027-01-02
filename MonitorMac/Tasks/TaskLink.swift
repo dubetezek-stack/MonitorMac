@@ -86,15 +86,26 @@ final class TaskLink: @unchecked Sendable {
         }
     }
 
+    /// Manda um arquivo de tamanho já combinado e devolve a assinatura do que foi.
+    func sendFile(_ url: URL, size: Int64) async throws -> String {
+        let h = try FileHandle(forReadingFrom: url); defer { try? h.close() }; _ = fcntl(h.fileDescriptor, F_NOCACHE, 1); var sha = SHA256(), left = size
+        while left > 0 {
+            guard let d = try await Task.detached(operation: { try h.read(upToCount: Int(min(left, 1_048_576))) }).value, !d.isEmpty else { throw TaskError(.refused, "O arquivo mudou durante a cópia") }
+            sha.update(data: d); try await send(d); left -= Int64(d.count)
+        }
+        return sha.finalize().hex
+    }
+
     /// Grava o que chega e devolve o SHA-256.
-    func receiveFile(to url: URL, size: Int64) async throws -> String {
+    func receiveFile(to url: URL, size: Int64, progress: (@Sendable (Int64) -> Void)? = nil) async throws -> String {
         try? FileManager.default.removeItem(at: url)
         guard FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600]) else { throw TaskError(.refused, "Não consegui gravar o arquivo recebido") }
         let h = try FileHandle(forWritingTo: url); defer { try? h.close() }
-        var left = size; var sha = SHA256()
+        var left = size, sha = SHA256(), shown = Date()
         while left > 0 {
             let part = try await receive(Int(min(left, Int64(Self.chunk))))
             try h.write(contentsOf: part); sha.update(data: part); left -= Int64(part.count)
+            if let progress, Date().timeIntervalSince(shown) > 0.5 { shown = Date(); progress(size - left) }
         }
         return sha.finalize().hex
     }

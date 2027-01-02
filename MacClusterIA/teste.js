@@ -35,7 +35,10 @@ const user = c => ({ role: 'user', content: c }), wait = ms => new Promise(k => 
   {
   const old = fs.readFileSync(f, 'utf8'); fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(old), key: 'o', model: 'gpt-oss-20b-MXFP4-Q8', motor: 'omlx', formato: '<|channel|> reasoning_effort' }));
   assert.deepEqual((await api.levels()).map(x => x.id), ['low', 'medium', 'high']); plan = ['uma resposta comprida o bastante para medir o tempo dela']; const o = await api.stream([user('oi')], { effort: (await api.levels())[0], max: 1000 }).promise, b = asked.at(-1).body;
-  assert.equal(b.model, 'gpt-oss-20b-MXFP4-Q8'); assert.equal(b.thinking_budget, 750); assert.equal(b.thinking_budget_tokens, undefined); assert.equal(o.tokens, 36); assert.ok(o.speed > 0 && o.speed !== 7.2, 'velocidade medida'); plan = [[['ler_arquivo<|channel|>commentary', { caminho: 'a' }]]]; assert.equal((await api.stream([user('oi')]).promise).calls[0].name, 'ler_arquivo'); fs.writeFileSync(f, old);
+  assert.equal(b.model, 'gpt-oss-20b-MXFP4-Q8'); assert.equal(b.thinking_budget, 750); assert.equal(b.thinking_budget_tokens, undefined); assert.equal(o.tokens, 36); assert.ok(o.speed > 0 && o.speed !== 7.2, 'velocidade medida'); plan = [[['ler_arquivo<|channel|>commentary', { caminho: 'a' }]]]; assert.equal((await api.stream([user('oi')]).promise).calls[0].name, 'ler_arquivo');
+  // motor da Meta: a velocidade também é medida aqui, e os níveis vêm do formato do Muse
+  fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(old), key: 'm', model: 'Muse', motor: 'meta', formato: `reasoning_effort in ['low', 'medium', 'high', 'xhigh']` })); assert.deepEqual((await api.levels()).map(x => x.id), ['low', 'medium', 'high', 'xhigh']);
+  plan = ['uma resposta comprida o bastante para medir o tempo dela']; const q = await api.stream([user('oi')], { effort: (await api.levels())[3], max: 1000 }).promise; assert.equal(asked.at(-1).body.chat_template_kwargs.reasoning_effort, 'xhigh'); assert.ok(q.speed > 0 && q.speed !== 7.2, 'velocidade medida no da Meta'); fs.writeFileSync(f, old);
   }
 
   // arquivos enviados

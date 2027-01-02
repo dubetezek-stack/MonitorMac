@@ -103,11 +103,14 @@ function welcome() {
   old ? old.replaceWith(w) : list.append(w);
 }
 const MODE = { perguntar: ['Perguntar', 'Mostra cada mudança e espera o seu sim'], editar: ['Editar sozinho', 'Edita os arquivos sem perguntar. Comandos continuam perguntando'], full: ['Full', 'Edita arquivos e roda comandos sem perguntar'], plano: ['Só planejar', 'Lê o projeto e propõe um plano, sem mudar nada'] };
+/** Etiqueta do motor: oMLX, llama.cpp ou Meta. */
+const engine = n => { const e = el('span', `bits motor ${{ oMLX: 'mlx', Meta: 'meta' }[n] || 'cpp'}`, n); e.title = `Motor: ${n}`; return e; };
+const onEngine = n => n === 'Meta' ? 'no motor da Meta' : `no ${n}`;
 const level = () => (st.efforts || []).find(e => e.id === st.effort);
 function state() {
-  const m = st.mac, going = m?.estado === 'ligando', best = m?.modelos?.find(x => x.id === st.melhor), lv = level(), label = (b, t) => { b.title = t; b.setAttribute('aria-label', t); };
-  const b = $('modelo'); b.className = `item ${st.on ? 'aceso' : going ? 'indo' : ''}`; b.replaceChildren(icon('faisca'), el('span', 'corta', going ? m.texto || 'Ligando' : st.on ? st.model : best?.nome || 'Modelo'), going || (st.on && !lv) ? '' : el('span', 'soma', st.on ? lv.nome : 'desligado'), icon('seta'));
-  label(b, going ? `Modelo: ${m.texto || 'ligando'}` : st.on ? `Modelo ligado: ${st.model}${lv ? `, esforço ${lv.nome.toLowerCase()}` : ''}` : 'Modelo desligado. Escolher ou ligar');
+  const m = st.mac, going = m?.estado === 'ligando', best = m?.modelos?.find(x => x.id === st.melhor), lv = level(), cur = m?.modelos?.find(x => x.id === m.modelo), bits = cur?.tamanho, motor = cur?.motor, label = (b, t) => { b.title = t; b.setAttribute('aria-label', t); };
+  const b = $('modelo'); b.className = `item ${st.on ? 'aceso' : going ? 'indo' : ''}`; b.replaceChildren(icon('faisca'), el('span', 'corta', going ? m.texto || 'Ligando' : st.on ? st.model : best?.nome || 'Modelo'), st.on && bits ? el('span', 'bits', bits) : '', st.on && motor ? engine(motor) : '', going || (st.on && !lv) ? '' : el('span', 'soma', st.on ? lv.nome : m?.descansando ? 'em descanso' : 'desligado'), icon('seta'));
+  label(b, going ? `Modelo: ${m.texto || 'ligando'}` : st.on ? `Modelo ligado: ${st.model}${bits ? ` ${bits}` : ''}${motor ? `, ${onEngine(motor)}` : ''}${lv ? `, esforço ${lv.nome.toLowerCase()}` : ''}` : 'Modelo desligado. Escolher ou ligar');
   const n = st.on ? st.macs.length : 0, k = $('macs'); k.replaceChildren(icon('macs'), n ? el('span', '', String(n)) : ''); label(k, n ? `Macs: ${n} ${n === 1 ? 'em uso' : 'em uso pelo modelo'}` : 'Macs do cluster');
   const d = $('modo'), now = MODE[st.mode] || MODE.perguntar; d.className = `item modo ${st.mode || ''}`; d.replaceChildren(icon(MODE[st.mode] ? st.mode : 'perguntar'), el('span', '', now[0])); label(d, `Modo: ${now[0]}. ${now[1]} (Shift+Tab troca)`);
   const f = $('arquivo'); f.hidden = !st.file; f.replaceChildren(icon('folha'), el('span', 'corta', st.file ? st.file.split('/').pop() + (st.lines ? `:${st.lines[0] === st.lines[1] ? st.lines[0] : st.lines.join('-')}` : '') : '')); f.classList.toggle('ligado', !!st.useFile); f.setAttribute('aria-pressed', !!st.useFile); f.title = st.file ? `${st.useFile ? 'Vai junto com a pergunta' : 'Não vai junto'}: ${st.file}. Clique para trocar` : '';
@@ -141,22 +144,26 @@ const gb = b => (b / 1e9).toLocaleString('pt-BR', { minimumFractionDigits: 1, ma
 const turnOn = i => say('ligar', { id: i, contexto: size || undefined }), closed = () => [el('p', 'nota', 'O MonitorMac está fechado. Ele guarda e roda os modelos.'), el('div', 'botoes', button('forte', 'Abrir o MonitorMac', () => say('monitor')))];
 const head = (t, more) => el('div', 'secao', el('span', '', t), more ? el('span', 'soma', more) : null);
 /** Opção com título, explicação e o sinal de escolhida. */
-function option(k, ic, name, about, on, act, more) { const b = keyed(button(on ? 'opcao agora' : 'opcao', '', act), k); b.setAttribute('role', 'menuitemradio'); b.setAttribute('aria-checked', !!on); b.append(ic ? icon(ic) : '', el('span', 'dupla', el('span', 'nome', el('span', 'corta', name), more || ''), about ? el('span', 'soma', about) : ''), on ? icon('certo', 'certo') : ''); return b; }
+function option(k, ic, name, about, on, act, more) { const b = keyed(button(on ? 'opcao agora' : 'opcao', '', act), k); b.setAttribute('role', 'menuitemradio'); b.setAttribute('aria-checked', !!on); b.append(ic ? icon(ic) : '', el('span', 'dupla', el('span', 'nome', el('span', 'corta', name), ...[].concat(more || [])), about ? el('span', 'soma', about) : ''), on ? icon('certo', 'certo') : ''); return b; }
 function toggle(k, name, on, act, about) { const b = keyed(button('chave', '', act), k); b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', !!on); b.append(el('span', 'dupla', el('span', '', name), about ? el('span', 'soma', about) : ''), el('i')); return b; }
 /** Controle segmentado, uma escolha entre poucas. */
 function segments(k, all, now, act, label) { const g = el('div', 'segmentos', ...all.map(([v, n]) => { const b = keyed(button(v === now ? 'agora' : '', n, () => act(v)), k + v); b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', v === now); return b; })); g.setAttribute('role', 'radiogroup'); g.setAttribute('aria-label', label); return g; }
 
+const TOP = 5;
 function modelSheet() {
   const m = st.mac; if (!m) return closed();
   const on = m.estado === 'ligado', going = m.estado === 'ligando', now = size || m.contexto, names = l => l.map(x => x.nome.replace(/ (de|do|da) .*$| \(\d+\)$/i, '')).join(' + '), sum = l => l.reduce((a, x) => a + x.bytes, 0);
-  const rows = m.modelos.map(x => { const mine = x.id === m.modelo && (on || going), l = mine && m.macs?.length ? m.macs : x.macs || [], no = x.onde === 'nao' && !mine;
-    const b = option(x.id, 'faisca', x.nome, no ? `Precisa de mais memória, ${gb(x.bytes)}` : mine && going ? m.texto || 'Ligando' : l.length ? `${names(l)}, ${gb(sum(l))}${x.motor === 'oMLX' ? ', oMLX' : ''}` : x.onde === 'cluster' ? 'Usa o cluster' : 'Cabe neste Mac', mine && on, () => { if (!mine) turnOn(x.id); }, null); b.title = x.inteiro; b.disabled = no; if (mine) b.classList.add(on ? 'aceso' : 'indo'); return b; });
+  const row = x => { const mine = x.id === m.modelo && (on || going), l = mine && m.macs?.length ? m.macs : x.macs || [], no = x.onde === 'nao' && !mine;
+    const b = option(x.id, 'faisca', x.nome, x.origem && !mine ? `Em ${x.origem}, ${gb(x.bytes)}. Copia para este Mac ao ligar` : m.descansando === x.id ? 'Em descanso: memória livre, volta ao escrever' : no ? `Precisa de mais memória, ${gb(x.bytes)}` : mine && going ? m.texto || 'Ligando' : l.length ? `${names(l)}, ${gb(sum(l))}` : x.onde === 'cluster' ? 'Usa o cluster' : 'Cabe neste Mac', mine && on, () => { if (!mine) turnOn(x.id); }, [x.tamanho && el('span', 'bits', x.tamanho), x.motor && engine(x.motor)].filter(Boolean)); b.title = x.inteiro + (x.motor ? `\nMotor: ${x.motor}` : '') + (x.tamanho ? `\nQuantização ${x.tamanho}: quanto menor o número, menor e mais rápido o modelo, e um pouco menos preciso` : ''); if (x.lancado) b.querySelector('.dupla').append(el('span', 'soma', x.lancado)); b.disabled = no; if (mine) b.classList.add(on ? 'aceso' : 'indo'); return b; };
+  // O MonitorMac já manda os mais usados primeiro. O ligado sobe para o topo.
+  const all = [...m.modelos.filter(x => x.id === m.modelo), ...m.modelos.filter(x => x.id !== m.modelo)], rows = all.slice(0, TOP).map(row), rest = all.slice(TOP);
+  const more = rest.length ? [head('Outros modelos', String(rest.length)), el('div', 'resto', ...rest.map(row))] : []; if (more[1]) { more[1].tabIndex = -1; more[1].setAttribute('role', 'group'); more[1].setAttribute('aria-label', 'Outros modelos'); }
   const lv = level(), e = st.efforts || []; let effort = null;
   if (lv) { const r = keyed(el('input'), 'esforco'), name = el('span', 'valor', lv.nome), about = el('div', 'soma', lv.sobre), fill = () => r.style.setProperty('--p', e.length > 1 ? r.value / (e.length - 1) : 1), show = () => { const x = e[+r.value]; name.textContent = x.nome; about.textContent = x.sobre; r.setAttribute('aria-valuetext', x.nome); fill(); };
     r.type = 'range'; r.min = 0; r.max = e.length - 1; r.step = 1; r.value = e.indexOf(lv); r.disabled = e.length < 2; r.setAttribute('aria-label', 'Esforço'); r.setAttribute('aria-valuetext', lv.nome); fill(); r.onpointerdown = () => { sliding = true; }; r.onpointerup = r.onpointercancel = () => { sliding = false; }; r.oninput = show; r.onchange = () => { sliding = false; say('esforco', { id: e[+r.value].id }); };
     effort = el('div', 'grupo', el('div', 'par', el('span', '', 'Esforço'), name), el('div', 'trilho', r, el('div', 'marcas', ...e.map(() => el('i')))), about); }
   const best = m.modelo || st.melhor;
-  return [head('Modelo', on ? 'ligado' : going ? 'ligando' : 'desligado'), m.estado === 'falhou' ? el('p', 'erro', m.texto) : null, rows.length ? null : el('p', 'nota', 'Nenhum modelo neste Mac. Baixe um no MonitorMac, em IA Config.'), ...rows, effort,
+  return [head(rest.length ? 'Mais usados' : 'Modelo', on ? `ligado${all[0]?.motor ? ` ${onEngine(all[0].motor)}` : ''}` : going ? 'ligando' : m.descansando ? 'em descanso' : 'desligado'), m.estado === 'falhou' ? el('p', 'erro', m.texto) : null, rows.length ? null : el('p', 'nota', 'Nenhum modelo neste Mac. Baixe um no MonitorMac, em IA Config.'), ...rows, ...more, effort,
     el('div', 'grupo', el('div', 'par', el('span', '', 'Conversa máxima')), segments('c', m.contextos.map(c => [c.valor, c.nome]), now, v => { size = v; sheet('modelo', true); }, 'Conversa máxima'), on && now !== m.contexto ? el('div', 'botoes', keyed(button('forte', 'Religar com essa conversa', () => turnOn(m.modelo)), 'religar')) : null),
     rows.length ? el('div', 'grupo', toggle('ligado', going ? 'Ligando o modelo' : 'Modelo ligado', on || going, () => on || going ? say('desligar') : best && turnOn(best), on ? 'Desligue para liberar a memória dos Macs' : going ? 'Desligue para cancelar' : '')) : null];
 }
@@ -193,7 +200,7 @@ const SHEETS = { modelo: ['Modelo e esforço', modelSheet], macs: ['Macs do clus
 function sheet(k, again) {
   if (again && sliding) return; const p = $('folha'), kept = p.scrollTop, had = document.activeElement?.dataset?.k, watch = k === 'macs'; shown = k; p.hidden = !k;
   for (const b of document.querySelectorAll('[data-folha]')) b.setAttribute('aria-expanded', b.dataset.folha === k); if (watch !== watching) { watching = watch; say('cluster', { on: watch }); } if (!k) return;
-  menu = null; drawMenu(); p.setAttribute('aria-label', SHEETS[k][0]); p.className = again ? 'folha parada' : 'folha'; p.replaceChildren(...SHEETS[k][1]().filter(Boolean));
+  menu = null; drawMenu(); p.setAttribute('aria-label', SHEETS[k][0]); p.className = again ? 'folha parada' : 'folha'; const low = p.querySelector('.resto')?.scrollTop || 0; p.replaceChildren(...SHEETS[k][1]().filter(Boolean)); if (again && low) { const r = p.querySelector('.resto'); if (r) r.scrollTop = low; }
   const c = p.parentElement.getBoundingClientRect(), b = $(k).getBoundingClientRect(); p.style.maxHeight = Math.max(160, c.top - 16) + 'px'; p.style.left = Math.max(0, Math.min(b.left - c.left, c.width - p.offsetWidth)) + 'px'; p.scrollTop = again ? kept : 0;
   if (had) [...p.querySelectorAll('[data-k]')].find(x => x.dataset.k === had)?.focus(); if (!again) (p.querySelector('.agora[data-k]') || p.querySelector('[data-k]:not(:disabled)'))?.focus({ preventScroll: true });
 }
@@ -213,7 +220,9 @@ window.addEventListener('click', e => { if (!e.target.isConnected) return; if (s
 
 function send() { const t = box.value; if (!full()) { if (st.busy) say('parar'); return; } if (!st.on && st.start === 'nao') { sheet('modelo'); return; } box.value = ''; grow(); say('enviar', { text: t }); down(); }
 $('form').onsubmit = e => { e.preventDefault(); send(); };
-box.oninput = () => { grow(); look(); }; box.onclick = look;
+let stirred = 0;
+box.oninput = () => { grow(); look(); if (st.mac?.descansando && box.value.trim() && Date.now() - stirred > 5000) { stirred = Date.now(); say('acordar'); } }; // em descanso, o modelo já vai voltando enquanto a pessoa escreve
+box.onclick = look;
 const turn = () => { const k = Object.keys(MODE).filter(x => x !== 'full'); say('modo', { mode: k[(k.indexOf(st.mode) + 1) % k.length] }); };
 box.onkeydown = e => {
   if (e.isComposing) return;

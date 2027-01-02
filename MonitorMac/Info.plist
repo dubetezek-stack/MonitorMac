@@ -19,9 +19,9 @@
 	<key>CFBundlePackageType</key>
 	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
 	<key>CFBundleShortVersionString</key>
-	<string>2.6.0</string>
+	<string>2.9.0</string>
 	<key>CFBundleVersion</key>
-	<string>30</string>
+	<string>35</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.utilities</string>
 	<key>LSMinimumSystemVersion</key>
@@ -41,6 +41,8 @@
 	<string>MonitorMac © 2026</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>O MonitorMac usa a rede local para descobrir outros Macs com acesso remoto ativado e compartilhar métricas de desempenho ao vivo e para dividir tarefas entre Macs autorizados.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Para você conversar por voz com a IA. O áudio é entendido neste Mac, não é gravado e não sai dele.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 </dict>

@@ -66,7 +66,7 @@ struct MacCard: View {
                     if let t = s?.temp { MacGauge(name: "Calor", value: t, color: AppTheme.temperatureColor(t), text: "\(Int(t.rounded()))°") }
                 }
             }
-            if let o = remote.offers[peer.id] { Label { Text("\(ChatStore.short(o.model)) ligado, \(o.macs.count) \(o.macs.count == 1 ? "Mac" : "Macs")").lineLimit(1) } icon: { Image(systemName: "sparkle").foregroundStyle(AppTheme.cpuPerf) }.font(.system(size: 14, weight: .medium)) }
+            if let o = remote.offers[peer.id] { Label { Text(o.rests == true ? "\(ChatStore.short(o.model)) em descanso" : "\(ChatStore.short(o.model)) ligado, \(o.macs.count) \(o.macs.count == 1 ? "Mac" : "Macs")").lineLimit(1) } icon: { Image(systemName: "sparkle").foregroundStyle(AppTheme.cpuPerf) }.font(.system(size: 14, weight: .medium)) }
             ForEach(s?.jobs.filter { ["rodando", "pausado"].contains($0.phase) } ?? []) { j in VStack(alignment: .leading, spacing: 6) { HStack { Image(systemName: j.kind.icon).foregroundStyle(AppTheme.thermalOrange); Text(j.name).lineLimit(1); Spacer(); Text("\(j.done) de \(j.total)").foregroundStyle(AppTheme.textSecondary).monospacedDigit() }.font(.system(size: 14, weight: .medium)); ProgressView(value: Double(min(j.done, j.total)), total: Double(max(1, j.total))).tint(AppTheme.thermalOrange) } }
         }.card().foregroundStyle(AppTheme.textPrimary).contentShape(Rectangle()).accessibilityElement(children: .combine)
     }
@@ -85,6 +85,7 @@ struct MacPage: View {
     @State private var pin = false
     @State private var typed = ""
     @State private var target: IOSMacTarget?
+    @State private var choosing = false
 
     /// O mesmo Mac na busca dos gráficos: pelo endereço de rede; sem ele, pelo nome.
     static func target(_ p: TaskPeer) -> IOSMacTarget? {
@@ -103,12 +104,14 @@ struct MacPage: View {
                         VStack(spacing: 9) { row("Memória em uso", "\(Formatters.formatGB(UInt64(max(0, l.memUsed)))) de \(Formatters.formatGB(UInt64(max(0, l.memTotal)), decimals: 0))"); row("Memória virtual", Formatters.formatGB(UInt64(max(0, l.swap)))); row("Espaço livre", Formatters.formatGB(UInt64(max(0, l.diskFree)), decimals: 0)) }
                     }.card()
                 } else if s != nil { Text("Atualize o MonitorMac neste Mac para ver o uso ao vivo aqui.").font(.system(size: 14)).foregroundStyle(AppTheme.textSecondary).card() }
+                if s != nil { Button { choosing = true } label: { HStack { Label("Modelos de IA", systemImage: "sparkles").font(.system(size: 16, weight: .medium)); Spacer(); Text(s?.ai.map { ChatStore.short($0.model) } ?? "desligado").font(.system(size: 14)).foregroundStyle(AppTheme.textSecondary).lineLimit(1); Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(AppTheme.textMuted) }.card().contentShape(Rectangle()) }.buttonStyle(.plain) }
                 if let t { Button { if t.pinRequired, (t.pin ?? browser.savedPIN(forHostKey: t.hostPortKey) ?? "").isEmpty { pin = true } else { var x = t; x.pin = t.pin ?? browser.savedPIN(forHostKey: t.hostPortKey); target = x } } label: { HStack { Label("Gráficos e processos", systemImage: "chart.xyaxis.line").font(.system(size: 16, weight: .medium)); Spacer(); Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(AppTheme.textMuted) }.card().contentShape(Rectangle()) }.buttonStyle(.plain) }
                 else if s != nil { Text("Para ver gráficos e processos, ligue Remoto no rodapé da barra lateral do MonitorMac neste Mac.").font(.system(size: 14)).foregroundStyle(AppTheme.textSecondary).card() }
                 if let jobs = s?.jobs, !jobs.isEmpty { Text("Tarefas").font(.system(size: 18, weight: .bold)).padding(.top, 6).padding(.leading, 4); ForEach(jobs) { TaskCard(j: $0, mac: peer.id) } }
             }.padding(16).foregroundStyle(AppTheme.textPrimary)
         }
         .background(AppTheme.bgCanvas).navigationBarTitleDisplayMode(.inline).navigationDestination(item: $target) { MacDashboardView(target: $0) }
+        .sheet(isPresented: $choosing) { PhoneModelsView(only: peer.id) }
         .sheet(isPresented: $pin) { if let t { PINPromptSheet(mac: t, pinInput: $typed) { v in browser.savePIN(v, forHostKey: t.hostPortKey); var x = t; x.pin = v; pin = false; typed = ""; target = x } } }
     }
     private func row(_ a: String, _ b: String) -> some View { HStack { Text(a); Spacer(); Text(b).foregroundStyle(AppTheme.textSecondary).monospacedDigit() }.font(.system(size: 15)) }
