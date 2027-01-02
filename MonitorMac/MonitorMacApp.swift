@@ -1,4 +1,5 @@
 import SwiftUI
+import UserNotifications
 import AppKit
 import ServiceManagement
 import Darwin
@@ -162,6 +163,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // As conversas de todos os aparelhos. Entre dois Macs, liga o de menor identificação.
         TaskWorker.shared.talks = .shared
         ChatSync.shared.dials = { TaskPeers.shared.myID < $0.id }; ChatSync.shared.start()
+        ChatStore.shared.onGrant = { name, r in
+            let c = UNMutableNotificationContent(); c.title = r == .full ? "Modo Full ligado pelo \(name)" : "\(name) pode autorizar comandos"; c.body = (r == .full ? "O que for pedido dele roda neste Mac sem perguntar." : "Os comandos que ele pedir à IA são autorizados por ele.") + " Para desligar, abra IA Config."; c.sound = .default
+            Task { guard (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) == true else { return }; try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "comandos-" + name, content: c, trigger: nil)) }
+        }
         ChatStore.shared.wake = {
             let c = AICluster.shared, m = AIModels.shared; guard !c.isBusy else { return }; if m.list.isEmpty { m.scan() }
             if let r = c.resting, (UserDefaults.standard.string(forKey: "MonitorMac.AIModel") ?? r.id) == r.id { c.wake(); return }

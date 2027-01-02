@@ -11,6 +11,7 @@ enum Demo {
     static var chat: Bool { env["DEMO"]?.hasPrefix("conversa") == true || voice }
     static var voice: Bool { env["DEMO"]?.hasPrefix("voz") == true }
     static var models: Bool { env["DEMO"] == "conversamodelos" }
+    static var full: Bool { env["DEMO"] == "conversafull" }
     static var page: TaskPeer? { env["DEMO"] == "mac" ? TaskPeers.shared.list.first { $0.name.contains("Air") } : nil }
     /// Gráficos de um Mac: a leitura vem de um arquivo, com a bateria trocada.
     static var energy: Bool { env["DEMO"] == "energia" }
@@ -27,9 +28,11 @@ enum Demo {
         let writing = conv("Resuma o contrato de locação em cinco pontos", "Vou ler o arquivo e separar o que importa", "MacBook Air", 5)
         for c in [first, writing, conv("Ideias para a fachada do prédio", "Três caminhos: ripado de madeira, concreto aparente com jardineiras ou branco com esquadrias pretas.", "Mac mini", 5400), conv("Lista de compras para sábado", "Separei por corredor: frutas, laticínios, limpeza.", nil, 90000), conv("Por que o céu é azul?", "Porque a luz azul se espalha mais no ar do que a vermelha.", "MacBook Pro", 300000)] { _ = s.take(c) }
         _ = s.take(ChatLive(conv: writing.id, seq: 1, message: writing.messages.last, writing: true, pace: .init(perSecond: 28.4, tokens: 40)))
-        ChatSeen.shared.mark(s.all.first { $0.id == first.id }!)
+        var work = conv("Os testes estão falhando. Descubra por quê e corrija.", "O desconto entra como porcentagem, mas a conta trata como fração.", "Antigravity: orcamento", 30, [ToolStep(id: "1", name: "rodar_comando", args: #"{"comando":"npm test"}"#, output: "✖ desconto em porcentagem\n  -8000 !== 900", state: .failed), ToolStep(id: "2", name: "ler_arquivo", args: #"{"caminho":"src/preco.js"}"#, output: "x", state: .done), ToolStep(id: "3", name: "editar_arquivo", args: #"{"caminho":"src/preco.js","mudanca":"  const bruto = area * valor;\n- return bruto - bruto * desconto;\n+ return bruto - bruto * desconto / 100;\n  }"}"#, state: .asking)])
+        work.home = "ext-demo"; work.messages[1].note = nil; _ = s.take(work); _ = s.take(ChatLive(conv: work.id, seq: 1, message: work.messages.last, writing: true, asking: "3", far: env["DEMO"] != "conversapreso"))
+        ChatSync.shared.demo(near: ["ext-demo", "demo-MacBook Pro", "demo-MacBook Air", "demo-Mac mini"], rights: ["demo-MacBook Pro": .full, "demo-Mac mini": .each, "demo-MacBook Air": .mac]); ChatSeen.shared.mark(s.all.first { $0.id == first.id }!)
         if voice { VoiceChat.shared.demo(env["DEMO"]!) }
-        if chat { s.current = env["DEMO"] == "conversanova" ? nil : first.id }
+        if chat { s.current = env["DEMO"] == "conversanova" ? nil : ["conversaeditor", "conversapreso"].contains(env["DEMO"]) ? work.id : first.id }
         let gb: Int64 = 1_000_000_000, macs: [(String, String, Double, Double, Int64, Int64, Double)] = [("MacBook Pro", "Apple M5 Pro", 34, 71, 24, 19, 58), ("MacBook Air", "Apple M5", 12, 8, 16, 7, 47), ("Mac mini", "Apple M4", 91, 22, 16, 11, 66)]
         for p in TaskPeers.shared.list { TaskPeers.shared.remove(p.id, inbound: false) }
         for (i, m) in macs.enumerated() {
@@ -44,7 +47,7 @@ enum Demo {
         PhoneApps.shared.demo(["WhatsApp", "Fotos", "Safari", "Mapas", "Música", "Notas", "Banco", "Câmera", "Spotify", "YouTube"].enumerated().map { PhoneApp(id: "demo.\($0.offset * 7)", name: $0.element, version: "1.\($0.offset)", pid: 99 - $0.offset) })
     }
     #else
-    static let on = false, chat = false, voice = false, models = false
+    static let on = false, chat = false, voice = false, models = false, full = false
     static let tab: Tab? = nil
     static let page: TaskPeer? = nil
     static let device: String? = nil

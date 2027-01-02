@@ -26,7 +26,7 @@ enum TasksSelfTest {
 
     nonisolated static func runIfAsked() {
         let a = CommandLine.arguments
-        guard let i = a.firstIndex(where: { $0.hasPrefix("--tasks-") || $0 == "--ia-test" || $0 == "--ia-mac" || $0 == "--ia-rede" || $0 == "--ia-conversas" || $0 == "--ia-web" || $0 == "--ia-voz" || $0 == "--ia-baixa" || $0 == "--ia-mlx" || $0 == "--ia-meta" || $0 == "--ia-duplo" || $0 == "--ia-biblioteca" || $0 == "--ia-varios" }) else { return }
+        guard let i = a.firstIndex(where: { $0.hasPrefix("--tasks-") || $0 == "--ia-test" || $0 == "--ia-mac" || $0 == "--ia-rede" || $0 == "--ia-conversas" || $0 == "--ia-editor" || $0 == "--ia-web" || $0 == "--ia-voz" || $0 == "--ia-baixa" || $0 == "--ia-mlx" || $0 == "--ia-meta" || $0 == "--ia-duplo" || $0 == "--ia-biblioteca" || $0 == "--ia-varios" }) else { return }
         let mode = a[i], rest = Array(a[(i + 1)...])
         Task { @MainActor in
             switch mode {
@@ -38,6 +38,7 @@ enum TasksSelfTest {
             case "--ia-mac": await macTools(rest.first)
             case "--ia-rede": await sharedChat(rest[0])
             case "--ia-conversas": await everywhere()
+            case "--ia-editor": await editor(URL(fileURLWithPath: rest[0]), rest.count > 1 ? rest[1] : "/opt/homebrew/bin/node")
             case "--ia-web": await web()
             case "--ia-voz": await voice(rest)
             case "--tasks-iphone": await iphone(rest.first)
@@ -471,6 +472,92 @@ enum TasksSelfTest {
         e.words = 6; s.useMac = true; s.new(); c.tape = [urls[0]]; c.start(); check(await wait(20) { c.stage == .listening }, "abre de novo"); c.close(); try? await Task.sleep(for: .milliseconds(400)); check(c.stage == .off && s.all.count == 1, "fechar no meio da fala não manda nada")
     }
 
+    /// Uma janela do editor de mentira, com a extensão de verdade. Cada pedido é um trecho de JavaScript que roda lá.
+    private final class Window {
+        let p = Process(), to = Pipe(), from = Pipe(); private var rest = Data()
+        init(_ folder: URL, _ node: String, _ work: URL) throws { p.executableURL = URL(fileURLWithPath: node); p.arguments = [folder.appendingPathComponent("teste-ponte.js").path, work.path]; p.standardInput = to; p.standardOutput = from; try p.run() }
+        func line() async -> String {
+            await withCheckedContinuation { k in DispatchQueue.global().async { [self] in
+                while !rest.contains(10) { let d = from.fileHandleForReading.availableData; if d.isEmpty { k.resume(returning: "fim"); return }; rest += d }
+                let i = rest.firstIndex(of: 10)!; let l = String(decoding: rest[..<i], as: UTF8.self); rest = Data(rest[(i + 1)...]); k.resume(returning: l)
+            } }
+        }
+        func js(_ s: String) async -> String { to.fileHandleForWriting.write(Data((s.replacingOccurrences(of: "\n", with: " ") + "\n").utf8)); return await line() }
+        func has(_ n: Double, _ s: String) async -> Bool { await js("(async () => { for (let i = 0; i < \(Int(n * 20)); i++) { if (\(s)) return true; await wait(50); } return !!(\(s)); })()") == "true" }
+        func close() async { to.fileHandleForWriting.write(Data("sair\n".utf8)); while p.isRunning { try? await Task.sleep(for: .milliseconds(50)) } }
+    }
+
+    /// As conversas do app na extensão, e as dela no app e no iPhone: tudo ligado de verdade, menos os modelos.
+    static func editor(_ folder: URL, _ node: String) async {
+        let d = dir(FileManager.default.temporaryDirectory, "ia-editor"); try? FileManager.default.removeItem(at: d); _ = dir(d.deletingLastPathComponent(), "ia-editor")
+        let ps = ["Dono", "Outro", "iPhone"].map { TaskPeers(folder: dir(d, $0), name: $0) }; for p in ps { p.list.map(\.id).forEach(p.leave) }
+        let w = TaskWorker(peers: ps[0], gate: LaneGate()); w.remembers = false; w.set(visible: true, remember: false); _ = await wait(8) { w.pairPort != nil }
+        func at(_ p: UInt16?) -> NWEndpoint { .hostPort(host: "127.0.0.1", port: .init(rawValue: p ?? 1)!) }
+        do { _ = try await pair(ps[1], w, at(w.pairPort)); _ = await wait(6) { w.taskPort != nil }; _ = try await pair(ps[2], w, at(w.pairPort), role: "fone"); _ = await wait(6) { w.taskPort != nil } } catch { check(false, "autorizar: \(error.localizedDescription)"); return }
+        let way: @MainActor (String) -> [TaskRoute] = { _ in [TaskRoute(endpoint: at(w.taskPort), kind: .cable)] }
+        let st = ps.enumerated().map { i, p in ChatStore(cluster: AICluster(peers: p, gate: LaneGate(), api: d.appendingPathComponent("api\(i).json")), file: d.appendingPathComponent("c\(i).json"), remote: RemoteAI(peers: p, routes: way)) }, sy = st.map { ChatSync(store: $0) }
+        let e = Echo(); e.words = 3; for s in st { s.fake = e; s.useMac = true; s.useWeb = false; s.farShell = { false } }; for y in sy { y.on = { true } }; w.talks = sy[0]
+        let (a, b, f) = (st[0], st[1], st[2]), dono = ps[0].myID; func conv(_ s: ChatStore, _ id: UUID) -> Conversation? { s.all.first { $0.id == id } }; func text(_ s: ChatStore, _ id: UUID) -> String { conv(s, id)?.messages.last?.text ?? "" }
+        func idle(_ s: ChatStore...) async { _ = await wait(8) { s.allSatisfy { !$0.writing && !$0.queued && $0.asking == nil } } }
+        a.send("do app"); b.send("do outro Mac"); f.useMac = false; f.send("do iPhone"); await idle(a, b, f); let (ca, cb, cf) = (a.current!, b.current!, f.current!)
+        for y in sy { y.start() }; _ = await wait(10) { sy[0].near.count == 2 }
+        var control = AIControl(cluster: a.cluster, file: d.appendingPathComponent("controle.json")); control.chat = a; control.start(); _ = await wait(5) { FileManager.default.fileExists(atPath: control.file.path) }
+        guard var x = try? Window(folder, node, d), await x.line() == "\"pronto\"" else { check(false, "a janela do editor não abriu"); return }
+        func low(_ u: UUID) -> String { u.uuidString.lowercased() }
+        check(await wait(8) { sy[2].near.contains(where: ChatSync.isEditor) }, "a janela do editor aparece para o iPhone")
+        check(await x.has(5, "net.list().length === 3"), "e vê as conversas do app, do outro Mac e do iPhone: \(await x.js("net.list().map(f => f.title + ' em ' + f.place)"))")
+
+        // do editor para os outros
+        _ = await x.js("(hub.show(hub.add()), hub.last.receive({ type: 'enviar', text: 'longo do editor' }), 1)"); func mine(_ s: ChatStore) -> Conversation? { s.all.first { ChatSync.isEditor($0.home) } }
+        check(await wait(5) { mine(f) != nil && f.isWriting(mine(f)!.id) && (mine(f)?.messages.last?.text.contains("p4") ?? false) }, "conversa nova do editor chega ao iPhone ao vivo: \(mine(f)?.messages.last?.text ?? "nada")"); guard let c = mine(f)?.id else { return }
+        check(mine(f)?.place == "Antigravity: obra" && mine(a)?.title == "longo do editor", "com o nome do projeto e o título"); f.current = c; a.current = c; check(f.farPlace == "Antigravity: obra" && f.inEditor && f.reachable, "o iPhone sabe onde ela mora")
+        f.stop(); check(await wait(5) { !f.writing && f.conversation?.messages.last?.note?.contains("Interrompido") == true }, "o iPhone para a resposta do editor: \(f.conversation?.messages.last?.note ?? "")")
+        f.send("sigo do iPhone"); check(await wait(6) { !f.writing && text(f, c) == "editor ouviu sigo do iPhone" }, "o iPhone continua e o editor responde: \(text(f, c)) \(f.notice ?? "")"); check(await x.js("hub.last.now.items.filter(x => x.kind === 'user').at(-1).de") == "\"iPhone\"", "o editor mostra de quem veio")
+        a.send("sigo do app", file: "nota.txt", attached: "conteúdo do anexo"); check(await wait(6) { !a.writing && text(a, c) == "editor ouviu sigo do app" && text(f, c) == text(a, c) }, "o app também continua: \(text(a, c))"); check(await x.js("asked.at(-1).at(-1).content.includes('conteúdo do anexo')") == "true", "com o arquivo anexado"); await idle(a, f)
+        b.current = c; b.send("sigo do outro Mac"); check(await wait(6) { !b.writing && text(b, c) == "editor ouviu sigo do outro Mac" }, "o outro Mac continua, passando pelo Dono: \(text(b, c)) \(b.notice ?? "")"); await idle(a, b, f)
+
+        // autorizar
+        _ = await x.js("(hub.last.receive({ type: 'enviar', text: 'comando no editor' }), 1)"); check(await wait(6) { f.asking != nil && a.asking != nil }, "o pedido de comando aparece no iPhone e no app"); check(!f.mayAllow && a.mayAllow, "sem permissão o iPhone não autoriza; o app, neste Mac, sim")
+        f.decide(true); check(await wait(4) { f.notice?.contains("Autorize no editor") == true }, "e o Mac recusa se ele tentar: \(f.notice ?? "")"); f.notice = nil; check(await x.js("!!hub.last.agent.waiting") == "true", "o comando segue esperando")
+        b.decide(true); check(await wait(4) { b.notice?.contains("Autorize no editor") == true }, "o outro Mac também não autoriza"); b.notice = nil; a.decide(true); check(await wait(6) { !a.writing && text(a, c).hasPrefix("deu: rodou") }, "pelo app, roda: \(text(a, c))"); await idle(f)
+        try? await sy[2].grant(dono, .each); check(f.mayAllow, "com Autorizar daqui, o iPhone pode"); f.send("comando do iPhone"); check(await wait(6) { f.asking != nil }, "pergunta no iPhone"); f.decide(true); check(await wait(6) { !f.writing && text(f, c).hasPrefix("deu: rodou") }, "e ele autoriza: \(text(f, c))"); check(f.conversation?.messages.last?.steps?.last?.output?.contains("rodou") == true && f.conversation?.messages.last?.steps?.last?.isTerminal == true, "com o resultado do comando")
+        _ = await x.js("(hub.last.agent.mode = 'full', 1)"); f.send("comando com o editor no Full"); check(await wait(6) { f.asking != nil }, "o Full do editor não vale para quem está longe"); f.decide(false); check(await wait(6) { !f.writing && f.conversation?.messages.last?.steps?.last?.state == .denied }, "recusar de longe"); await idle(a, f)
+        _ = await x.js("(hub.last.agent.mode = 'perguntar', 1)"); try? await sy[2].grant(dono, .full); f.send("comando no Full do iPhone"); var seen = false; check(await wait(6) { seen = seen || f.asking != nil; return f.conversation?.messages.last?.role == "assistant" && !f.writing && text(f, c).hasPrefix("deu: rodou") } && !seen, "o Full do iPhone roda sem perguntar"); f.send("perigoso"); check(await wait(6) { f.asking != nil }, "mas o que apaga tudo pergunta"); f.decide(false); await idle(a, f)
+        try? await sy[2].grant(dono, .each); f.send("edita o arquivo"); check(await wait(6) { f.asking != nil }, "mudança em arquivo pergunta"); let ch = f.conversation?.messages.last?.steps?.last; check(ch?.change?.contains("+ let a = 2") == true && ch?.change?.contains("- let a = 1") == true && ch?.value("caminho") == "a.js", "e mostra as linhas que mudam: \(ch?.change ?? "nada")"); f.decide(true); await idle(a, f); check(await x.js("fs.readFileSync(path.join(root, 'a.js'), 'utf8')") == "\"let a = 2\\n\"", "aceita do iPhone, o arquivo mudou no projeto")
+        check(await wait(4) { conv(a, c)?.messages == conv(f, c)?.messages && conv(b, c)?.messages == conv(a, c)?.messages }, "a conversa fica igual em todos")
+
+        // do editor para as conversas dos outros
+        func open(_ u: UUID) async -> Bool { _ = await x.js("(hub.open('\(low(u))'), 1)"); return await x.has(5, "hub.last.now.id === '\(low(u))' && hub.last.now.items.length > 1") }
+        check(await open(ca), "abre no editor a conversa do app: \(await x.js("texts(hub.last)"))"); _ = await x.js("(hub.last.receive({ type: 'enviar', text: 'continuo do editor' }), 1)"); check(await wait(6) { conv(a, ca)?.messages.count == 4 && !a.isWriting(ca) && text(a, ca).contains("p3") }, "continua, e quem responde é o app"); check(await x.has(4, "texts(hub.last).length === 4 && !hub.last.busy"), "a resposta aparece no editor: \(await x.js("texts(hub.last)"))")
+        _ = await x.js("(hub.last.receive({ type: 'enviar', text: 'use o terminal' }), 1)"); check(await x.has(6, "hub.last.now.items.at(-1).state === 'asking'"), "o comando do app pergunta no editor"); check(await x.js("tabs.at(-1).posts.filter(p => p.type === 'estado').at(-1).longe.pode") == "true", "quem está neste Mac autoriza"); _ = await x.js("(hub.last.receive({ type: 'responder', id: hub.last.now.items.at(-1).id, ok: true }), 1)"); check(await wait(6) { !a.isWriting(ca) && text(a, ca).contains("saida") }, "e roda no Mac: \(text(a, ca))")
+        e.words = 40; _ = await x.has(4, "!hub.last.busy"); _ = await x.js("(hub.last.receive({ type: 'enviar', text: 'comprida' }), 1)"); _ = await wait(5) { text(a, ca).contains("p3") }; check(await x.has(4, "hub.last.busy"), "o editor mostra que está respondendo"); _ = await x.js("(hub.last.halt(), 1)"); check(await wait(5) { !a.isWriting(ca) && conv(a, ca)?.messages.last?.note?.contains("Interrompido") == true }, "e para a resposta do app"); e.words = 3
+        check(await open(cf), "abre a do iPhone"); _ = await x.js("(hub.last.receive({ type: 'enviar', text: 'do editor para o iPhone' }), 1)"); check(await wait(6) { conv(f, cf)?.messages.count == 4 && !f.isWriting(cf) }, "o iPhone responde a do iPhone"); check(await open(cb), "abre a do outro Mac"); _ = await x.js("(hub.last.receive({ type: 'enviar', text: 'do editor para o outro' }), 1)"); check(await wait(6) { conv(b, cb)?.messages.count == 4 && !b.isWriting(cb) }, "e o outro Mac a dele")
+
+        // trazer, nome, apagar, tamanho
+        _ = await open(ca); _ = await x.has(5, "!hub.last.busy"); _ = await x.js("(hub.last.receive({ type: 'trazer' }), 1)"); check(await wait(6) { ChatSync.isEditor(conv(f, ca)?.home) }, "trazer para o projeto: a conversa passa a morar no editor"); f.current = ca; f.send("e agora"); check(await wait(6) { text(f, ca) == "editor ouviu e agora" }, "e quem responde é o agente do editor: \(text(f, ca))"); check(await x.js("asked.at(-1).filter(m => m.role === 'user').length") == "5", "que leu a conversa desde o começo"); await idle(f)
+        _ = await x.js("(answers.push('Nome da pessoa'), hub.rename('\(low(ca))'), 1)"); check(await wait(4) { conv(f, ca)?.title == "Nome da pessoa" }, "o nome dado no editor aparece no iPhone")
+        let huge = String(repeating: "linha grande de texto\n", count: 20_000); a.current = nil; a.send("grande " + huge); await idle(a); let cg = a.current!; check(await open(cg), "conversa de \(huge.count / 1000) mil letras chega inteira ao editor"); check(await x.js("hub.last.now.items[0].text.length") == "\(("grande " + huge).trimmingCharacters(in: .whitespacesAndNewlines).count)", "sem cortar"); _ = await x.has(5, "!hub.last.busy"); _ = await x.js("(hub.last.receive({ type: 'trazer' }), 1)"); check(await wait(6) { ChatSync.isEditor(conv(a, cg)?.home) && conv(a, cg)?.messages.first?.text.count ?? 0 > 400_000 }, "e volta do mesmo tamanho")
+        f.remove(cg); check(await x.has(5, "!hub.store.load('\(low(cg))') && !net.far.has('\(low(cg))')"), "apagada no iPhone, sai do editor"); _ = await x.js("(answers.push('Apagar'), hub.remove('\(low(cf))'), 1)"); check(await wait(5) { conv(f, cf) == nil && conv(a, cf) == nil && conv(b, cf) == nil }, "apagada no editor, sai de todos")
+
+        // o editor fecha, a conversa continua no Mac e volta
+        await x.close(); check(await wait(6) { !sy[2].near.contains(where: ChatSync.isEditor) && !a.sync!.near.contains(where: ChatSync.isEditor) }, "fechar o editor avisa na hora"); a.current = c; check(!a.reachable && !a.inEditor && a.canAsk, "o app diz que ele está fora"); let n = conv(a, c)!.messages.count; a.send("sem o editor"); await idle(a); check(conv(a, c)?.messages.count == n + 2 && a.isMine(conv(a, c)!), "e continua aqui")
+        guard let y = try? Window(folder, node, d), await y.line() == "\"pronto\"" else { check(false, "a janela não reabriu"); return }; x = y
+        check(await wait(8) { ChatSync.isEditor(conv(a, c)?.home) && ChatSync.isEditor(conv(f, c)?.home) }, "reaberto, ela volta para o projeto"); check(await x.js("hub.store.list().map(s => hub.store.load(s.id)).some(s => s.items.some(i => i.text === 'sem o editor') && s.wire.some(m => m.content === 'sem o editor'))") == "true", "com o que foi dito nesse tempo"); check(conv(a, c)?.messages.count == n + 2 && a.all.count == f.all.count, "sem perder nem repetir nada")
+        a.send("de volta"); check(await wait(6) { text(a, c) == "editor ouviu de volta" }, "e responde de lá: \(text(a, c))"); await idle(a, f)
+        // o app reinicia
+        control.stop(); control = AIControl(cluster: a.cluster, file: d.appendingPathComponent("controle.json")); control.chat = a; control.start(); _ = await x.js("(hub.show(hub.add()), hub.last.receive({ type: 'enviar', text: 'depois do reinício' }), 1)"); check(await wait(12) { f.all.contains { $0.title == "depois do reinício" && $0.messages.count == 2 } }, "o app reiniciou e a extensão se religou sozinha")
+        // desligar a opção
+        _ = await x.js("(hub.share(false), 1)"); check(await wait(5) { !sy[2].near.contains(where: ChatSync.isEditor) }, "desligada a opção, o editor sai"); let m = a.all.count; _ = await x.js("(hub.show(hub.add()), hub.last.receive({ type: 'enviar', text: 'só no editor' }), 1)"); _ = await x.has(5, "hub.last.now.items.length > 2 && !hub.last.busy"); try? await Task.sleep(for: .seconds(1)); check(a.all.count == m, "e nada novo sai dele"); _ = await x.js("(hub.share(true), 1)"); check(await wait(8) { a.all.contains { $0.title == "só no editor" } }, "ligada de novo, aparece")
+        check(await x.js("notes.filter(n => n.startsWith('ERRO'))") == "[]", "sem erros na extensão: \(await x.js("notes"))")
+
+        // quem não tem a chave não entra
+        let g = try! JSONSerialization.jsonObject(with: Data(contentsOf: control.file)) as! [String: String], url = URL(string: g["url"]! + "/conversas")!
+        func post(_ h: [String: String], _ body: Data) async -> Int { var q = URLRequest(url: url); q.httpMethod = "POST"; q.httpBody = body; q.timeoutInterval = 4; h.forEach { q.setValue($1, forHTTPHeaderField: $0) }; return ((try? await URLSession.shared.data(for: q))?.1 as? HTTPURLResponse)?.statusCode ?? 0 }
+        let body = Data(#"{"id":"ext-x","janela":"y","visto":0}"#.utf8), auth = "Bearer " + g["key"]!
+        check(await post([:], body) == 401, "sem a chave"); check(await post(["Authorization": auth, "Origin": "https://site"], body) == 401, "página da internet"); check(await post(["Authorization": "Bearer x"], Data(count: 300_000)) == 0, "pedido grande sem a chave nem é lido"); check(await post(["Authorization": auth], Data("lixo".utf8)) == 400, "pedido sem sentido"); check(await post(["Authorization": auth], Data(#"{"id":"\#(dono)","janela":"y"}"#.utf8)) == 409, "não dá para fingir ser outro aparelho")
+        await x.close(); control.stop(); sy.forEach { $0.stop() }; w.set(visible: false, remember: false)
+    }
+
     /// Conversas em todos os aparelhos: dois Macs e um iPhone. O iPhone e o outro Mac só se falam pelo Dono.
     static func everywhere() async {
         let d = dir(FileManager.default.temporaryDirectory, "ia-conversas"); try? FileManager.default.removeItem(at: d); let ps = ["Dono", "Outro", "iPhone"].map { TaskPeers(folder: dir(d, $0), name: $0) }; for p in ps { p.list.map(\.id).forEach(p.leave) }
@@ -488,7 +575,7 @@ enum TasksSelfTest {
         f.current = c1; f.send("continuo do iPhone"); check(await wait(4) { b.all.first { $0.id == c1 }?.messages.count == 4 && f.writing }, "iPhone continua a conversa do outro Mac, passando pelo Dono"); check(b.all.first { $0.id == c1 }?.home == ps[1].myID, "ela segue morando lá")
         f.stop(); check(await wait(4) { !b.isWriting(c1) && !f.writing }, "o iPhone para a resposta de lá"); check(await wait(3) { f.conversation?.messages.last?.note?.contains("Interrompido") == true }, "e vê que parou")
         // comando
-        e.words = 2; a.current = c1; a.send("use o terminal"); check(await wait(4) { a.asking != nil && f.asking != nil }, "pedido de comando aparece em todos"); check(!a.mayAllow, "mas só o Mac dele autoriza"); a.decide(true); check(await wait(4) { a.notice?.contains("Autorize em Outro") == true } && b.all.first { $0.id == c1 }?.messages.last?.steps?.first?.output == nil, "autorizar de longe é recusado: \(a.notice ?? "")")
+        e.words = 2; a.current = c1; a.send("use o terminal"); check(await wait(4) { a.asking != nil && f.asking != nil }, "pedido de comando aparece em todos"); check(!a.mayAllow, "mas só o Mac dele autoriza"); a.decide(true); check(await wait(4) { a.notice?.contains("Autorize no Outro") == true } && b.all.first { $0.id == c1 }?.messages.last?.steps?.first?.output == nil, "autorizar de longe é recusado: \(a.notice ?? "")")
         a.decide(false); check(await wait(5) { !a.writing && a.conversation?.messages.last?.steps?.first?.state == .denied }, "recusar de longe pode")
         far = true; a.send("terminal de novo"); check(await wait(4) { a.asking != nil && a.mayAllow }, "com a opção ligada, autoriza de longe"); a.decide(true); check(await wait(8) { !a.writing && text(a, c1).contains("feito") }, "rodou lá e respondeu: \(text(a, c1))")
         // modo Full
@@ -497,17 +584,31 @@ enum TasksSelfTest {
         far = true; f.send("terminal do iPhone outra vez"); check(await wait(8) { !b.isWriting(cf) && text(b, cf).contains("feito") }, "com a autorização de longe, roda sozinho"); _ = await wait(3) { !f.writing }
         e.line = "echo rm -rf ~/"; b.send("terminal perigoso"); check(await wait(5) { b.asking != nil }, "o que apaga tudo pergunta até no Full"); b.decide(false); _ = await wait(5) { !b.writing }; e.line = "echo feito"
         b.full = false; b.send("terminal normal"); check(await wait(5) { b.asking != nil }, "desligado, volta a perguntar"); b.full = true; check(await wait(8) { !b.writing && text(b, cf).contains("feito") }, "ligar o Full libera o pedido que estava na tela"); b.full = false
+        // comandos decididos pelo iPhone: nada, um por um, e Full
+        far = false; a.useMac = false; f.useMac = true; let dono = ps[0].myID, fone = ps[2].myID
+        check(sy[2].rights == [dono: .mac] && sy[1].rights.isEmpty, "o iPhone sabe em que Mac pode pedir permissão: \(sy[2].rights)")
+        check((try? await sy[1].ask(ChatAct(conv: UUID(), kind: .grant, right: .full), to: dono)) == nil && a.rights.isEmpty, "outro Mac não se libera sozinho"); check((try? await sy[2].grant(ps[1].myID, .full)) == nil && b.rights.isEmpty, "nem o iPhone em um Mac que não o autorizou")
+        var said: [AIRight] = []; a.onGrant = { _, r in said.append(r) }
+        do { try await sy[2].grant(dono, .each) } catch { check(false, "permissão: \(error.localizedDescription)") }; check(a.right(fone) == .each && said == [.each], "um por um: o Mac guardou e avisou")
+        f.new(); f.send("terminal pelo iPhone"); let c3 = f.current!; check(await wait(5) { f.asking != nil && a.isAsking(c3) }, "conversa nova do iPhone pede o comando: \(f.notice ?? "")"); check(f.conversation?.home == dono && f.mayAllow, "ela mora no Mac, e o iPhone pode autorizar"); f.decide(true); check(await wait(8) { !f.writing && text(f, c3).contains("feito") }, "autorizou do iPhone e rodou no Mac: \(text(f, c3))")
+        f.send("terminal de novo"); check(await wait(5) { f.asking != nil }, "o próximo pergunta de novo"); do { try await sy[2].grant(dono, .full) } catch { check(false, "full: \(error.localizedDescription)") }
+        check(await wait(8) { !f.writing && text(f, c3).contains("feito") }, "ligar o Full do iPhone libera o que esperava"); f.send("terminal sem perguntar"); var asked = false; check(await wait(8) { asked = asked || a.isAsking(c3); return f.conversation?.messages.count == 6 && !f.writing && text(f, c3).contains("feito") } && !asked, "Full do iPhone roda sem perguntar")
+        e.line = "echo rm -rf ~/"; f.send("terminal perigoso do iPhone"); check(await wait(5) { f.asking != nil && f.mayAllow }, "o que apaga tudo pergunta no iPhone"); f.decide(false); _ = await wait(5) { !f.writing }; e.line = "echo feito"
+        a.useMac = true; a.new(); a.send("terminal do dono"); check(await wait(5) { a.asking != nil }, "o Full do iPhone não vale para quem está no Mac"); a.decide(false); _ = await wait(5) { !a.writing }
+        f.current = cf; f.send("terminal no outro Mac"); check(await wait(5) { b.isAsking(cf) && f.asking != nil } && !f.mayAllow, "nem para outro Mac, passando pelo Dono"); b.decide(false); _ = await wait(5) { !b.writing && !f.writing }
+        try? await sy[2].grant(dono, .mac); f.current = c3; f.send("terminal sem permissão"); check(await wait(5) { f.asking != nil } && !f.mayAllow, "sem permissão, só o Mac autoriza"); f.decide(true); check(await wait(4) { f.notice?.contains("Autorize no Dono") == true } && a.isAsking(c3), "e o pedido do iPhone é recusado"); a.current = c3; a.decide(false); _ = await wait(5) { !f.writing }; f.notice = nil
+        try? await sy[2].grant(dono, .each)
         for c in ["rm -rf /", "rm -r -f \"$HOME\"", "rm -rf ~/", "rm -rf ~/*", "cd /tmp && rm -rf /Users/eu; ls", "diskutil eraseDisk APFS x disk2", "sudo dd if=/dev/zero of=/dev/disk2"] { check(MacTools.wipes(c), "perigoso: \(c)") }
         check(!["rm -rf build", "rm -rf /tmp/x", "rm -rf ~/Projects/x/build", "rm a.txt", "diskutil list", "ls ~/"].contains(where: MacTools.wipes), "comandos comuns passam")
         // o outro sai da rede: a conversa passa para quem continuar
-        sy[1].stop(); check(await wait(6) { !sy[0].near.contains(ps[1].myID) && !sy[2].near.contains(ps[1].myID) }, "saída percebida"); check(!a.reachable && a.canAsk, "avisa que está fora")
+        a.current = c1; sy[1].stop(); check(await wait(6) { !sy[0].near.contains(ps[1].myID) && !sy[2].near.contains(ps[1].myID) }, "saída percebida"); check(!a.reachable && a.canAsk, "avisa que está fora")
         b.current = c1; b.send("escrevi sozinho"); _ = await wait(5) { !b.writing }; a.send("sigo daqui"); check(await wait(5) { !a.writing } && a.isMine(a.conversation!), "passou para o Dono"); a.send("mais uma"); _ = await wait(5) { !a.writing }
         let kept = Set((a.all + b.all).flatMap(\.messages).filter { $0.role == "user" }.map(\.text)); sy[1].start(); check(await wait(20) { sy[1].near.count == 2 }, "voltou")
         check(await wait(6) { Set(a.all.map(\.id)) == Set(b.all.map(\.id)) && Set(a.all.map(\.id)) == Set(f.all.map(\.id)) && a.all.allSatisfy { x in b.all.contains { $0 == x } } }, "as listas ficam iguais: \(st.map(\.all.count))"); check(Set(b.all.flatMap(\.messages).filter { $0.role == "user" }.map(\.text)) == kept, "nada escrito nos dois lados se perdeu")
         a.remove(before); check(await wait(4) { !b.all.contains { $0.id == before } && !f.all.contains { $0.id == before } }, "apagar vale em todos"); sy[2].stop(); f.remove(c1); sy[2].start(); check(await wait(12) { !a.all.contains { $0.id == c1 } && !b.all.contains { $0.id == c1 } }, "até o que foi apagado sem rede")
         // sem autorização, nada passa
         w.set(phone: false, remember: false); let g = a.all.count; check(await wait(12) { !sy[2].near.contains(ps[0].myID) }, "sem controle pelo iPhone, ele sai"); a.new(); a.send("segredo"); _ = await wait(4) { !a.writing }; try? await Task.sleep(for: .seconds(1)); check(a.all.count == g + 1 && !f.all.contains { $0.messages.first?.text == "segredo" }, "e não recebe conversa nova"); w.set(phone: true, remember: false)
-        w.revoke(ps[1].myID); check(await wait(8) { !sy[1].near.contains(ps[0].myID) }, "Mac desautorizado sai"); sy.forEach { $0.stop() }
+        w.revoke(ps[1].myID); check(await wait(8) { !sy[1].near.contains(ps[0].myID) }, "Mac desautorizado sai"); _ = await wait(12) { sy[2].rights[dono] == .each }; check(sy[2].rights[dono] == .each, "a permissão volta com a conexão"); w.revoke(fone); check(await wait(4) { a.rights.isEmpty && a.right(fone) == .mac }, "iPhone desautorizado perde a permissão"); f.useMac = true; f.new(); f.send("terminal depois de sair"); check(await wait(6) { f.bounced != nil } && !a.all.contains { $0.messages.first?.text == "terminal depois de sair" } && f.current == nil, "e o que ele mandar não roda: \(f.notice ?? "")"); _ = await wait(6) { sy[2].near.isEmpty }; f.send("sozinho"); check(await wait(6) { !f.writing } && f.isMine(f.conversation!), "sem Mac, a conversa fica no iPhone"); sy.forEach { $0.stop() }
     }
 
     /// Apps abertos do iPhone. Com "modelo|sistema", lê também o aparelho de verdade.
@@ -580,13 +681,13 @@ enum TasksSelfTest {
         // um .pte só serve se for o Muse
         let d = dir(FileManager.default.temporaryDirectory, "ia-pte"); func fake(_ n: String, _ head: String) { let u = dir(d, n).appendingPathComponent("model.pte"); FileManager.default.createFile(atPath: u.path, contents: Data("\0\0\0\0\(head)".utf8)); if let h = try? FileHandle(forWritingTo: u) { try? h.truncate(atOffset: 1_200_000_000); try? h.close() } }
         fake("meta-models__Muse-Glimmer-1.5-30B-ExecuTorch__x", "ET12"); fake("outro__Llama__x", "ET12"); fake("dono__Muse-falso__x", "GGUF")
-        let seen = AIModels.look([d]); check(seen.map(\.name) == ["Muse-Glimmer-1.5-30B-ExecuTorch"] && seen[0].motor == .meta && seen[0].engine == "Meta" && !seen[0].splits && seen[0].quick && AIDraft.offer(for: seen[0]) == nil, "só o Muse entra na lista: \(seen.map(\.name))")
+        let seen = AIModels.look([d]); check(seen.map(\.name) == [AIOffer.museMeta] && seen[0].motor == .meta && seen[0].engine == "Meta" && !seen[0].splits && seen[0].quick && AIDraft.offer(for: seen[0]) == nil, "só o Muse entra na lista: \(seen.map(\.name))")
         if let m = seen.first {
             let x = AIShelf(m), far = x.model(AIHome(id: "a", name: "b")); check(x.pte == true && far?.motor == .meta && far?.name == m.name && AIShelf.isSafe([.init(name: "model.pte", size: m.bytes)], m) && !AIShelf.isSafe([.init(name: "model.py", size: m.bytes)], m), "dá para copiar de outro Mac")
             check(AILibrary.inbox(m).lastPathComponent == "copia__\(m.name)__META" && AIModels.files(m).map(\.lastPathComponent) == ["model.pte"], "a cópia guarda o nome"); check(AIModels.shared.born(m)?.day == "2026-12-18", "data de lançamento")
         }
         try? FileManager.default.removeItem(at: d)
-        let o = AIOffer.picks.filter { $0.motor == .meta }; check(o.count == 1 && o[0].stem == "Muse-Glimmer-1.5-30B-ExecuTorch" && !o[0].splits && !o[0].mlx, "sugestão: \(o.map(\.name))")
+        let o = AIOffer.picks.filter { $0.motor == .meta }; check(o.count == 1 && o[0].stem == AIOffer.museMeta && o[0].name == o[0].stem && !o[0].splits && !o[0].mlx, "sugestão: \(o.map(\.name))")
         let e = MetaMotor.shared; if !e.ready { let t = Date(); e.install(); _ = await wait(100) { !e.isBusy }; check(e.ready, "instalou em \(Int(Date().timeIntervalSince(t))) s: \(e.stage)") }; guard e.ready, let path = a.first else { return }
         guard let m = AIModels.look([URL(fileURLWithPath: path).deletingLastPathComponent().deletingLastPathComponent()]).first(where: { $0.file.path == path }) else { check(false, "modelo não achado"); return }
         let base = dir(FileManager.default.temporaryDirectory, "ia-meta"), c = AICluster(peers: TaskPeers(folder: base), gate: LaneGate(), api: base.appendingPathComponent("api.json")); c.context = Int(ProcessInfo.processInfo.environment["CONTEXTO"] ?? "") ?? 16384; say("      \(m.name) \(Formatters.gb(m.bytes)), pede \(Formatters.gb(AICluster.need(m, context: c.context)))")
@@ -654,6 +755,7 @@ enum TasksSelfTest {
 
     /// --ia-biblioteca   pasta da rede, modelos de outro Mac, desinstalar, ordem e quantização. Não liga modelo nenhum. Pede MODELOS com uma pasta vazia.
     static func library() async {
+        finds()
         for (n, q) in [("Qwen4-35B-A3B-UD-Q4_K_M", "Q4_K_M"), ("Muse-Glimmer-1.5-30B-Q8_0", "Q8_0"), ("Nanbeige4.3-3B-BF16", "BF16"), ("Qwen4-35B-A3B-oQ4e-mtp", "oQ4e"), ("Qwen3.5-9B-MLX-4bit", "4 bits"), ("qwen2.5-coder-14b-instruct-q4_k_m", "Q4_K_M"), ("gpt-oss-20b-MXFP4-Q8", "MXFP4"), ("Modelo-IQ2_XXS", "IQ2_XXS"), ("Devstral-Q6_K", "Q6_K")] { let r = AISize.read(n); check(r == q, "\(n): \(r ?? "nada")") }
         check(AISize.read("Llama-3-8B") == nil && AISize.read(type: 15) == "Q4_K_M" && AISize.read(type: 999) == "", "sem a quantização no nome")
         let p1 = AICluster.pulse([["id": 0, "id_task": 7, "is_processing": false], ["id": 1, "id_task": 3, "is_processing": true]]), p2 = AICluster.pulse(["ocupado": 0, "pedidos": 5]), p3 = AICluster.pulse(["status": "ok", "active_requests": 2, "total_requests": 9] as [String: Any])
@@ -700,9 +802,26 @@ enum TasksSelfTest {
         w.set(visible: false, remember: false); lib.choose(nil); check(await wait(8) { ms.list.allSatisfy { $0.home == nil } }, "sem a pasta, só os daqui")
     }
 
+    /// "Baixado" só no repositório certo, e aceleradores fora da busca.
+    static func finds() {
+        func repo(_ id: String, _ arch: String, _ files: [(String, Int64)], gguf: String? = nil) -> [AIOffer] {
+            AIModels.offers(json: "{\"id\":\"\(id)\",\"sha\":\"a\",\"tags\":[\"\(gguf == nil ? "mlx" : "gguf")\"],\"config\":\(arch.isEmpty ? "{}" : "{\"architectures\":[\"\(arch)\"]}"),\(gguf.map { "\"gguf\":{\"architecture\":\"\($0)\"}," } ?? "")\"siblings\":[\(files.map { "{\"rfilename\":\"\($0.0)\",\"size\":\($0.1)}" }.joined(separator: ","))]}")
+        }
+        let w: [(String, Int64)] = [("config.json", 900), ("model.safetensors", 17_400_000_000), ("tokenizer.json", 28_000_000)], full = "MuseGlimmerForConditionalGeneration"
+        let a = repo("lmstudio-community/Muse-MLX-4bit", full, w), b = repo("mlx-community/Muse-MLX-4bit", full, [w[0], ("model.safetensors", 19_500_000_000), w[2]]); check(a.count == 1 && b.count == 1 && a[0].stem == b[0].stem, "dois repositórios com o mesmo nome")
+        guard let x = a.first, let y = b.first else { return }; let got = AIModel(file: x.folder.appendingPathComponent("config.json"), name: x.stem, bytes: 17_400_000_000, arch: "", talk: .unknown), loose = AIModel(file: URL(fileURLWithPath: "/x/Muse-MLX-4bit/config.json"), name: x.stem, bytes: 17_400_000_000, arch: "", talk: .unknown)
+        check(x.isSame(got) && !y.isSame(got), "só o que veio dali aparece como baixado"); check(x.isSame(loose) && !y.isSame(loose), "de outra pasta, vale o tamanho")
+        check(repo("k/Muse-DFlash2-MLX-4bit", "DFlash2DraftModel", w).isEmpty && repo("k/Sem-Tipo", "", w).count == 1, "acelerador MLX fica fora, e o de tipo desconhecido aparece")
+        let g = repo("k/Muse-GGUF", "", [("Muse-DFlash2-Q4_K_M.gguf", 900_000_000), ("dflash2-muse-Q8_0.gguf", 900_000_000), ("Muse-Q4_K_M.gguf", 16_000_000_000)], gguf: "dflash"), h = repo("k/Muse-SFT-DFlash2", "", [("Muse-SFT-DFlash2-Q4_K_M.gguf", 16_000_000_000)], gguf: "muse-glimmer")
+        check(g.map(\.name) == ["Muse-Q4_K_M"] && h.count == 1, "acelerador GGUF fica fora, e o modelo inteiro com DFlash no nome aparece: \((g + h).map(\.name))")
+        check(AIBorn.known(AIOffer.museMeta)?.day == "2026-12-18" && AIModels.files(.init(file: URL(fileURLWithPath: "/x/model.pte"), name: AIOffer.museMeta, bytes: 1, arch: "", talk: .unknown)).count == 1 && AIShelf.plain(AIOffer.museMeta), "nome novo do Muse da Meta: data e cópia entre Macs")
+    }
+
     /// --ia-varios busca   baixa vários ao mesmo tempo, pausa um, tira outro. Pede MODELOS com uma pasta vazia.
     static func several(_ text: String) async {
-        let m = AIModels.shared; m.search(text, limit: 200_000_000); _ = await wait(40) { !m.searching }; let l = Array(m.found.sorted { $0.bytes < $1.bytes }.prefix(5)); check(l.count >= 4, "achou \(l.map { "\($0.name) \($0.bytes / 1_000_000) MB" })"); guard l.count >= 4 else { return }
+        let m = AIModels.shared; m.search("muse", limit: 40_000_000_000, mlx: true); _ = await wait(40) { !m.searching }; check(m.found.count >= 4 && !m.found.contains { $0.repo.lowercased().contains("dflash") && $0.bytes < 5_000_000_000 }, "busca de verdade sem aceleradores: \(m.found.map { "\($0.repo) \($0.bytes / 1_000_000_000) GB" })")
+        m.search("https://huggingface.co/kaisers/Muse-Glimmer-1.5-30B-DFlash2-MLX-4bit", limit: 40_000_000_000); _ = await wait(40) { !m.searching }; check(m.found.isEmpty && m.searchNote?.contains("acelerador") == true, "link de acelerador: \(m.searchNote ?? "")")
+        m.search("https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-ExecuTorch", limit: 40_000_000_000); _ = await wait(40) { !m.searching }; check(m.found.map(\.folder) == AIOffer.picks.filter { $0.motor == .meta }.map(\.folder), "link do Muse da Meta vai para a mesma pasta da sugestão"); m.search(text, limit: 200_000_000); _ = await wait(40) { !m.searching }; let l = Array(m.found.sorted { $0.bytes < $1.bytes }.prefix(5)); check(l.count >= 4, "achou \(l.map { "\($0.name) \($0.bytes / 1_000_000) MB" })"); guard l.count >= 4 else { return }
         m.search("qwen", limit: 40_000_000_000, sieve: AISieve(order: .new, months: 2)); _ = await wait(40) { !m.searching }; let sieve = AISieve(order: .new, months: 2), days = sieve.apply(m.found) { m.born($0)?.day } name: { $0.name } bytes: { $0.bytes }.map { m.born($0)?.day ?? "" }, from = AISieve(months: 2).start() ?? "9"; check(!days.isEmpty && days.allSatisfy { $0 >= from } && days == days.sorted(by: >), "busca só os lançados desde \(from), mais novos primeiro: \(Array(Set(days)).sorted(by: >))")
         var most = 0; l.forEach(m.download); m.download(l[0]); check(m.downloads.count == l.count, "pedir de novo não repete"); check(m.downloads.filter { $0.stage == .waiting }.count == l.count - AIModels.together, "\(AIModels.together) por vez, o resto na fila")
         check(await wait(40) { m.downloads.filter { $0.stage == .running && $0.received > 0 }.count >= 2 }, "dois ou mais recebendo juntos: \(m.downloads.map { $0.received / 1_000_000 }) MB")
@@ -776,6 +895,8 @@ enum TasksSelfTest {
         await shot("chat_flutuante.png", height: 640, AnyView(HStack(spacing: 30) { AIChatView(chat: cf, small: true).frame(width: 660); AIChatView(chat: cn, small: true).frame(width: 430) }))
         let st = [ToolStep(name: MacTools.status, args: "{}", output: "Macs", state: .done), ToolStep(id: "x", name: MacTools.terminal, args: "{\"comando\":\"du -sh ~/Downloads/* | sort -h | tail -5\"}", state: .asking)]
         await shot("pedido.png", height: 420, AnyView(VStack { MessageView(m: .init(role: "assistant", text: "", steps: st), writing: true, asking: "x"); Spacer() }.padding(24).frame(width: 800)))
+        let ed = [ToolStep(name: "rodar_comando", args: #"{"comando":"npm test"}"#, output: "fail 1", state: .failed), ToolStep(name: "ler_arquivo", args: #"{"caminho":"src/preco.js"}"#, output: "x", state: .done), ToolStep(id: "y", name: "editar_arquivo", args: #"{"caminho":"src/preco.js","mudanca":"  const bruto = area * valor;\n- return bruto - bruto * desconto;\n+ return bruto - bruto * desconto / 100;\n  }"}"#, state: .asking)]
+        await shot("pedido_editor.png", height: 560, AnyView(VStack { MessageView(m: .init(role: "assistant", text: "O desconto entra como porcentagem.", steps: ed), writing: true, asking: "y", place: "Antigravity: orcamento"); Spacer() }.padding(24).frame(width: 800)))
         cs.useMac = true; cs.full = true; await shot("full.png", height: 420, AnyView(HStack(spacing: 20) { AIChatView(chat: cs).frame(width: 740); AIChatView(chat: cs, small: true).frame(width: 380) })); await shot("full_largo.png", height: 420, AnyView(AIChatView(chat: cs))); cs.full = false
         for n in ["vozouve", "vozpensa", "vozfala"] { VoiceChat.shared.demo(n); await shot("\(n).png", height: 560, AnyView(HStack(spacing: 20) { AIChatView(chat: cs).frame(width: 760); AIChatView(chat: cs, small: true).frame(width: 400) })) }; VoiceChat.shared.close()
         let usb = devices(); let store = SystemMonitorStore(); store.start(); try? await Task.sleep(for: .seconds(8))

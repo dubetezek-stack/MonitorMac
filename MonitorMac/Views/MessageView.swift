@@ -10,6 +10,8 @@ struct MessageView: View {
     /// Aparelho onde a conversa mora, se não for este
     var place: String?
     var mayAllow = true
+    /// No iPhone: abre a tela que libera o Mac
+    var unlock: (() -> Void)?
     @State private var open = false
     @State private var copied: String?
 
@@ -83,24 +85,32 @@ struct MessageView: View {
         let waiting = s.id == asking
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 7) {
-                Image(systemName: s.isTerminal ? "terminal" : s.name == WebTools.search ? "magnifyingglass" : s.name == WebTools.page ? "globe" : "memorychip").foregroundStyle(waiting ? AppTheme.cpuSuper : AppTheme.cpuPerf)
-                Text(waiting ? "A IA quer rodar este comando \(place.map { "em \($0)" } ?? "neste Mac")" : s.isTerminal ? "Terminal" : s.name == WebTools.search ? "Busca na internet" : s.name == WebTools.page ? "Página da internet" : "Estado dos Macs").fontWeight(.semibold).layoutPriority(1)
+                Image(systemName: s.label.icon).foregroundStyle(waiting ? AppTheme.cpuSuper : AppTheme.cpuPerf)
+                Text(waiting ? s.isTerminal ? "A IA quer rodar este comando \(place.map { "em \($0)" } ?? "neste Mac")" : "A IA quer \(s.name == "criar_arquivo" ? "criar" : "mudar") este arquivo" : s.label.text).fontWeight(.semibold).layoutPriority(1)
+                if !s.isTerminal, case let t = ["caminho", "padrao", "texto", "nome"].lazy.map(s.value).first(where: { !$0.isEmpty }) ?? "", !t.isEmpty { Text(t).foregroundStyle(AppTheme.textSecondary).lineLimit(1).truncationMode(.middle) }
                 if s.name == WebTools.search { Text(s.value("busca")).foregroundStyle(AppTheme.textSecondary).lineLimit(1).truncationMode(.tail) }
                 if s.name == WebTools.page { let a = s.value("endereco"); if let u = URL(string: a), u.scheme?.hasPrefix("http") == true { Link(u.host() ?? a, destination: u).foregroundStyle(AppTheme.cpuPerf).lineLimit(1) } else { Text(a).lineLimit(1) } }
                 Spacer()
                 switch s.state {
                 case .running: if writing { ProgressView().controlSize(.mini) }
                 case .done: Image(systemName: "checkmark").foregroundStyle(AppTheme.gpuDevice).accessibilityLabel("Feito")
-                case .denied: Text("Não rodou").foregroundStyle(AppTheme.textMuted)
+                case .denied: Text(s.change == nil ? "Não rodou" : "Não aceita").foregroundStyle(AppTheme.textMuted)
                 case .failed: Text("Deu erro").foregroundStyle(AppTheme.thermalOrange)
                 case .asking: if !waiting { Text("Não rodou").foregroundStyle(AppTheme.textMuted) }
                 }
             }
             if s.isTerminal { Text(s.command).font(.system(size: 12.5, design: .monospaced)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).padding(10).background(Color(hex: 0x0D0F13)).clipShape(RoundedRectangle(cornerRadius: 7)) }
-            if waiting, !mayAllow { HStack { Text("Autorize em \(place ?? "outro Mac").").foregroundStyle(AppTheme.textSecondary).fixedSize(horizontal: false, vertical: true); Spacer(); Button("Não rodar") { decide(false) }.buttonStyle(.bordered) } }
-            else if waiting { HStack { Button("Rodar") { decide(true) }.buttonStyle(.borderedProminent).tint(AppTheme.cpuPerf); Button("Não rodar") { decide(false) }; Text(MacTools.wipes(s.command) ? "Cuidado: este comando pode apagar o disco ou a sua pasta pessoal inteira." : "Confira antes: ele pode mudar ou apagar arquivos.").foregroundStyle(MacTools.wipes(s.command) ? AppTheme.thermalHot : AppTheme.textSecondary) } }
+            if let d = s.change, waiting { ScrollView { Text(Self.diff(d)).font(.system(size: 12, design: .monospaced)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(10) }.frame(maxHeight: 280).fixedSize(horizontal: false, vertical: true).background(Color(hex: 0x0D0F13)).clipShape(RoundedRectangle(cornerRadius: 7)) }
+            if waiting, !mayAllow { HStack { Text("Autorize no \(place ?? "outro Mac")\(unlock == nil ? "." : " ou libere daqui.")").foregroundStyle(AppTheme.textSecondary).fixedSize(horizontal: false, vertical: true); Spacer(); if let unlock { Button("Liberar") { unlock() }.buttonStyle(.borderedProminent).tint(AppTheme.cpuPerf) }; Button(s.isTerminal ? "Não rodar" : "Não aceitar") { decide(false) }.buttonStyle(.bordered) } }
+            else if waiting { HStack { Button(s.isTerminal ? "Rodar" : "Aceitar") { decide(true) }.buttonStyle(.borderedProminent).tint(AppTheme.cpuPerf); Button(s.isTerminal ? "Não rodar" : "Não aceitar") { decide(false) }; if s.isTerminal { Text(MacTools.wipes(s.command) ? "Cuidado: este comando pode apagar o disco ou a sua pasta pessoal inteira." : "Confira antes: ele pode mudar ou apagar arquivos.").foregroundStyle(MacTools.wipes(s.command) ? AppTheme.thermalHot : AppTheme.textSecondary) } } }
+            else if let d = s.change { DisclosureGroup("Ver a mudança") { ScrollView { Text(Self.diff(d)).font(.system(size: 11.5, design: .monospaced)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: 260) }.foregroundStyle(AppTheme.textSecondary) }
             else if let o = s.output, s.state != .denied { DisclosureGroup("Ver o resultado") { ScrollView { Text(o).font(.system(size: 11.5, design: .monospaced)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: 220) }.foregroundStyle(AppTheme.textSecondary) }
         }.font(.system(size: Self.small + 1)).padding(12).background(AppTheme.bgCard).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous)).overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(waiting ? AppTheme.cpuSuper.opacity(0.7) : AppTheme.borderHairline))
+    }
+
+    /// Linhas que entram em verde, as que saem em vermelho.
+    private static func diff(_ t: String) -> AttributedString {
+        t.components(separatedBy: "\n").enumerated().reduce(into: AttributedString()) { out, l in var x = AttributedString((l.offset > 0 ? "\n" : "") + l.element); x.foregroundColor = l.element.hasPrefix("+") ? AppTheme.gpuDevice : l.element.hasPrefix("-") ? AppTheme.thermalHot : AppTheme.textSecondary; out += x }
     }
 
     private func code(_ t: String, _ lang: String) -> some View {

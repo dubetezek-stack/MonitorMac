@@ -41,26 +41,38 @@ final class AIControl {
     private func serve(_ c: NWConnection) async {
         defer { TaskLink.queue.asyncAfter(deadline: .now() + 2) { c.cancel() } }
         let late = DispatchWorkItem { c.cancel() }; TaskLink.queue.asyncAfter(deadline: .now() + 10, execute: late)
-        var all = Data(), body = Data(), head: [String] = []
-        while true {
-            guard let d = await Self.read(c), all.count + d.count <= 65536 else { return }
-            all += d; guard let cut = all.range(of: Data("\r\n\r\n".utf8)) else { continue }
-            head = String(decoding: all[..<cut.lowerBound], as: UTF8.self).components(separatedBy: "\r\n"); body = Data(all[cut.upperBound...])
-            let n = Self.header("content-length", head).flatMap { Int($0) } ?? 0; guard n <= 65536 else { return }
-            if body.count >= n { break }
+        var body = Data(), head: [String] = [], need = 0
+        while head.isEmpty || body.count < need {
+            guard let d = await Self.read(c) else { return }; body += d; guard head.isEmpty else { continue }
+            guard let cut = body.range(of: Data("\r\n\r\n".utf8)) else { guard body.count <= 65536 else { return }; continue }
+            head = String(decoding: body[..<cut.lowerBound], as: UTF8.self).components(separatedBy: "\r\n"); body = Data(body[cut.upperBound...]); need = Self.header("content-length", head).flatMap { Int($0) } ?? 0
+            guard need <= (Self.route(head) == Self.talk && allowed(head) ? 24_000_000 : 65536) else { return } // só as conversas do editor são grandes, e só para quem tem a chave
         }
-        late.cancel(); let (code, reply) = await answer(head, body), d = (try? JSONSerialization.data(withJSONObject: reply)) ?? Data("{}".utf8)
+        late.cancel(); let (code, reply) = await answer(head, body), d = reply[Self.raw] as? Data ?? (try? JSONSerialization.data(withJSONObject: reply)) ?? Data("{}".utf8)
         let top = "HTTP/1.1 \(code) \(code == 200 ? "OK" : "Erro")\r\nContent-Type: application/json\r\nContent-Length: \(d.count)\r\nConnection: close\r\n\r\n"
         c.send(content: Data(top.utf8) + d, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in })
     }
     private nonisolated static func read(_ c: NWConnection) async -> Data? { await withCheckedContinuation { k in c.receive(minimumIncompleteLength: 1, maximumLength: 65536) { d, _, _, _ in k.resume(returning: d.flatMap { $0.isEmpty ? nil : $0 }) } } }
     private static func header(_ n: String, _ head: [String]) -> String? { head.dropFirst().first { $0.lowercased().hasPrefix(n + ":") }.map { $0.dropFirst(n.count + 1).trimmingCharacters(in: .whitespaces) } }
 
+    private static let talk = "POST /conversas", raw = "pronto"
+    private static func route(_ head: [String]) -> String { (head.first ?? "").split(separator: " ").prefix(2).joined(separator: " ") }
+    /// Página da internet sempre manda "Origin": recusa, mesmo que ela descubra a porta.
+    private func allowed(_ head: [String]) -> Bool { Self.header("origin", head) == nil && Self.header("authorization", head) == "Bearer " + key }
+    private struct Window: Decodable { var id: String, janela: String, visto: Int?, quadros: [ChatSync.Frame]?, tchau: Bool? }
+    /// As conversas do app na extensão, e as dela no app e no iPhone.
+    private func window(_ body: Data) async -> (Int, [String: Any]) {
+        guard let sync = (chat ?? (cluster === AICluster.shared ? .shared : nil))?.sync else { return (503, ["erro": "Conversas fora do ar"]) }
+        do {
+            let w = try JSONDecoder().decode(Window.self, from: body), b = try await sync.editor(w.id, window: w.janela, seen: w.visto ?? 0, frames: w.quadros, bye: w.tchau ?? false); return (200, [Self.raw: try JSONEncoder().encode(b)])
+        } catch let e as TaskError { return (409, ["erro": e.localizedDescription]) } catch { return (400, ["erro": "não entendi a conversa"]) }
+    }
+
     private func answer(_ head: [String], _ body: Data) async -> (Int, [String: Any]) {
-        // Página da internet sempre manda "Origin": recusa, mesmo que ela descubra a porta.
-        guard Self.header("origin", head) == nil, Self.header("authorization", head) == "Bearer " + key else { return (401, ["erro": "sem autorização"]) }
+        guard allowed(head) else { return (401, ["erro": "sem autorização"]) }
+        if Self.route(head) == Self.talk { return await window(body) }
         let q = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
-        switch (head.first ?? "").split(separator: " ").prefix(2).joined(separator: " ") {
+        switch Self.route(head) {
         case "GET /estado": return (200, state())
         case "POST /ligar":
             guard let m = models.list.first(where: { $0.id == q["id"] as? String }) else { return (404, ["erro": Self.gone]) }

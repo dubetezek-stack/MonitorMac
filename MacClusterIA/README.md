@@ -15,9 +15,10 @@ Um agente de programação no Antigravity e no VS Code, com a IA que roda nos se
 - Busca na internet e lê páginas e PDFs públicos quando precisa, pelo DuckDuckGo. Desligue no botão `+`. Pede o MonitorMac 2.4.0.
 - Consulta o MonitorMac: uso, temperatura, memória, programas abertos, Macs do cluster, tarefas e as conversas do IA Chat. Só lê. Pede o MonitorMac 2.4.0.
 - Trabalha em mais de uma conversa ao mesmo tempo, cada uma na sua aba. A bolinha na lista mostra quem está trabalhando (azul) e quem espera a sua autorização (laranja). Fechar a aba não para a tarefa. Duas respostas juntas dividem a velocidade do modelo.
-- Lê as outras conversas de IA deste Mac, abertas e antigas: MacClusterIA, Claude Code, agente do Antigravity e IA Chat. Basta pedir ("veja o que combinei no Claude"), ou juntar uma pela barra lateral, em **Outros chats**. Só lê o que foi dito, esconde senhas e chaves de formato conhecido, e dá para desligar no botão `+`.
+- Lê as outras conversas de IA deste Mac, abertas e antigas: MacClusterIA, Claude Code, agente do Antigravity e IA Chat. Basta pedir ("veja o que combinei no Claude"), ou juntar uma pela barra lateral, na aba **Outros**. Só lê o que foi dito, esconde senhas e chaves de formato conhecido, e dá para desligar no botão `+`.
 - Segue as instruções de `AGENTS.md` ou `CLAUDE.md`, se o projeto tiver.
-- Guarda as conversas de cada projeto só neste Mac.
+- Mostra as conversas do MonitorMac e do iPhone na aba **MonitorMac** da barra lateral, ao vivo, e deixa continuar qualquer uma daqui. O caminho contrário também vale: as conversas da extensão aparecem no IA Chat dos seus Macs e no iPhone, e de lá dá para escrever, parar, aceitar uma mudança de arquivo ou autorizar um comando. Quem trabalha é sempre o aparelho onde a conversa começou. **Trazer para este projeto** faz uma cópia que mexe nos arquivos daqui. Pede o MonitorMac 2.9.1.
+- Guarda as conversas de cada projeto neste Mac e, com o MonitorMac aberto, nos aparelhos que você autorizou nele. Nada passa pela internet. Para ficar só neste Mac, desligue **Mesmas conversas no app e no iPhone** em Ajustes.
 
 ## Esforço
 
@@ -33,7 +34,7 @@ No botão do modelo, o controle **Esforço** define quanto o modelo pensa antes 
 ## Macs e ajustes
 
 - **Macs**, no botão ao lado do modelo: quem está no ar, a ligação, a temperatura, a memória livre e quanto do modelo está em cada um. Em **Automático**, o modelo usa o mínimo de Macs, que é o mais rápido. Em **Escolher**, você marca quais entram, até todos. Escolher pede o MonitorMac 2.4.0.
-- **Ajustes**, no botão da caixa de mensagem: atualizar sozinho pelo GitHub, procurar versão agora e quando ligar o modelo sozinho (ao enviar, ao abrir a conversa ou nunca).
+- **Ajustes**, no botão da caixa de mensagem: atualizar sozinho pelo GitHub, procurar versão agora e quando ligar o modelo sozinho (ao enviar, ao abrir a conversa ou nunca), e mostrar as mesmas conversas no app e no iPhone.
 
 Se a conexão entre os Macs cair no meio de uma resposta, a extensão espera o cluster se refazer e pede de novo.
 
@@ -53,6 +54,7 @@ O **Full** pede uma confirmação na primeira vez em cada projeto e fica fora do
 - Só mexe dentro da pasta aberta no editor e nunca na pasta `.git`.
 - Arquivos que podem fazer o editor rodar programas, como os de `.vscode`, pedem autorização em todos os modos, menos no Full.
 - Em pasta que você não marcou como confiável, só lê.
+- Do iPhone ou de outro Mac, um comando ou uma mudança de arquivo só é aceito se você liberou esse aparelho no MonitorMac (**Comandos no Mac**). O Full do editor não vale para o que é pedido de longe.
 - Um comando autorizado roda com as mesmas permissões que você tem no Terminal. Confira antes de clicar em **Rodar**.
 
-Para instalar: Extensões, menu `…`, **Instalar do VSIX**, e escolha o arquivo `MacClusterIA-2.10.0.vsix`. Depois disso ela se atualiza sozinha pelos releases do GitHub. Para cuidar disso à mão, desligue **Atualizar sozinho pelo GitHub** em Ajustes.
+Para instalar: Extensões, menu `…`, **Instalar do VSIX**, e escolha o arquivo `MacClusterIA-2.11.0.vsix`. Depois disso ela se atualiza sozinha pelos releases do GitHub. Para cuidar disso à mão, desligue **Atualizar sozinho pelo GitHub** em Ajustes.

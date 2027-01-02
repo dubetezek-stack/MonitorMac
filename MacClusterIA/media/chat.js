@@ -60,9 +60,12 @@ function step(x, was) {
 }
 function ask() {
   const x = waiting && items.get(waiting)?.x, p = $('pedido'); if (!x || x.state !== 'asking') { waiting = null; p.hidden = true; p.replaceChildren(); return; }
-  if (p.dataset.id === x.id && !p.hidden) return; p.dataset.id = x.id; const cmd = x.name === 'rodar_comando', why = el('input'); why.placeholder = 'Se não, diga o que fazer (opcional)'; why.setAttribute('aria-label', 'O que fazer em vez disso');
+  const far = st.longe, can = !far || far.pode, mark = x.id + can + !!far; if (p.dataset.id === mark && !p.hidden) return; p.dataset.id = mark; const cmd = x.name === 'rodar_comando', why = el('input'); why.placeholder = 'Se não, diga o que fazer (opcional)'; why.setAttribute('aria-label', 'O que fazer em vez disso');
   const go = (ok, always) => { say('responder', { id: x.id, ok, always, note: ok ? '' : why.value }); p.hidden = true; waiting = null; box.focus(); };
   const yes = button('forte', cmd ? 'Rodar' : 'Aceitar', () => go(true)); why.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); go(false); } };
+  if (far) { // quem roda é o outro aparelho: aqui só sim ou não, se ele deixar
+    p.replaceChildren(el('div', 'pergunta', cmd ? `Rodar este comando ${far.perto ? 'neste Mac' : `no ${far.onde}`}?` : `Aceitar a mudança em ${x.path || x.target}?`), ...[cmd ? paint(el('pre', 'cmd'), x.target, 'sh') : null, el('div', x.warn ? 'erro' : 'nota', x.warn || (can ? '' : `Autorize no ${far.onde}. Daqui dá para recusar.`))].filter(k => k && k.textContent), el('div', 'botoes', can ? yes : null, button('', 'Não', () => go(false)))); p.hidden = false; if (can && document.hasFocus() && !box.value) yes.focus(); return;
+  }
   p.replaceChildren(el('div', 'pergunta', cmd ? 'Rodar este comando?' : x.fresh ? `Criar ${x.path}?` : `Aceitar a mudança em ${x.path}?`), ...[cmd ? paint(el('pre', 'cmd'), x.target, 'sh') : null, el('div', x.warn ? 'erro' : 'nota', x.warn || (cmd ? 'Confira antes: um comando pode mudar ou apagar arquivos.' : ''))].filter(k => k && k.textContent),
     el('div', 'botoes', yes, x.warn ? null : button('', cmd ? 'Sempre este comando' : 'Aceitar todas', () => go(true, true), cmd ? 'Não pergunta mais por este mesmo comando nesta conversa' : 'Passa para o modo Editar sozinho. Comandos continuam perguntando.'), button('', 'Não', () => go(false))), why);
   p.hidden = false; if (document.hasFocus() && !box.value) yes.focus();
@@ -71,7 +74,7 @@ function ask() {
 /** Imagem enviada, em miniatura. Só aceita a figura pronta que a extensão gerou. */
 function photo(f, bad, out) { const i = el('img'); if (/^data:image\/jpeg;base64,[\w+/=]+$/.test(f.mini)) i.src = f.mini; i.alt = f.name; const e = el('span', 'foto' + (bad ? ' ruim' : f.state === 'lendo' ? ' lendo' : ''), i, out || '', bad ? el('span', 'aviso', f.info) : ''); e.title = `${f.name}: ${f.info}`; return e; }
 function build(x, was) {
-  if (x.kind === 'user') return el('div', 'user', x.files?.length ? el('div', 'enviados', ...x.files.map(f => f.mini ? photo(f, f.bad) : el('span', 'anexo' + (f.bad ? ' ruim' : ''), el('span', 'corta', f.name), f.info ? el('span', 'soma', f.info) : null))) : null, el('div', 'balao', x.text), x.file ? el('div', 'nota', x.file) : null);
+  if (x.kind === 'user') return el('div', 'user', x.files?.length ? el('div', 'enviados', ...x.files.map(f => f.mini ? photo(f, f.bad) : el('span', 'anexo' + (f.bad ? ' ruim' : ''), el('span', 'corta', f.name), f.info ? el('span', 'soma', f.info) : null))) : null, el('div', 'balao', x.text), x.file || x.de ? el('div', 'nota', [x.file, x.de && `pelo ${x.de}`].filter(Boolean).join(', ')) : null);
   if (x.kind === 'tool') return step(x, was);
   if (x.kind === 'ligar') return el('div', `passo ${x.state}`, el('i', 'ponto'), el('div', 'corpo', el('div', 'cab', el('span', 'verbo', { running: 'Ligando', done: 'Ligou', failed: 'Não ligou', denied: 'Parou de esperar' }[x.state]), el('span', '', x.name), x.text ? el('span', 'soma', x.text) : null)));
   if (x.kind === 'thought') { const b = el('div', 'ideia', x.text), d = fold('Pensamento', b, was?.querySelector('details')?.open ?? false); return el('div', 'passo pensou', el('i', 'ponto'), el('div', 'corpo', d)); }
@@ -89,7 +92,7 @@ let dirty = new Set(), frame = 0;
 function delta(i, t) { const o = items.get(i); if (!o) return; o.x.text += t; dirty.add(i); if (!frame) frame = requestAnimationFrame(() => { frame = 0; for (const k of dirty) if (items.has(k)) put(items.get(k).x); dirty.clear(); }); }
 
 function welcome() {
-  const old = $('inicio'); if (items.size) { old?.remove(); return; }
+  const old = $('inicio'); if (items.size || st.longe) { old?.remove(); return; }
   const w = el('div', '', el('div', 'marca')); w.id = 'inicio'; w.append(el('h1', '', st.folder ? 'O que vamos fazer?' : 'Como posso ajudar?'), el('p', 'nota', st.folder ? `Trabalho na pasta ${st.folder}. Leio, edito e rodo comandos com a sua autorização.` : 'Abra uma pasta para eu trabalhar no seu projeto. Sem pasta, só converso.'));
   if (!st.on) {
     const m = st.mac, best = m && m.modelos.find(x => x.id === st.melhor);
@@ -107,6 +110,12 @@ const MODE = { perguntar: ['Perguntar', 'Mostra cada mudança e espera o seu sim
 const engine = n => { const e = el('span', `bits motor ${{ oMLX: 'mlx', Meta: 'meta' }[n] || 'cpp'}`, n); e.title = `Motor: ${n}`; return e; };
 const onEngine = n => n === 'Meta' ? 'no motor da Meta' : `no ${n}`;
 const level = () => (st.efforts || []).find(e => e.id === st.effort);
+/** Onde a conversa mora, quando não é aqui. */
+function place() {
+  const f = st.longe, p = $('longe'); p.hidden = !f; if (!f) return; const onde = f.onde || 'outro aparelho';
+  const t = f.sumiu ? 'Esta conversa foi apagada ou saiu dos seus aparelhos.' : !f.pronta ? st.mac === null ? 'Abra o MonitorMac para ver esta conversa.' : 'Buscando a conversa' : f.perto ? 'Conversa do MonitorMac neste Mac. Quem responde é o app, e os comandos rodam nele.' : f.alcance ? `Esta conversa está no ${onde}. O que você escrever é respondido lá.` : `O ${onde} está fora do ar. Se você continuar, a conversa passa para o MonitorMac deste Mac.`;
+  p.replaceChildren(el('span', 'nota', t), ...(f.pronta && st.folder && !st.busy ? [button('segundo', 'Trazer para este projeto', () => say('trazer'), 'Daqui em diante quem responde é o agente do editor, que lê e edita os arquivos desta pasta')] : []));
+}
 function state() {
   const m = st.mac, going = m?.estado === 'ligando', best = m?.modelos?.find(x => x.id === st.melhor), lv = level(), cur = m?.modelos?.find(x => x.id === m.modelo), bits = cur?.tamanho, motor = cur?.motor, label = (b, t) => { b.title = t; b.setAttribute('aria-label', t); };
   const b = $('modelo'); b.className = `item ${st.on ? 'aceso' : going ? 'indo' : ''}`; b.replaceChildren(icon('faisca'), el('span', 'corta', going ? m.texto || 'Ligando' : st.on ? st.model : best?.nome || 'Modelo'), st.on && bits ? el('span', 'bits', bits) : '', st.on && motor ? engine(motor) : '', going || (st.on && !lv) ? '' : el('span', 'soma', st.on ? lv.nome : m?.descansando ? 'em descanso' : 'desligado'), icon('seta'));
@@ -117,15 +126,16 @@ function state() {
   $('cheio').textContent = st.full > 0.01 ? `conversa ${Math.round(st.full * 100)}% cheia` : ''; $('cheio').title = 'Quanto da conversa máxima já está em uso. Não é a memória do Mac. Perto do limite, os passos antigos saem para caber o que é novo; uma conversa nova volta a zero.'; if (!st.busy) $('ritmo').textContent = ''; context();
   attached(); $('novidade').hidden = !['nova', 'pronta'].includes(st.update?.estado); if (shown) sheet(shown, true);
   $('fila').hidden = !st.queue.length; $('fila').replaceChildren(...st.queue.map(q => el('div', 'corta', 'Na fila: ' + q))); box.placeholder = st.busy ? 'Escreva o próximo pedido' : st.folder ? 'Peça uma mudança ou pergunte. Use @ para citar um arquivo' : 'Pergunte alguma coisa';
+  if (st.longe) { box.placeholder = st.busy ? 'Espere a resposta terminar' : 'Continue a conversa'; $('arquivo').hidden = true; } $('modo').hidden = !!st.longe; place(); ask();
   list.classList.toggle('ocupado', !!st.busy); go(); welcome();
 }
 const context = () => { $('contexto').hidden = !st.file && !$('ritmo').textContent && !$('cheio').textContent; };
 const full = () => box.value.trim() || (st.files || []).some(f => f.state !== 'erro');
-function go() { const has = full(), stop = st.busy && !has, b = $('enviar'); b.className = stop ? 'parar' : has ? 'pronto' : ''; b.setAttribute('aria-label', stop ? 'Parar' : 'Enviar'); b.title = stop ? 'Parar (Esc)' : 'Enviar'; b.disabled = !stop && !has; }
+function go() { const has = full(), stop = st.busy && (!has || !!st.longe), b = $('enviar'); b.className = stop ? 'parar' : has ? 'pronto' : ''; b.setAttribute('aria-label', stop ? 'Parar' : 'Enviar'); b.title = stop ? 'Parar (Esc)' : 'Enviar'; b.disabled = !stop && !has; }
 const grow = () => { box.style.height = 'auto'; box.style.height = Math.min(box.scrollHeight, 220) + 'px'; go(); };
 
 window.addEventListener('message', ({ data: m }) => {
-  if (m.type === 'conversa') { items = new Map(); waiting = null; list.replaceChildren(); $('titulo').textContent = m.title || 'Conversa nova'; for (const x of m.items) put(x, true); ask(); welcome(); down(); vs.setState({ id: m.id }); }
+  if (m.type === 'conversa') { const top = m.manter && !near() ? list.scrollTop : null; items = new Map(); waiting = null; list.replaceChildren(); $('titulo').textContent = m.title || 'Conversa nova'; for (const x of m.items) put(x, true); ask(); welcome(); top === null ? down() : list.scrollTop = top; vs.setState({ id: m.id }); }
   if (m.type === 'titulo') $('titulo').textContent = m.title;
   if (m.type === 'item') { put(m.item); welcome(); } if (m.type === 'delta') delta(m.id, m.text); if (m.type === 'pace') { $('ritmo').textContent = m.text.split(',').slice(0, 2).join(','); context(); }
   if (m.type === 'devolver' && !box.value.trim()) { box.value = m.text; grow(); }
@@ -134,7 +144,7 @@ window.addEventListener('message', ({ data: m }) => {
 });
 
 // MARK: @arquivo
-function look() { const m = box.value.slice(0, box.selectionStart).match(/(?:^|\s)@([^\s@"]*)$/); if (!m || !st.folder) { menu = null; return drawMenu(); } if (menu?.q === m[1]) return; menu = { q: m[1], list: menu?.list || [], at: 0 }; say('buscar', { q: m[1] }); }
+function look() { const m = box.value.slice(0, box.selectionStart).match(/(?:^|\s)@([^\s@"]*)$/); if (!m || !st.folder || st.longe) { menu = null; return drawMenu(); } if (menu?.q === m[1]) return; menu = { q: m[1], list: menu?.list || [], at: 0 }; say('buscar', { q: m[1] }); }
 function drawMenu() { const a = $('achados'); a.hidden = !menu?.list.length; if (a.hidden) return; a.replaceChildren(...menu.list.map((f, i) => { const b = button(i === menu.at ? 'agora' : '', '', () => pick(f)), k = f.lastIndexOf('/'); b.append(el('span', '', f.slice(k + 1)), el('span', 'soma', k > 0 ? f.slice(0, k) : '')); b.setAttribute('role', 'option'); b.setAttribute('aria-selected', i === menu.at); return b; })); a.children[menu.at]?.scrollIntoView({ block: 'nearest' }); }
 function pick(f) { const at = box.selectionStart, a = box.value.slice(0, at).replace(/@[^\s@"]*$/, (/\s/.test(f) ? `@"${f}"` : '@' + f) + ' '); box.value = a + box.value.slice(at); box.selectionStart = box.selectionEnd = a.length; menu = null; drawMenu(); box.focus(); grow(); }
 
@@ -188,12 +198,12 @@ function setSheet() {
   const act = u.estado === 'nova' ? button('forte', `Atualizar para ${u.versao}`, () => say('atualizar')) : u.estado === 'pronta' ? button('forte', 'Recarregar a janela', () => say('recarregar')) : button('segundo', 'Procurar agora', () => say('procurar')); act.disabled = u.estado === 'procurando' || u.estado === 'baixando';
   const pick = [['enviar', 'Ao enviar', 'Liga quando você manda a primeira mensagem.'], ['abrir', 'Ao abrir', 'Liga assim que a conversa aparece, se o MonitorMac estiver aberto. Já ocupa a memória.'], ['nao', 'Não', 'Você liga pelo botão do modelo.']];
   return [head('Ajustes', [`Extensão ${u.agora || ''}`, st.mac?.app && `MonitorMac ${st.mac.app}`].filter(Boolean).join(', ')), el('div', 'grupo', el('div', 'par', el('span', '', 'Ligar o modelo sozinho')), segments('l', pick, st.start, v => say('ajuste', { k: 'ligarSozinho', v }), 'Ligar o modelo sozinho'), el('div', 'soma', pick.find(x => x[0] === st.start)?.[2] || '')),
-    el('div', 'grupo', toggle('auto', 'Atualizar sozinho pelo GitHub', u.auto, () => say('ajuste', { k: 'atualizarSozinho', v: !u.auto })), el('div', u.estado === 'erro' ? 'erro' : 'soma', says), el('div', 'botoes', keyed(act, 'versao')))];
+    el('div', 'grupo', toggle('auto', 'Atualizar sozinho pelo GitHub', u.auto, () => say('ajuste', { k: 'atualizarSozinho', v: !u.auto })), el('div', u.estado === 'erro' ? 'erro' : 'soma', says), el('div', 'botoes', keyed(act, 'versao'))), el('div', 'grupo', toggle('aparelhos', 'Mesmas conversas no app e no iPhone', st.aparelhos !== false, () => say('aparelhos'), 'As deste projeto aparecem no MonitorMac e no iPhone, e as de lá aparecem aqui, para continuar de qualquer lugar. Só passam entre os seus aparelhos'))];
 }
 
 const modeSheet = () => [head('Modo', 'Shift+Tab troca'), ...Object.entries(MODE).map(([k, [n, about]]) => { const b = option('m' + k, k, n, about, k === (st.mode || 'perguntar'), () => { say('modo', { mode: k }); sheet(null); box.focus(); }); b.classList.add(k); return b; })];
 const plain = (k, ic, n, about, act) => { const b = option(k, ic, n, about, false, act); b.setAttribute('role', 'menuitem'); b.removeAttribute('aria-checked'); return b; };
-const moreSheet = () => [plain('enviar', 'clipe', 'Enviar arquivos', 'PDF, Word, Excel, imagem ou texto. Também dá para colar, ou arrastar segurando Shift', () => { sheet(null); say('anexar'); }), st.folder ? plain('citar', 'arroba', 'Citar um arquivo do projeto', 'O mesmo que digitar @', () => { sheet(null); cite(); }) : null, st.file ? el('div', 'grupo', toggle('aberto', 'Mandar o arquivo aberto', st.useFile, () => say('usarArquivo'), st.file)) : null, el('div', 'grupo', toggle('internet', 'Buscar na internet', st.internet !== false, () => say('internet'), 'O modelo procura e lê páginas quando precisa. Só a busca sai dos seus Macs, pelo DuckDuckGo'), toggle('chats', 'Ler os outros chats', st.chats !== false, () => say('chats'), 'O modelo consulta as conversas do Claude Code, do Antigravity e do IA Chat neste Mac'))];
+const moreSheet = () => [plain('enviar', 'clipe', 'Enviar arquivos', 'PDF, Word, Excel, imagem ou texto. Também dá para colar, ou arrastar segurando Shift', () => { sheet(null); say('anexar'); }), st.folder && !st.longe ? plain('citar', 'arroba', 'Citar um arquivo do projeto', 'O mesmo que digitar @', () => { sheet(null); cite(); }) : null, st.file ? el('div', 'grupo', toggle('aberto', 'Mandar o arquivo aberto', st.useFile, () => say('usarArquivo'), st.file)) : null, el('div', 'grupo', toggle('internet', 'Buscar na internet', st.internet !== false, () => say('internet'), 'O modelo procura e lê páginas quando precisa. Só a busca sai dos seus Macs, pelo DuckDuckGo'), st.longe ? null : toggle('chats', 'Ler os outros chats', st.chats !== false, () => say('chats'), 'O modelo consulta as conversas do Claude Code, do Antigravity e do IA Chat neste Mac'))];
 
 const SHEETS = { modelo: ['Modelo e esforço', modelSheet], macs: ['Macs do cluster', macSheet], ajustes: ['Ajustes', setSheet], modo: ['Modo', modeSheet], mais: ['Juntar arquivos', moreSheet] };
 /** Abre, fecha (null) ou redesenha (`again`) a folha. */
@@ -218,12 +228,12 @@ window.addEventListener('drop', e => { e.preventDefault(); $('form').classList.r
 
 window.addEventListener('click', e => { if (!e.target.isConnected) return; if (shown && !e.target.closest('#folha, [data-folha], #inicio')) sheet(null); });
 
-function send() { const t = box.value; if (!full()) { if (st.busy) say('parar'); return; } if (!st.on && st.start === 'nao') { sheet('modelo'); return; } box.value = ''; grow(); say('enviar', { text: t }); down(); }
-$('form').onsubmit = e => { e.preventDefault(); send(); };
+function send(click) { const t = box.value; if (st.busy && (!full() || (st.longe && click))) return say('parar'); if (!full() || (st.busy && st.longe)) return; if (!st.on && st.start === 'nao' && !st.longe) { sheet('modelo'); return; } box.value = ''; grow(); say('enviar', { text: t }); down(); }
+$('form').onsubmit = e => { e.preventDefault(); send(true); };
 let stirred = 0;
 box.oninput = () => { grow(); look(); if (st.mac?.descansando && box.value.trim() && Date.now() - stirred > 5000) { stirred = Date.now(); say('acordar'); } }; // em descanso, o modelo já vai voltando enquanto a pessoa escreve
 box.onclick = look;
-const turn = () => { const k = Object.keys(MODE).filter(x => x !== 'full'); say('modo', { mode: k[(k.indexOf(st.mode) + 1) % k.length] }); };
+const turn = () => { if (st.longe) return; const k = Object.keys(MODE).filter(x => x !== 'full'); say('modo', { mode: k[(k.indexOf(st.mode) + 1) % k.length] }); };
 box.onkeydown = e => {
   if (e.isComposing) return;
   if (menu?.list.length) { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); menu.at = (menu.at + (e.key === 'ArrowDown' ? 1 : -1) + menu.list.length) % menu.list.length; return drawMenu(); } if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) { e.preventDefault(); return pick(menu.list[menu.at]); } if (e.key === 'Escape') { e.stopPropagation(); menu = null; return drawMenu(); } }

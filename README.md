@@ -32,10 +32,11 @@ Monitor de desempenho nativo para **macOS** (Swift + SwiftUI) inspirado no **Ger
 - **IA Chat e IA Config: modelos de IA abertos nos seus Macs:**
   - **Aba IA Chat:** converse, anexe arquivos de texto ou código, escolha o modelo e veja as conversas antigas. A primeira mensagem já liga o modelo. Mostra os tokens por segundo.
   - **Internet:** o modelo procura (DuckDuckGo) e lê páginas e PDFs públicos quando precisa, e cita o endereço. Só a busca sai dos seus Macs, e dá para desligar no botão Internet. Não abre endereços da sua rede local.
-  - **As conversas em todos os aparelhos:** cada Mac e o iPhone autorizado veem as conversas de todos, ao vivo, e continuam qualquer uma. A resposta sai no aparelho onde a conversa começou; se ele estiver fora, ela passa para quem continuou. Comandos de terminal só são autorizados no próprio Mac, a menos que você ligue essa opção em IA Config.
+  - **As conversas em todos os aparelhos:** cada Mac e o iPhone autorizado veem as conversas de todos, ao vivo, e continuam qualquer uma. A resposta sai no aparelho onde a conversa começou; se ele estiver fora, ela passa para quem continuou. Comandos de terminal só são autorizados no próprio Mac, a menos que você libere o iPhone (abaixo) ou ligue essa opção em IA Config.
   - **Janela flutuante:** o chat em uma janela pequena, na frente das outras telas. Abre pelo chat ou pela barra de menus.
   - **Escolha dos Macs:** automático (o mínimo, mais rápido) ou todos os que você marcar.
-  - **Modo Full:** com *Usar o Mac* ligado, o botão Full deixa a IA rodar comandos neste Mac sem perguntar, até terminar a tarefa. Vem desligado e pede confirmação na primeira vez. Mesmo nele, os comandos mais óbvios de apagar o disco ou a pasta pessoal inteira perguntam. Pedidos do iPhone ou de outro Mac só rodam sozinhos se *Deixar outro aparelho autorizar comandos* também estiver ligado.
+  - **Modo Full:** com *Usar o Mac* ligado, o botão Full deixa a IA rodar comandos neste Mac sem perguntar, até terminar a tarefa. Vem desligado e pede confirmação na primeira vez. Mesmo nele, os comandos mais óbvios de apagar o disco ou a pasta pessoal inteira perguntam. Pedidos de outro Mac só rodam sozinhos se *Deixar outro aparelho autorizar comandos* também estiver ligado.
+  - **Comandos pelo iPhone:** na conversa, toque em **+** e em *Comandos no Mac*. Em cada Mac você escolhe: autorizar só no Mac (o padrão), autorizar daqui, um por um, ou Full, sem perguntar. Dar mais permissão pede o Face ID ou o código do iPhone, vale só para o que esse iPhone pedir, e o Mac avisa. Vale também para as conversas do Antigravity e do VS Code abertos nesse Mac. Em IA Config dá para tirar.
   - **Conversa por voz** (macOS 26 e iOS 26): você fala, ele responde falando e volta a ouvir. Um toque interrompe, e tudo fica escrito na conversa. No Mac, `Control + Option + V` chama de qualquer programa. O áudio é entendido no próprio aparelho, não é gravado e não sai dele. Para uma voz mais natural, baixe uma em *Acessibilidade > Conteúdo Falado > Voz do Sistema*.
   - **No iPhone e nos outros Macs:** o modelo ligado em um Mac atende o chat de todos os aparelhos autorizados, na mesma rede. Dá para desligar esse compartilhamento.
   - **Usar o Mac:** a IA consulta memória, temperatura e modelo em uso dos Macs. Comandos no terminal só rodam depois do seu clique, um por vez.
@@ -50,7 +51,7 @@ Monitor de desempenho nativo para **macOS** (Swift + SwiftUI) inspirado no **Ger
   - **Cluster:** clique em *Adicionar ao cluster* em cada Mac encontrado na rede. O modelo é dividido só quando não cabe em um Mac. Se um Mac cair, religa sozinho com os que ficaram, se couber.
   - **GB por Mac:** antes de ligar, mostra a previsão do que vai para cada Mac; ligado, o que o motor pegou de verdade.
   - **O que esperar:** juntar Macs soma memória, não velocidade. Divididos, modelos MoE (como o Qwen4 35B-A3B) respondem bem; modelos densos grandes ficam lentos.
-  - Extensão **MacClusterIA** para Antigravity e VS Code: um agente que lê o projeto, edita arquivos mostrando a diferença e roda comandos com a sua autorização. Liga e troca o modelo por ela mesma e se atualiza sozinha (pasta `MacClusterIA/`, arquivo `.vsix` nas Releases).
+  - Extensão **MacClusterIA** para Antigravity e VS Code: um agente que lê o projeto, edita arquivos mostrando a diferença e roda comandos com a sua autorização. Liga e troca o modelo por ela mesma e se atualiza sozinha. As conversas dela aparecem no app e no iPhone, e as do app aparecem nela: dá para continuar de qualquer lado, e autorizar pelo iPhone (pasta `MacClusterIA/`, arquivo `.vsix` nas Releases).
   - **Três motores:** o llama.cpp abre modelos GGUF, em um Mac ou divididos entre vários. O [oMLX](https://github.com/jundot/omlx) (licença Apache 2.0) abre modelos MLX e é instalado com um clique em **IA Config**, em **Motores** (406 MB, macOS 15 ou mais novo). O app escolhe o motor pelo formato do modelo. O oMLX guarda no disco o que já leu das conversas, até 10 GB, para voltar a elas rápido; dá para apagar na mesma tela.
   - **oMLX em dois Macs:** modelos MLX das famílias Qwen4 e Qwen3.5 que não cabem em um Mac são divididos em dois. O app instala o motor no segundo Mac, copia o modelo para ele, escolhe a divisão e leva tudo pela conexão cifrada. Medido com o Qwen4 35B em um MacBook Pro M5 Pro (24 GB) e um Mac mini M4 (16 GB) por Thunderbolt: 60 tokens por segundo em código e 50 em texto, contra 50 e 42 no llama.cpp com os mesmos Macs. O que falta no oMLX 0.8.9 para isso está em [`MotorMLX`](MotorMLX/LEIA.md).
   - **Motor da Meta:** o [muse-inference](https://github.com/meta-models/muse-inference) (licença Apache 2.0, ainda em versão de teste) abre só o Muse 1.5 30B no formato da Meta, em um Mac, e pede o macOS 26.2. Também é instalado em **Motores** (73 MB para baixar). O app monta um Python próprio, com uma lista fechada de peças e a assinatura de cada uma, sem usar nem mudar o Python do Mac. Num M5 Pro de 24 GB ele lê cerca de 480 tokens por segundo (o llama.cpp lê 290) e escreve 20,7 em texto e 23,7 em código, contra 17,8 e 23,6 do llama.cpp com DFlash no mesmo Mac. Ocupa cerca de 18 GB de memória, então não cabe em Macs de 16 GB, e num de 24 GB sobra pouco para os outros programas.
@@ -70,8 +71,8 @@ Monitor de desempenho nativo para **macOS** (Swift + SwiftUI) inspirado no **Ger
 
 ### Opção 1: Instalador `.dmg` ou `.pkg`
 Baixe a versão mais recente na aba **Releases** do GitHub:
-- **`MonitorMac-2.9.0.dmg`**: arraste `MonitorMac.app` para `Applications`.
-- **`MonitorMac-2.9.0.pkg`**: assistente padrão do macOS (fecha a versão antiga, substitui `/Applications/MonitorMac.app`, aceita Touch ID e abre a nova versão automaticamente).
+- **`MonitorMac-2.9.1.dmg`**: arraste `MonitorMac.app` para `Applications`.
+- **`MonitorMac-2.9.1.pkg`**: assistente padrão do macOS (fecha a versão antiga, substitui `/Applications/MonitorMac.app`, aceita Touch ID e abre a nova versão automaticamente).
 
 > Como o app é assinado localmente (ad-hoc), na primeira abertura no macOS pode ser necessário clicar com o botão direito → **Abrir** (ou permitir em *Ajustes do Sistema → Privacidade e Segurança*).
 
@@ -89,7 +90,7 @@ open MonitorMac.xcodeproj
 
 # Gerar app Release + instaladores DMG e PKG em dist/
 chmod +x scripts/build_installer.sh
-./scripts/build_installer.sh 2.9.0
+./scripts/build_installer.sh 2.9.1
 ```
 
 ### App para iPhone / iPad (`iPhone Monitor`)

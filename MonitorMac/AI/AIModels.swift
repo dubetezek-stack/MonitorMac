@@ -67,7 +67,7 @@ struct AIBorn: Equatable {
     var text: String { (official ? "Lançado em " : "Na Hugging Face desde ") + day.split(separator: "-").reversed().joined(separator: "/") }
 
     private static let days = [("qwen4-35b-a3b", "2026-12-04"), ("qwen3.8-27b", "2026-08-14"), ("qwen3.5-9b", "2026-03-02"), ("qwen3-coder-30b", "2025-07-31"), ("qwen2.5-coder-14b", "2024-11-12"), ("qwen2.5-coder-32b", "2024-11-12"), ("devstral-small-2-24b", "2025-12-09"),
-                               ("gpt-oss-20b", "2025-08-05"), ("gemma-4-26b", "2026-04-02"), ("gemma-4-12b", "2026-06-03"), ("muse-glimmer-1.5-30b", "2026-12-18"), ("muse-glimmer-30b", "2026-08-10")]
+                               ("gpt-oss-20b", "2025-08-05"), ("gemma-4-26b", "2026-04-02"), ("gemma-4-12b", "2026-06-03"), ("muse-glimmer-1.5-30b", "2026-12-18"), ("muse-1.5-30b", "2026-12-18"), ("muse-glimmer-30b", "2026-08-10")]
     /// Versões mexidas por outras pessoas saíram em outro dia: a data do original não vale para elas.
     private static let altered = ["uncensored", "heretic", "abliterat", "distill", "reap", "merge", "finetun"]
     static func known(_ name: String) -> AIBorn? {
@@ -191,6 +191,9 @@ struct AIOffer: Codable, Identifiable, Equatable {
     static let coding = "Para programar", general = "Para conversar e escrever", single = "Para o oMLX", meta = "Para o motor da Meta"
     /// Muse 1.5 no motor da Meta, com a conversa em 4 bits e uma cópia guardada para a próxima pergunta (medido: 184 MB a mais de 4,5 para 29 mil tokens).
     static let museTalk = AITalk(full: 10_000)
+    /// O repositório da Meta tem um nome técnico. O app mostra o mesmo nome em Meus modelos, na busca, no iPhone e na extensão.
+    static let museMeta = "Muse 1.5 30B da Meta"
+    static func plain(_ repo: String) -> String { let n = repo.split(separator: "/").last.map(String.init) ?? repo; return n == "Muse-Glimmer-1.5-30B-ExecuTorch" ? museMeta : n }
     static let picks = [
         AIOffer(repo: "unsloth/Qwen4-35B-A3B-GGUF", revision: "e1bd2361e113c6445bcacb4f1f9c8b99e46a2dda", name: "Qwen4 35B", note: "O mais capaz da lista e rápido mesmo dividido entre Macs.", use: coding, talk: AITalk(full: 25_600), files: [
             .init(path: "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf", bytes: 23_664_328_800, sha: "d37d19099ff3c2eebc58c0bea9e0919fb4a1a4697d61e6081660762489b5f433"),
@@ -206,14 +209,20 @@ struct AIOffer: Codable, Identifiable, Equatable {
         mlx("mlx-community/Qwen4-35B-A3B-oQ4e-mtp", "d1223e32c3fcd2bcd984824c7ec2f5d7bd55921e", 35_244_833_196, name: "Qwen4 35B MLX", use: single, note: "O mais capaz. Em dois Macs ligados por Thunderbolt, escreve de 1,6 a 2 vezes mais rápido que o GGUF.", AITalk(full: 25_600)),
         mlx("mlx-community/gpt-oss-20b-MXFP4-Q8", "773a7da77e569019bb0fd17a554b263738d669a3", 12_104_218_243, name: "gpt-oss 20B MLX", use: single, note: "Da OpenAI, bom para programar.", AITalk(full: 24_576, near: 24_576, span: 128)),
         mlx("mlx-community/Qwen3.5-9B-MLX-4bit", "938d8919941c6e7efd3c7150eff7fe9d12afa631", 5_977_074_591, name: "Qwen3.5 9B MLX", use: single, note: "Leve, para conversar e escrever.", AITalk(full: 32_768)),
-        AIOffer(repo: "meta-models/Muse-Glimmer-1.5-30B-ExecuTorch", revision: "1e1d67413cefd30f42134a7497647929ae5cd1dd", name: "Muse 1.5 30B da Meta", note: "O Muse oficial. Lê textos longos mais rápido que no llama.cpp e escreve no mesmo ritmo. Só em um Mac.", use: meta, talk: museTalk, files: [.init(path: "metal-int4-text/model.pte", bytes: 16_239_454_976, sha: "43fa4068d0709a7c430ebed4ed8ee642a3778fc69f6767c6a038d0581ac37a6c")]),
+        AIOffer(repo: "meta-models/Muse-Glimmer-1.5-30B-ExecuTorch", revision: "1e1d67413cefd30f42134a7497647929ae5cd1dd", name: museMeta, note: "O Muse oficial. Lê textos longos mais rápido que no llama.cpp e escreve no mesmo ritmo. Só em um Mac.", use: meta, talk: museTalk, files: [.init(path: "metal-int4-text/model.pte", bytes: 16_239_454_976, sha: "43fa4068d0709a7c430ebed4ed8ee642a3778fc69f6767c6a038d0581ac37a6c")]),
     ]
     /// Página do modelo na internet
     var page: URL { URL(string: "https://huggingface.co/" + repo)! }
     /// Onde fica neste Mac
     var folder: URL { AIFiles.models.appendingPathComponent(repo.replacingOccurrences(of: "/", with: "__") + "__" + name.replacingOccurrences(of: "/", with: "-"), isDirectory: true) }
     /// Nome com que aparece em Meus modelos
-    var stem: String { motor != .llama ? repo.split(separator: "/").last.map(String.init) ?? name : (files[0].path.split(separator: "/").last.map(String.init) ?? "").replacingOccurrences(of: #"-\d{5}-of-\d{5}\.gguf$|\.gguf$"#, with: "", options: .regularExpression) }
+    var stem: String { motor != .llama ? Self.plain(repo) : (files[0].path.split(separator: "/").last.map(String.init) ?? "").replacingOccurrences(of: #"-\d{5}-of-\d{5}\.gguf$|\.gguf$"#, with: "", options: .regularExpression) }
+
+    /// É este o modelo? Repositórios diferentes usam o mesmo nome: do que o app baixou, vale de onde veio. Dos outros, o nome e o tamanho (no MLX, `bytes` conta também os arquivos pequenos).
+    func isSame(_ m: AIModel) -> Bool {
+        guard m.name == stem else { return false }; if let r = m.repo { return r.lowercased() == repo.lowercased() }
+        return mlx ? (0..<100_000_000).contains(bytes - m.bytes) : m.bytes == bytes
+    }
 
     /// Link colado da Hugging Face: o repositório e, se for o caso, o arquivo.
     static func link(_ s: String) -> (repo: String, file: String?)? {
@@ -266,6 +275,9 @@ final class AIModels: ObservableObject {
     /// Os daqui primeiro. O que já tem cópia neste Mac não aparece duas vezes.
     private func gather() { let l = local + shelf.filter { s in !local.contains { $0.name == s.name && $0.bytes == s.bytes } }; if l != list { list = l } }
 
+    /// Este da internet já está aqui ou num Mac do cluster?
+    func has(_ o: AIOffer) -> Bool { list.contains(where: o.isSame) }
+
     // MARK: - Uso
 
     /// Quantas vezes cada modelo foi ligado. Vale o nome, para a conta seguir quando a cópia muda de pasta.
@@ -312,7 +324,7 @@ final class AIModels: ObservableObject {
                     name = String(name[..<r.lowerBound]); parts = (1...max(1, min(of, 99))).map { u.deletingLastPathComponent().appendingPathComponent(name + String(format: "-%05d-of-%05d.gguf", $0, of)) }
                     guard parts.allSatisfy({ FileManager.default.fileExists(atPath: $0.path) }) else { continue }
                 }
-                let bytes = parts.reduce(Int64(0)) { $0 + ((try? TaskLink.size(of: $1)) ?? 0) }; guard bytes > 50_000_000, let h = head(u) else { continue }
+                let bytes = parts.reduce(Int64(0)) { $0 + ((try? TaskLink.size(of: $1)) ?? 0) }; guard bytes > 50_000_000, let h = head(u), h.arch != "dflash" else { continue }
                 out.append(AIModel(file: u, name: name, bytes: bytes, arch: h.arch, talk: h.talk, size: AISize.read(name) ?? h.size, mtp: h.mtp, draft: draft(for: name, u, wide: h.wide)))
             }
         }
@@ -337,15 +349,17 @@ final class AIModels: ObservableObject {
     /// Muse exportado pela Meta. O arquivo se chama model.pte: o nome do modelo está na pasta. Outros .pte não servem, porque o motor só conhece o Muse.
     nonisolated static func pte(_ u: URL) -> AIModel? {
         guard let bytes = try? TaskLink.size(of: u), bytes > 1_000_000_000, let h = try? FileHandle(forReadingFrom: u), let d = try? h.read(upToCount: 8), d.count == 8, d.suffix(4).starts(with: Data("ET".utf8)) else { return nil }; try? h.close()
-        let up = u.deletingPathExtension().pathComponents.reversed().prefix(4).map { s in let n = s.components(separatedBy: "__"); return n.count == 3 ? n[1] : s }
+        let up = u.deletingPathExtension().pathComponents.reversed().prefix(4).map { s in let n = s.components(separatedBy: "__"); return n.count == 3 ? n[0] == "copia" ? n[1] : AIOffer.plain(n[1]) : AIOffer.plain(s) } // a cópia guarda o nome que veio do outro Mac
         guard let name = up.first(where: { $0.lowercased().contains("muse") }) else { return nil }
         return AIModel(file: u, name: name, bytes: bytes, arch: "muse-glimmer", talk: AIOffer.museTalk, size: "4 bits")
     }
 
+    nonisolated static func talks(_ kinds: [String]) -> Bool { kinds.contains { $0.hasSuffix("ForCausalLM") || $0.hasSuffix("ForConditionalGeneration") } }
+
     /// Uma pasta com modelo MLX: config.json e os pesos em .safetensors. Modelos de imagem, voz e busca não conversam e ficam de fora.
     nonisolated static func mlx(_ u: URL) -> AIModel? {
         guard let d = try? Data(contentsOf: u), d.count < 4_000_000, let c = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any], let type = c["model_type"] as? String,
-              c["architectures"].map({ ($0 as? [String] ?? []).contains { $0.hasSuffix("ForCausalLM") || $0.hasSuffix("ForConditionalGeneration") } }) ?? true else { return nil }
+              c["architectures"].map({ talks($0 as? [String] ?? []) }) ?? true else { return nil }
         let dir = u.deletingLastPathComponent(), all = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
         guard !all.contains(where: { $0.pathExtension == "parte" }), all.contains(where: { $0.lastPathComponent.hasPrefix("tokenizer") }) else { return nil } // ainda baixando, ou não é de texto
         if let i = try? Data(contentsOf: dir.appendingPathComponent("model.safetensors.index.json")), let map = ((try? JSONSerialization.jsonObject(with: i)) as? [String: Any])?["weight_map"] as? [String: String], !Set(map.values).isSubset(of: all.map(\.lastPathComponent)) { return nil }
@@ -385,7 +399,16 @@ final class AIModels: ObservableObject {
     // MARK: - Hugging Face
 
     private struct Hit: Decodable, Sendable { let id: String; let downloads: Int?; let createdAt: String? }
-    private struct Repo: Decodable, Sendable { struct Sib: Decodable, Sendable { struct LFS: Decodable, Sendable { let sha256: String? }; let rfilename: String; let size: Int64?; let lfs: LFS?; let blobId: String? }; let id: String; let sha: String; let tags: [String]?; let createdAt: String?; let siblings: [Sib] }
+    private struct Repo: Decodable, Sendable { struct Sib: Decodable, Sendable { struct LFS: Decodable, Sendable { let sha256: String? }; let rfilename: String; let size: Int64?; let lfs: LFS?; let blobId: String? }; let id: String; let sha: String; let tags: [String]?; let createdAt: String?; let siblings: [Sib]
+        /// O que a Hugging Face leu de dentro do modelo. Se um dia mudar de formato, a busca segue sem isto.
+        struct Kind: Decodable, Sendable { var all: [String]?; var arch: String?
+            private enum K: String, CodingKey { case architectures, architecture }
+            init(from d: Decoder) throws { let c = try? d.container(keyedBy: K.self); all = try? c?.decode([String].self, forKey: .architectures); arch = try? c?.decode(String.self, forKey: .architecture) } }
+        let config: Kind?, gguf: Kind?
+        /// Aceleradores (DFlash e parecidos) adiantam as palavras de um modelo grande. Sozinhos não conversam.
+        var helper: Bool { config?.all.map { !$0.isEmpty && !AIModels.talks($0) } ?? false }
+        func helps(_ file: String) -> Bool { let n = (file as NSString).lastPathComponent.lowercased(); return AIDraft.isDraft(n) || n.hasPrefix("dflash") || gguf?.arch == "dflash" && n.contains("dflash") }
+    }
 
     private nonisolated static func get<T: Decodable>(_ path: String, _ q: [URLQueryItem]) async throws -> T {
         var c = URLComponents(string: "https://huggingface.co/api/" + path)!; c.queryItems = q
@@ -395,21 +418,24 @@ final class AIModels: ObservableObject {
         return try JSONDecoder().decode(T.self, from: d)
     }
 
+    #if DEBUG
+    static func offers(json: String) -> [AIOffer] { (try? JSONDecoder().decode(Repo.self, from: Data(json.utf8))).map(offers) ?? [] }
+    #endif
     /// Junta os pedaços de cada versão do modelo.
     private static func offers(_ r: Repo) -> [AIOffer] {
         var groups: [String: [Repo.Sib]] = [:]
-        for s in r.siblings where s.rfilename.hasSuffix(".gguf") && !s.rfilename.lowercased().contains("mmproj") && !["mtp-", "dflash-"].contains(where: s.rfilename.lowercased().contains) && !s.rfilename.contains("imatrix") {
+        for s in r.siblings where s.rfilename.hasSuffix(".gguf") && !s.rfilename.lowercased().contains("mmproj") && !["mtp-", "dflash-"].contains(where: s.rfilename.lowercased().contains) && !r.helps(s.rfilename) && !s.rfilename.contains("imatrix") {
             groups[s.rfilename.replacingOccurrences(of: #"-\d{5}-of-\d{5}\.gguf$|\.gguf$"#, with: "", options: .regularExpression), default: []].append(s)
         }
         // MLX: a pasta inteira é um modelo só. Programas que venham junto (.py) não são baixados.
         let flat = r.siblings.filter { !$0.rfilename.contains("/") && !$0.rfilename.hasPrefix(".") && ($0.size ?? 0) > 0 && ["json", "safetensors", "jinja", "txt", "model", "tiktoken"].contains(($0.rfilename as NSString).pathExtension) }.sorted { ($0.rfilename == "config.json" ? 0 : 1, $0.rfilename) < ($1.rfilename == "config.json" ? 0 : 1, $1.rfilename) }
         // Alguns trazem numa pasta à parte o vocabulário no formato comum, que dispensa esses programas.
         let compat = r.siblings.filter { $0.rfilename.hasPrefix("tokenizer-compat/") && ($0.size ?? 0) > 0 && ["json", "jinja", "txt"].contains(($0.rfilename as NSString).pathExtension) }, names = Set(compat.map { ($0.rfilename as NSString).lastPathComponent })
-        if (r.tags ?? []).contains("mlx"), flat.first?.rfilename == "config.json", flat.contains(where: { $0.rfilename.hasSuffix(".safetensors") }) {
+        if (r.tags ?? []).contains("mlx"), !r.helper, flat.first?.rfilename == "config.json", flat.contains(where: { $0.rfilename.hasSuffix(".safetensors") }) {
             return [AIOffer(repo: r.id, revision: r.sha, name: r.id.split(separator: "/").last.map(String.init) ?? r.id, files: (flat.filter { !names.contains($0.rfilename) } + compat).map { .init(path: $0.rfilename, bytes: $0.size ?? 0, sha: $0.lfs?.sha256 ?? $0.blobId) })]
         }
         if let p = r.siblings.first(where: { $0.rfilename == "metal-int4-text/model.pte" }), r.id.lowercased().contains("muse") { // a versão para Mac do motor da Meta
-            return [AIOffer(repo: r.id, revision: r.sha, name: r.id.split(separator: "/").last.map(String.init) ?? r.id, talk: AIOffer.museTalk, files: [.init(path: p.rfilename, bytes: p.size ?? 0, sha: p.lfs?.sha256)])]
+            return [AIOffer(repo: r.id, revision: r.sha, name: AIOffer.plain(r.id), talk: AIOffer.museTalk, files: [.init(path: p.rfilename, bytes: p.size ?? 0, sha: p.lfs?.sha256)])]
         }
         return groups.map { k, v in AIOffer(repo: r.id, revision: r.sha, name: k.split(separator: "/").last.map(String.init) ?? k, files: v.sorted { $0.rfilename < $1.rfilename }.map { .init(path: $0.rfilename, bytes: $0.size ?? 0, sha: $0.lfs?.sha256) }) }.filter { $0.bytes > 50_000_000 }.sorted { $0.bytes < $1.bytes }
     }
@@ -424,18 +450,19 @@ final class AIModels: ObservableObject {
                 if let l = AIOffer.link(text) {
                     let r: Repo = try await Self.get("models/" + l.repo, [.init(name: "blobs", value: "true")]), all = Self.offers(r)
                     keep([r.id: r.createdAt].compactMapValues { Self.day($0) }); found = l.file.flatMap { $0.hasSuffix(".gguf") ? $0 : nil }.map { f in all.filter { $0.files.contains { $0.path == f } } } ?? all
-                    if found.isEmpty { searchNote = "Esse link não tem um modelo GGUF nem MLX, nem o Muse da Meta para Mac, que são os formatos que os motores leem. Procure uma dessas versões do mesmo modelo." }
+                    if found.isEmpty { searchNote = r.helper || r.siblings.contains { $0.rfilename.hasSuffix(".gguf") && r.helps($0.rfilename) } ? "Esse link é de um acelerador: ele só trabalha junto com um modelo e não conversa sozinho. Procure o modelo." : "Esse link não tem um modelo GGUF nem MLX, nem o Muse da Meta para Mac, que são os formatos que os motores leem. Procure uma dessas versões do mesmo modelo." }
                     return
                 }
-                let picky = sieve.months > 0 || sieve.order == .new || sieve.order == .old, most: [Hit] = try await Self.get("models", [.init(name: "search", value: text), .init(name: "filter", value: mlx ? "mlx" : "gguf"), .init(name: "sort", value: "downloads"), .init(name: "limit", value: picky ? "100" : "8")])
-                let hits = picky ? Array(AISieve(order: [.new, .old].contains(sieve.order) ? sieve.order : .used, months: sieve.months).apply(most) { (AIBorn.known($0.id)?.day) ?? Self.day($0.createdAt) } name: { $0.id } bytes: { _ in 0 }.prefix(8)) : most
+                let picky = sieve.months > 0 || sieve.order == .new || sieve.order == .old, most: [Hit] = try await Self.get("models", [.init(name: "search", value: text), .init(name: "filter", value: mlx ? "mlx" : "gguf"), .init(name: "sort", value: "downloads"), .init(name: "limit", value: picky ? "100" : "12")])
+                let hits = picky ? Array(AISieve(order: [.new, .old].contains(sieve.order) ? sieve.order : .used, months: sieve.months).apply(most) { (AIBorn.known($0.id)?.day) ?? Self.day($0.createdAt) } name: { $0.id } bytes: { _ in 0 }.prefix(12)) : most
                 counts = Dictionary(hits.map { ($0.id, $0.downloads ?? 0) }, uniquingKeysWith: { a, _ in a })
                 let repos = await withTaskGroup(of: (Int, Repo?).self) { g in
                     for (i, h) in hits.enumerated() { g.addTask { (i, try? await Self.get("models/" + h.id, [.init(name: "blobs", value: "true")])) } }
                     var all: [Int: Repo] = [:]; for await (i, r) in g { all[i] = r }; return all.sorted { $0.key < $1.key }.map(\.value)
                 }
                 keep(Dictionary(repos.compactMap { r in Self.day(r.createdAt).map { (r.id, $0) } }) { a, _ in a })
-                for r in repos { found += Self.offers(r).filter { $0.inMemory < limit && $0.mlx == mlx }.suffix(4) }
+                // 12 e não 8, porque alguns são só aceleradores
+                found = repos.map { Self.offers($0).filter { $0.inMemory < limit && $0.mlx == mlx }.suffix(4) }.filter { !$0.isEmpty }.prefix(8).flatMap { $0 }
                 if found.isEmpty { searchNote = most.isEmpty ? "Nada encontrado" : hits.isEmpty ? "Nenhum modelo com esse nome saiu nesse período" : mlx ? "Nenhuma versão cabe na memória deste Mac" : "Nenhuma versão cabe na memória dos Macs escolhidos" }
             } catch { searchNote = error.localizedDescription }
         }

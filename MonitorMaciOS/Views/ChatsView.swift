@@ -95,7 +95,7 @@ struct ChatRow: View {
     @ObservedObject private var chat = ChatStore.shared
     private var place: String { chat.isMine(c) ? "iPhone" : c.place ?? "Mac" }
     private var line: (String, Color) {
-        if chat.isAsking(c.id) { return ("Quer rodar um comando", AppTheme.cpuSuper) }; if chat.isWriting(c.id) { return ("respondendo", AppTheme.gpuDevice) }; if chat.isQueued(c.id) { return ("esperando um modelo", AppTheme.textSecondary) }
+        if chat.isAsking(c.id) { return ("Quer \(chat.asks(c))", AppTheme.cpuSuper) }; if chat.isWriting(c.id) { return ("respondendo", AppTheme.gpuDevice) }; if chat.isQueued(c.id) { return ("esperando um modelo", AppTheme.textSecondary) }
         guard let m = c.messages.last(where: { !$0.text.isEmpty }) else { return ("", AppTheme.textSecondary) }
         return ((m.role == "user" ? "Você: " : "") + Self.plain(m.text).replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression), unread ? AppTheme.textPrimary : AppTheme.textSecondary)
     }

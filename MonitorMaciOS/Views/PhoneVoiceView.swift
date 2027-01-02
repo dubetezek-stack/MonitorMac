@@ -40,7 +40,7 @@ struct PhoneVoiceView: View {
         } else if let c = command {
             VStack(spacing: 12) {
                 Text(c.command).font(.system(size: 14, design: .monospaced)).lineLimit(5).padding(14).frame(maxWidth: .infinity, alignment: .leading).background(AppTheme.bgCard).clipShape(RoundedRectangle(cornerRadius: 14))
-                if chat.mayAllow { HStack(spacing: 12) { Button("Não") { chat.decide(false) }.buttonStyle(.bordered); Button("Permitir") { chat.decide(true) }.buttonStyle(.borderedProminent) }.controlSize(.large) } else { Text("Autorize em \(chat.farPlace ?? "outro aparelho").").foregroundStyle(AppTheme.textSecondary); Button("Não permitir") { chat.decide(false) }.buttonStyle(.bordered) }
+                if chat.mayAllow { HStack(spacing: 12) { Button("Não") { chat.decide(false) }.buttonStyle(.bordered); Button("Permitir") { chat.decide(true) }.buttonStyle(.borderedProminent) }.controlSize(.large) } else { Text("Autorize no \(chat.farPlace ?? "outro aparelho").").foregroundStyle(AppTheme.textSecondary); Button("Não permitir") { chat.decide(false) }.buttonStyle(.bordered) }
             }.padding(.horizontal, 24)
         } else {
             VStack(spacing: 14) {

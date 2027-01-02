@@ -15,10 +15,13 @@ struct PhoneChatView: View {
     @State private var erase = false
     @State private var aloud = Demo.voice
     @State private var choosing = Demo.models
+    @State private var freeing = Demo.full
     @FocusState private var typing: Bool
     @Environment(\.dismiss) private var dismiss
     private var messages: [ChatMessage] { chat.conversation?.messages ?? [] }
     private var filled: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    /// O que este iPhone decide no Mac em que os comandos desta conversa rodam.
+    private var right: AIRight { sync.right(at: chat.farPlace == nil ? sync.handy(remote.chosen) : chat.conversation?.home) }
     private var ready: Bool { chat.canAsk && !chat.queued && filled }
 
     var body: some View {
@@ -32,6 +35,7 @@ struct PhoneChatView: View {
             .onDisappear { voice.stop() }
             .fullScreenCover(isPresented: $aloud) { PhoneVoiceView() }
             .sheet(isPresented: $choosing) { PhoneModelsView() }
+            .sheet(isPresented: $freeing) { PhoneCommandsView().presentationDetents([.medium, .large]) }
             .fileImporter(isPresented: $picking, allowedContentTypes: [.text, .sourceCode, .json, .data]) { if case .success(let u) = $0 { attach(u) } }
             .confirmationDialog("Apagar esta conversa de todos os aparelhos?", isPresented: $erase, titleVisibility: .visible) { Button("Apagar", role: .destructive) { if let c = chat.current { chat.remove(c); dismiss() } } }
     }
@@ -82,7 +86,7 @@ struct PhoneChatView: View {
         ScrollViewReader { s in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
-                    ForEach(messages) { m in MessageView(m: m, writing: chat.writing && m.id == messages.last?.id, redo: m.id == messages.last?.id && m.role == "assistant" && !chat.writing && !chat.queued && chat.canAsk ? { chat.redo() } : nil, asking: chat.asking, decide: chat.decide, place: chat.farPlace, mayAllow: chat.mayAllow) }
+                    ForEach(messages) { m in MessageView(m: m, writing: chat.writing && m.id == messages.last?.id, redo: m.id == messages.last?.id && m.role == "assistant" && !chat.writing && !chat.queued && chat.canAsk && !chat.inEditor ? { chat.redo() } : nil, asking: chat.asking, decide: chat.decide, place: chat.farPlace, mayAllow: chat.mayAllow, unlock: !sync.frees(chat.conversation?.home) ? nil : { freeing = true }) }
                     if chat.queued { HStack(spacing: 9) { ProgressView(); Text(chat.farStatus ?? "Esperando um modelo").font(.system(size: 13)).foregroundStyle(AppTheme.textSecondary) } }
                     Color.clear.frame(height: 1).id("fim")
                 }.padding(.horizontal, 12).padding(.vertical, 14)
@@ -107,10 +111,12 @@ struct PhoneChatView: View {
                     Button { picking = true } label: { Label("Arquivo de texto ou código", systemImage: "doc") }
                     Toggle(isOn: $chat.think) { Label("Pensar antes de responder", systemImage: "brain") }
                     Toggle(isOn: $chat.useWeb) { Label("Buscar na internet", systemImage: "globe") }
-                    Toggle(isOn: $chat.useMac) { Label("Ver o estado dos Macs", systemImage: "memorychip") }.disabled(chat.writing)
+                    Toggle(isOn: $chat.useMac) { Label(right > .mac ? "Usar o Mac" : "Ver o estado dos Macs", systemImage: right > .mac ? "terminal" : "memorychip") }.disabled(chat.writing)
+                    Button { typing = false; freeing = true } label: { Label(right == .full ? "Comandos no Mac: Full" : right == .each ? "Comandos no Mac: autorizar daqui" : "Comandos no Mac", systemImage: right == .full ? "bolt.fill" : "hand.tap") }
                 } label: { Image(systemName: "plus").font(.system(size: 20, weight: .medium)).foregroundStyle(AppTheme.textPrimary).frame(width: 44, height: 44).glass(Circle()) }.accessibilityLabel("Anexar e opções")
                 HStack(alignment: .bottom, spacing: 4) {
                     TextField(voice.on ? "Pode falar" : "Mensagem", text: $text, axis: .vertical).font(.system(size: 16.5)).lineLimit(1...6).focused($typing).padding(.vertical, 11)
+                    if right > .mac, chat.useMac { Button { typing = false; freeing = true } label: { Image(systemName: right == .full ? "bolt.fill" : "terminal").font(.system(size: 15)).foregroundStyle(right == .full ? AppTheme.thermalOrange : AppTheme.cpuPerf).frame(width: 26, height: 44).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(right == .full ? "Modo Full ligado" : "Comandos autorizados daqui") }
                     if chat.think { Image(systemName: "brain").font(.system(size: 14)).foregroundStyle(AppTheme.cpuPerf).frame(height: 44).accessibilityLabel("Vai pensar antes") }
                     if VoiceChat.supported, !filled, !voice.on, !chat.writing, !chat.queued, chat.canAsk { Button { typing = false; voice.stop(); aloud = true } label: { Image(systemName: "waveform").font(.system(size: 19, weight: .semibold)).foregroundStyle(AppTheme.gpuTiler).frame(width: 34, height: 44).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel("Conversar por voz") }
                 }.padding(.leading, 16).padding(.trailing, 10).glass(RoundedRectangle(cornerRadius: 22, style: .continuous))

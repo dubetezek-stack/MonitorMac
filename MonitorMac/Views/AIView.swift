@@ -11,6 +11,7 @@ struct AIView: View {
     @ObservedObject var meta = MetaMotor.shared
     @ObservedObject var worker = TaskWorker.shared
     @ObservedObject var peers = TaskPeers.shared
+    @ObservedObject var chat = ChatStore.shared
     @AppStorage("MonitorMac.AIModel") private var picked = ""
     @AppStorage("MonitorMac.AIMembers") private var saved = ""
     @AppStorage(AICluster.shareKey) private var shares = true
@@ -119,6 +120,9 @@ struct AIView: View {
             Toggle("Deixar os Macs do cluster e o iPhone conversarem com o modelo ligado aqui", isOn: $shares).toggleStyle(.checkbox)
             Toggle("Mostrar as conversas do IA Chat em todos os aparelhos autorizados, e continuar em qualquer um", isOn: $talks).toggleStyle(.checkbox)
             Toggle("Deixar outro aparelho autorizar comandos de terminal que rodam neste Mac", isOn: $farShell).toggleStyle(.checkbox).disabled(!talks).help("Com o modo Full ligado no IA Chat, os pedidos feitos do iPhone ou de outro Mac também rodam aqui sem perguntar.")
+            ForEach(peers.list.filter { chat.right($0.id) > .mac }) { p in let all = chat.right(p.id) == .full
+                HStack(spacing: 8) { Image(systemName: all ? "bolt.fill" : "iphone").foregroundStyle(all ? AppTheme.thermalOrange : AppTheme.cpuPerf); Text(all ? "\(p.name) está no modo Full: o que for pedido dele roda neste Mac sem perguntar" : "\(p.name) pode autorizar comandos neste Mac, um por um").fixedSize(horizontal: false, vertical: true); Spacer(); Button("Desligar") { try? chat.grant(phone: p.id, .mac) } }
+            }
             TaskNote("Juntar Macs soma memória, para rodar modelos maiores. Não deixa mais rápido um modelo que já cabe em um Mac só; por isso, no automático, o app usa só os necessários. A opção todos os marcados usa cada Mac que você escolheu acima, com resposta mais lenta. Em conversas divididas, modelos do tipo MoE (nome com A3B, por exemplo) respondem bem mais rápido. Modelos MLX das famílias Qwen4 e Qwen3.5 podem ser divididos em dois Macs; os outros rodam em um só. Na primeira vez, o app instala o oMLX e copia o modelo para o segundo Mac.", AppTheme.textSecondary)
         }
     }
@@ -201,7 +205,7 @@ struct AIView: View {
             }
             Spacer()
             if o.bytes > 0 { fitOffer(o); Text(Formatters.gb(o.bytes)).monospacedDigit().foregroundStyle(AppTheme.textSecondary) }
-            if models.list.contains(where: { $0.name == o.stem }) { Label("Baixado", systemImage: "checkmark").foregroundStyle(AppTheme.gpuDevice) }
+            if models.has(o) { Label("Baixado", systemImage: "checkmark").foregroundStyle(AppTheme.gpuDevice) }
             else if let d = models.downloads.first(where: { $0.id == o.id }) { Text(d.stage == .waiting ? "Na fila" : d.isActive ? "\(Int(d.part * 100))%" : "Pausado").monospacedDigit().foregroundStyle(AppTheme.cpuPerf) }
             else { Button("Baixar") { models.download(o) } }
         }.contextMenu { Button("Copiar o link") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(o.page.absoluteString, forType: .string) } }

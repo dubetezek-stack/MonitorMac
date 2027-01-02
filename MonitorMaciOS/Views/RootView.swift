@@ -25,9 +25,9 @@ struct RootView: View {
 
 /// Desenho e cor de cada aparelho, iguais em todo o app.
 enum Look {
-    static func icon(_ name: String) -> String { let n = name.lowercased(); return n.contains("iphone") ? "iphone" : n.contains("mini") ? "macmini.fill" : n.contains("studio") ? "macstudio.fill" : n.contains("imac") ? "desktopcomputer" : "laptopcomputer" }
-    /// "MacBook Pro de Fulano" → "MacBook Pro"
-    static func short(_ name: String) -> String { let s = name.replacingOccurrences(of: #" (de|do|da) .+$"#, with: "", options: .regularExpression); return s.isEmpty ? name : s }
+    static func icon(_ name: String) -> String { let n = name.lowercased(); return n.contains(": ") ? "chevron.left.forwardslash.chevron.right" : n.contains("iphone") ? "iphone" : n.contains("mini") ? "macmini.fill" : n.contains("studio") ? "macstudio.fill" : n.contains("imac") ? "desktopcomputer" : "laptopcomputer" }
+    /// "MacBook Pro de Fulano" → "MacBook Pro". O projeto aberto no editor, "Antigravity: pasta", fica inteiro.
+    static func short(_ name: String) -> String { if name.contains(": ") { return name }; let s = name.replacingOccurrences(of: #" (de|do|da) .+$"#, with: "", options: .regularExpression); return s.isEmpty ? name : s }
     private static let colors: [[UInt32]] = [[0x3B9EFF, 0x2563EB], [0xA855F7, 0x7C3AED], [0x2DD4BF, 0x0D9488], [0xFF7A2F, 0xDB2777], [0x30D158, 0x15803D]]
     static func tint(_ name: String) -> LinearGradient {
         let n = name.lowercased(), i = n.contains("iphone") ? 4 : n.contains("mini") ? 2 : n.contains("air") ? 1 : n.contains("pro") ? 0 : n.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF } % 5

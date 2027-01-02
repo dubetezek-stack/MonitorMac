@@ -134,7 +134,7 @@ final class VoiceChat: ObservableObject {
             #endif
             if !chat.isMine(c), !chat.reachable { if out == nil { out = Date() }; if Date().timeIntervalSince(out!) > 6 { throw TaskError(.lost, "\(c.place ?? "O outro aparelho") saiu da rede") } } else { out = nil }
             let step = m?.steps?.last, asking = chat.isAsking(id)
-            if asking, let s = step, told.insert(s.id).inserted { say("Preciso da sua autorização para rodar um comando. Veja na tela.") }
+            if asking, let s = step, told.insert(s.id).inserted { say("Preciso da sua autorização para \(chat.asks(c)). Veja na tela.") }
             else if let s = step, s.state == .running, s.name == WebTools.search, text.isEmpty, told.isEmpty { told.insert(s.id); say("Vou procurar.") }
             let d = chat.isQueued(id) ? chat.farStatus ?? "Ligando o modelo" : asking ? "Esperando a sua autorização" : step.flatMap { $0.state != .running ? nil : $0.name == WebTools.search ? "Procurando na internet" : $0.name == WebTools.page ? "Lendo uma página" : $0.name == MacTools.status ? "Vendo os Macs" : "Rodando o comando" }; if doing != d { doing = d }
             let now: Stage = mouth.busy ? .speaking : .thinking; if stage != now { stage = now }

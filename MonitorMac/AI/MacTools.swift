@@ -8,7 +8,12 @@ struct ToolStep: Codable, Identifiable, Equatable {
     var args: String
     var output: String?
     var state = State.running
-    var isTerminal: Bool { name == MacTools.terminal }
+    var isTerminal: Bool { name == MacTools.terminal || name == "rodar_comando" }
+    /// Passos do agente do editor, para mostrar nos outros aparelhos.
+    private static let editor = ["listar_pasta": ("folder", "Viu a pasta"), "ler_arquivo": ("doc.text", "Leu"), "procurar_arquivos": ("doc.text.magnifyingglass", "Procurou arquivos"), "procurar_texto": ("text.magnifyingglass", "Procurou"), "ver_erros": ("exclamationmark.triangle", "Viu os erros"), "editar_arquivo": ("pencil", "Editou"), "criar_arquivo": ("doc.badge.plus", "Criou"), "ler_anexo": ("paperclip", "Leu"), "ver_conversas": ("bubble.left.and.bubble.right", "Olhou outras conversas"), "ver_monitormac": ("memorychip", "Consultou o MonitorMac")]
+    var label: (icon: String, text: String) { isTerminal ? ("terminal", "Terminal") : name == WebTools.search ? ("magnifyingglass", "Busca na internet") : name == WebTools.page ? ("globe", "Página da internet") : Self.editor[name].map { ($0.0, $0.1) } ?? ("memorychip", "Estado dos Macs") }
+    /// A mudança em um arquivo, linha por linha, quando o passo é uma edição.
+    var change: String? { let t = value("mudanca"); return t.isEmpty ? nil : t }
     var command: String { value("comando") }
     func value(_ k: String) -> String { ((try? JSONSerialization.jsonObject(with: Data(args.utf8))) as? [String: Any])?[k] as? String ?? "" }
 }
@@ -126,8 +131,8 @@ enum MacTools {
         case "conversas":
             let words = q.lowercased().split(separator: " ").map(String.init), when = Date.FormatStyle(date: .numeric, time: .shortened, locale: Locale(identifier: "pt_BR"))
             func head(_ c: Conversation) -> String { "\(c.title) (\(c.place ?? "este Mac"), \(c.last.formatted(when)))" }
-            let hit = chat.all.filter { c in words.allSatisfy { w in c.messages.contains { $0.text.lowercased().contains(w) } } }
-            guard let first = hit.first else { return chat.all.isEmpty ? "Nenhuma conversa no IA Chat." : "Nenhuma conversa com \"\(q)\"." }
+            let hit = chat.all.filter { c in !ChatSync.isEditor(c.home) && words.allSatisfy { w in c.messages.contains { $0.text.lowercased().contains(w) } } }
+            guard let first = hit.first else { return words.isEmpty ? "Nenhuma conversa no IA Chat." : "Nenhuma conversa com \"\(q)\"." }
             if words.isEmpty { return "Conversas do IA Chat, das mais novas para as mais antigas. Para ler uma, peça de novo com palavras dela em procurar.\n" + hit.prefix(40).map { "- " + head($0) }.joined(separator: "\n") }
             return "Conversa: \(head(first))\n\n" + cut(first.messages.map { ($0.role == "user" ? "Pessoa: " : "IA: ") + $0.text }.joined(separator: "\n\n"), 24_000) + (hit.count > 1 ? "\n\nOutras com essas palavras:\n" + hit.dropFirst().prefix(12).map { "- " + head($0) }.joined(separator: "\n") : "")
         default:

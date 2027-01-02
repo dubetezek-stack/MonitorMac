@@ -17,9 +17,9 @@
 	<key>CFBundlePackageType</key>
 	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
 	<key>CFBundleShortVersionString</key>
-	<string>2.9.0</string>
+	<string>2.9.1</string>
 	<key>CFBundleVersion</key>
-	<string>35</string>
+	<string>36</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSAppTransportSecurity</key>
@@ -33,6 +33,8 @@
 		<string>_mmtarefa._tcp</string>
 		<string>_mmparear._tcp</string>
 	</array>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Confirma que é você antes de liberar a IA para rodar comandos em um Mac.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>O iPhone Monitor usa a rede local para descobrir seus Macs e compartilhar o desempenho deste iPhone ao vivo.</string>
 	<key>NSMicrophoneUsageDescription</key>

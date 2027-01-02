@@ -148,7 +148,7 @@ struct AIChatView: View {
         ScrollViewReader { s in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 22) {
-                    ForEach(messages) { m in MessageView(m: m, writing: chat.writing && m.id == messages.last?.id, redo: m.id == messages.last?.id && m.role == "assistant" && !chat.writing && !chat.queued && chat.canAsk ? { chat.redo() } : nil, asking: chat.asking, decide: chat.decide, place: chat.farPlace, mayAllow: chat.mayAllow) }
+                    ForEach(messages) { m in MessageView(m: m, writing: chat.writing && m.id == messages.last?.id, redo: m.id == messages.last?.id && m.role == "assistant" && !chat.writing && !chat.queued && chat.canAsk && !chat.inEditor ? { chat.redo() } : nil, asking: chat.asking, decide: chat.decide, place: chat.farPlace, mayAllow: chat.mayAllow) }
                     if chat.queued, let s = startNote { HStack(spacing: 9) { ProgressView().controlSize(.small); Text(s).font(.system(size: 12.5)).foregroundStyle(AppTheme.textSecondary) } }
                     if chat.queued, chat.farPlace == nil, case .failed(let e) = cluster.state { HStack { TaskNote(e, AppTheme.thermalOrange); Button("Tentar de novo") { power() }; Button("Trocar modelo", action: openCluster) } }
                     Color.clear.frame(height: 1).id("fim")

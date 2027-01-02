@@ -11,17 +11,22 @@ struct Conversation: Codable, Identifiable, Equatable { var id = UUID(); var dat
     /// Sobe a cada mudança; entre duas cópias vale a maior.
     var rev: Int?
     var changed: Date?
+    /// Nome dado pela pessoa, no editor.
+    var name: String?
     var last: Date { changed ?? date }
-    var title: String { messages.first.map { String($0.text.prefix(48)).replacingOccurrences(of: "\n", with: " ") } ?? "Conversa nova" }
+    var title: String { if let name, !name.isEmpty { return name }; return messages.first.map { String($0.text.prefix(48)).replacingOccurrences(of: "\n", with: " ") } ?? "Conversa nova" }
     func isNewer(than o: Conversation) -> Bool { (rev ?? 0, home ?? "") > (o.rev ?? 0, o.home ?? "") }
 }
 /// O que está acontecendo agora em uma conversa, para quem a vê de outro aparelho.
 struct ChatLive: Codable, Equatable { var conv: UUID; var seq: Double; var message: ChatMessage?; var writing = false; var queued = false; var asking: String?; var status: String?; var pace: ChatPace?
     var far = false // aceita que um comando seja autorizado de outro aparelho
 }
+/// Quem decide os comandos que um iPhone pede em um Mac: só o Mac, o iPhone um por um, ou ninguém (Full).
+enum AIRight: Int, Codable, Comparable { case mac, each, full; static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue } }
 /// Um pedido para a conversa de outro aparelho.
-struct ChatAct: Codable, Equatable { enum Kind: String, Codable { case send, redo, stop, decide }
-    var id = UUID(); var conv: UUID; var kind: Kind; var text: String?; var file: String?; var attached: String?; var think: Bool?; var web: Bool?; var ok: Bool?; var step: String?; var voice: Bool?; var hop = 0
+struct ChatAct: Codable, Equatable { enum Kind: String, Codable { case send, redo, stop, decide, grant } // grant: o iPhone muda o que pode decidir
+    var id = UUID(); var conv: UUID; var kind: Kind; var text: String?; var file: String?; var attached: String?; var think: Bool?; var web: Bool?; var ok: Bool?; var step: String?; var voice: Bool?; var mac: Bool?; var right: AIRight?; var hop = 0
+    var who: String? // nome do aparelho de quem pediu, posto pelo Mac que repassa ao editor
 }
 
 /// Velocidade medida pelo motor, só da escrita (sem contar a leitura da pergunta).
@@ -37,7 +42,7 @@ struct ChatPace: Codable, Equatable {
 final class ChatStore: ObservableObject {
     #if os(macOS)
     static let shared = ChatStore(cluster: .shared, file: AIFiles.folder.appendingPathComponent("conversas.json"))
-    private var watch: AnyCancellable?
+    private var watch: AnyCancellable?, guests: AnyCancellable?
     let cluster: AICluster
     private static var testing: Bool { ClusterPicks.testing }
     #else
@@ -46,7 +51,7 @@ final class ChatStore: ObservableObject {
     #endif
     let remote: RemoteAI
     /// Trabalho em andamento neste aparelho, por conversa.
-    private struct Run { var writing = false, queued = false, think = false, web = false, voice = false, far = false; var asking: String?; var decision: CheckedContinuation<Bool, Never>?; var job: Task<Void, Never>?; var pace: ChatPace?
+    private struct Run { var writing = false, queued = false, think = false, web = false, voice = false, far = false; var from: String?, mac: Bool?; var asking: String?; var decision: CheckedContinuation<Bool, Never>?; var job: Task<Void, Never>?; var pace: ChatPace?
         #if os(macOS)
         var shell: ShellRun?
         #endif
@@ -61,10 +66,24 @@ final class ChatStore: ObservableObject {
     /// Modo Full: os comandos da IA rodam neste Mac sem perguntar.
     @Published var full = UserDefaults.standard.bool(forKey: "MonitorMac.AIFull") && !testing { didSet {
         if !Self.testing { UserDefaults.standard.set(full, forKey: "MonitorMac.AIFull") }
-        if full { for (c, r) in runs { if let s = r.asking, let x = all.first(where: { $0.id == c })?.messages.last?.steps?.first(where: { $0.id == s }), free(x.command, c) { settle(c, true) } } } // o pedido que já estava na tela
+        if full { release() }
     } }
-    /// Pode rodar sem perguntar? O que apaga tudo sempre pergunta; pedido de outro aparelho só com a autorização de longe ligada.
-    private func free(_ command: String, _ c: UUID) -> Bool { full && !MacTools.wipes(command) && (runs[c]?.far != true || farShell()) }
+    /// O que cada iPhone pode decidir neste Mac, só para o que ele mesmo pede. Desautorizado, ele perde a permissão.
+    @Published private(set) var rights = testing ? [:] : UserDefaults.standard.dictionary(forKey: "MonitorMac.AIPhoneRights") as? [String: Int] ?? [:]
+    func right(_ id: String?) -> AIRight { id.flatMap { i in remote.peers.list.contains { $0.id == i && $0.isPhone && $0.inboundSecret != nil } ? rights[i].flatMap(AIRight.init) : nil } ?? .mac }
+    /// Aviso na tela do Mac quando um iPhone ganha permissão.
+    var onGrant: (String, AIRight) -> Void = { _, _ in }
+    func grant(phone id: String, _ r: AIRight) throws {
+        guard let p = remote.peers.list.first(where: { $0.id == id }), p.isPhone else { throw TaskError(.refused, "Só um iPhone autorizado neste Mac decide comandos de longe") }
+        let was = right(id); rights[id] = r == .mac ? nil : r.rawValue; keepRights(); if r > was { onGrant(p.name, r) }; if r == .full { release() }
+    }
+    private func keepRights() { if !Self.testing { UserDefaults.standard.set(rights, forKey: "MonitorMac.AIPhoneRights") }; sync?.tellRights() }
+    /// Quem pediu nesta conversa está no modo Full?
+    private func alone(_ c: UUID) -> Bool { runs[c]?.far == true ? right(runs[c]?.from) == .full || full && farShell() : full }
+    /// Pode rodar sem perguntar? O que apaga tudo sempre pergunta; pedido de outro aparelho só com a autorização de longe ligada, ou se for de um iPhone liberado.
+    private func free(_ command: String, _ c: UUID) -> Bool { !MacTools.wipes(command) && alone(c) }
+    /// O pedido que já estava na tela não precisa mais esperar.
+    private func release() { for (c, r) in runs { if let s = r.asking, let x = all.first(where: { $0.id == c })?.messages.last?.steps?.first(where: { $0.id == s }), free(x.command, c) { settle(c, true) } } }
     @Published var useWeb: Bool { didSet { if !Self.testing { UserDefaults.standard.set(useWeb, forKey: "MonitorMac.AIUseWeb") } } }
     /// Aviso de um pedido que não chegou ao outro aparelho, e o texto para tentar de novo
     @Published var notice: String?
@@ -82,7 +101,9 @@ final class ChatStore: ObservableObject {
     /// O que o outro aparelho está fazendo para responder
     var farStatus: String? { current.flatMap { runs[$0] == nil ? live[$0]?.status : nil } }
     /// O comando que está na tela pode ser autorizado daqui?
-    var mayAllow: Bool { conversation.map { isMine($0) || live[$0.id]?.far == true } ?? true }
+    var mayAllow: Bool { conversation.map { isMine($0) || live[$0.id]?.far == true || sync?.isHere($0.home) == true || sync?.right(at: $0.home) ?? .mac >= .each } ?? true }
+    /// A conversa aberta está em uma janela do editor? Lá não há "Refazer".
+    var inEditor: Bool { conversation.map { ChatSync.isEditor($0.home) } == true && reachable }
     /// Nome do outro aparelho, se a conversa aberta mora em um.
     var farPlace: String? { conversation.flatMap { isMine($0) ? nil : $0.place ?? "outro aparelho" } }
     var pace: ChatPace? { current.flatMap { runs[$0]?.pace ?? live[$0]?.pace } }
@@ -91,6 +112,8 @@ final class ChatStore: ObservableObject {
     func isWriting(_ c: UUID) -> Bool { runs[c]?.writing ?? live[c]?.writing ?? false }
     func isQueued(_ c: UUID) -> Bool { runs[c]?.queued ?? live[c]?.queued ?? false }
     func isAsking(_ c: UUID) -> Bool { (runs[c]?.asking ?? live[c]?.asking) != nil }
+    /// O que espera a autorização nesta conversa
+    func asks(_ c: Conversation) -> String { let id = runs[c.id]?.asking ?? live[c.id]?.asking; return c.messages.last?.steps?.last { $0.id == id }.map(\.isTerminal) == false ? "mudar um arquivo" : "rodar um comando" }
     func isMine(_ c: Conversation) -> Bool { c.home == nil || c.home == me }
     /// Fala com os outros aparelhos. `nil`: só este.
     weak var sync: ChatSync?
@@ -109,6 +132,9 @@ final class ChatStore: ObservableObject {
     init(cluster: AICluster, file: URL, remote: RemoteAI = .shared) {
         self.cluster = cluster; self.file = file; self.remote = remote; useMac = UserDefaults.standard.object(forKey: "MonitorMac.AIUseMac") as? Bool ?? true; useWeb = UserDefaults.standard.object(forKey: "MonitorMac.AIUseWeb") as? Bool ?? true; all = Self.load(file); adopt()
         watch = cluster.$state.receive(on: DispatchQueue.main).sink { [weak self] s in guard let self else { return }; if s == .on { self.resume() } else { self.runs.filter(\.value.queued).keys.forEach(self.tell) } }
+        guests = remote.peers.$list.sink { [weak self] l in // desautorizado, perde a permissão: se voltar, começa sem ela
+            guard let self else { return }; let left = self.rights.filter { x in l.contains { $0.id == x.key && $0.isPhone } }; if left != self.rights { self.rights = left; self.keepRights() }
+        }
     }
     /// O modelo deste Mac; se estiver desligado, o que outro Mac do cluster já ligou.
     #if DEBUG
@@ -205,23 +231,26 @@ final class ChatStore: ObservableObject {
     }
     var busy: [UUID] { runs.filter { $0.value.writing || $0.value.queued }.map(\.key) }
 
-    /// Pedido de outro aparelho para uma conversa daqui.
-    func perform(_ a: ChatAct) throws {
-        guard let i = all.firstIndex(where: { $0.id == a.conv }), isMine(all[i]) else { throw TaskError(.refused, "Essa conversa não está mais neste aparelho") }
+    /// Pedido de outro aparelho para uma conversa daqui. `from`: quem pediu, se a ligação é direta; por outro Mac não dá para ter certeza. `here`: a pessoa está neste Mac, no editor.
+    func perform(_ a: ChatAct, from: String? = nil, here: Bool = false) throws {
+        guard let i = all.firstIndex(where: { $0.id == a.conv }), isMine(all[i]) || here && (a.kind == .send || a.kind == .redo) && sync?.reaches(all[i].home ?? "") != true else { throw TaskError(.refused, "Essa conversa não está mais neste aparelho") }
+        if !isMine(all[i]) { live[a.conv] = nil } // o aparelho dela saiu da rede: continua aqui
+        let mac = right(from) >= .each ? a.mac : nil // o iPhone com permissão escolhe se a IA usa o Mac
         switch a.kind {
+        case .grant: return // tratado na conexão, que sabe quem pediu
         case .send:
             let t = (a.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines); guard !t.isEmpty else { return }
             guard !busy.contains(a.conv) else { throw TaskError(.refused, "Espere a resposta terminar") }
             #if os(iOS)
             guard brain != nil else { throw TaskError(.refused, "Nenhum Mac está com modelo ligado") } // o iPhone não liga modelo
             #endif
-            push(t, a.file, a.attached, to: a.conv, think: a.think ?? false, web: a.web ?? false, voice: a.voice ?? false, far: true)
+            push(t, a.file, a.attached, to: a.conv, think: a.think ?? false, web: a.web ?? false, voice: a.voice ?? false, far: !here, from: from, mac: mac)
             if runs[a.conv]?.queued == true { wake() }
-        case .redo: guard all[i].messages.last?.role == "assistant", !busy.contains(a.conv), brain != nil || rests else { throw TaskError(.refused, "Não dá para refazer agora") }; again(a.conv, think: a.think ?? false, web: a.web ?? false, far: true)
+        case .redo: guard all[i].messages.last?.role == "assistant", !busy.contains(a.conv), brain != nil || rests else { throw TaskError(.refused, "Não dá para refazer agora") }; again(a.conv, think: a.think ?? false, web: a.web ?? false, far: !here, from: from, mac: mac)
         case .stop: halt(a.conv)
         case .decide:
             guard let r = runs[a.conv], let s = r.asking, s == a.step else { throw TaskError(.refused, "Esse comando não está mais esperando") }
-            if a.ok == true, !farShell() { throw TaskError(.refused, "Autorize em \(remote.peers.myName), ou ligue lá \"Autorizar comandos de outros aparelhos\" em IA Config") }
+            if a.ok == true, !here, !farShell(), right(from) < .each { throw TaskError(.refused, "Autorize no \(remote.peers.myName), ou, no iPhone, abra Comandos no Mac") }
             settle(a.conv, a.ok == true)
         }
     }
@@ -229,6 +258,20 @@ final class ChatStore: ObservableObject {
         guard let c = all.first(where: { $0.id == a.conv }), let home = c.home else { return }
         Task { do { guard let sync else { throw TaskError(.lost, "Sem conexão com \(c.place ?? "o outro aparelho")") }; try await sync.ask(a, to: home) } catch { notice = error.localizedDescription; if a.kind == .send { bounced = a.text } } }
     }
+    /// Com permissão para comandos em um Mac, a conversa daqui passa a morar nele, porque é lá que os comandos rodam. Se o pedido não chegar, ela fica onde estava.
+    private func hand(_ a: ChatAct, to h: String) {
+        guard let i = all.firstIndex(where: { $0.id == a.conv }) else { return }; let empty = all[i].messages.isEmpty
+        runs[a.conv] = nil; live[a.conv] = nil; all[i].home = h; all[i].place = remote.name(h); all[i].rev = (all[i].rev ?? 0) + 1; all[i].changed = Date(); let c = all[i]; order(); store()
+        Task {
+            do { guard let sync else { throw TaskError(.lost, "Sem conexão com \(c.place ?? "o Mac")") }; try await sync.ask(a, to: h, with: c) } catch {
+                notice = error.localizedDescription; if a.kind == .send { bounced = a.text }
+                guard let j = all.firstIndex(where: { $0.id == c.id }), all[j].home == h, all[j].rev == c.rev else { return } // o Mac já respondeu: é dele
+                if empty { all.remove(at: j); if current == c.id { current = nil }; store() } else { save(c.id) }
+            }
+        }
+    }
+    /// O Mac em que este aparelho decide os comandos, para uma conversa que ainda é daqui.
+    private var hands: String? { useMac && conversation.map(isMine) ?? true ? sync?.handy(remote.chosen) : nil }
     /// Quem manda na conversa aberta está ao alcance?
     var reachable: Bool { conversation.map { isMine($0) || sync?.reaches($0.home ?? "") == true } ?? true }
     /// Dá para escrever: há modelo aqui ou a conversa mora em um aparelho que responde.
@@ -239,22 +282,23 @@ final class ChatStore: ObservableObject {
     /// `voice`: a resposta vai ser ouvida, então sai curta e sem pensar antes.
     func send(_ text: String, file: String? = nil, attached: String? = nil, voice: Bool = false) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines); guard !t.isEmpty, !writing, !queued else { return }; notice = nil
-        if let c = conversation, !isMine(c), reachable { ask(.init(conv: c.id, kind: .send, text: t, file: file, attached: attached, think: think && !voice, web: useWeb, voice: voice ? true : nil)); return }
+        if let c = conversation, !isMine(c), reachable { ask(.init(conv: c.id, kind: .send, text: t, file: file, attached: attached, think: think && !voice, web: useWeb, voice: voice ? true : nil, mac: useMac)); return }
         if conversation == nil { let c = Conversation(home: me, place: remote.peers.myName, rev: 0); all.insert(c, at: 0); current = c.id }
+        if let c = current, let h = hands { hand(.init(conv: c, kind: .send, text: t, file: file, attached: attached, think: think && !voice, web: useWeb, voice: voice ? true : nil, mac: true), to: h); return }
         if let c = current { live[c] = nil; push(t, file, attached, to: c, think: think && !voice, web: useWeb, voice: voice) }
     }
-    private func push(_ t: String, _ file: String?, _ attached: String?, to c: UUID, think: Bool, web: Bool, voice: Bool, far: Bool = false) {
+    private func push(_ t: String, _ file: String?, _ attached: String?, to c: UUID, think: Bool, web: Bool, voice: Bool, far: Bool = false, from: String? = nil, mac: Bool? = nil) {
         guard let i = all.firstIndex(where: { $0.id == c }) else { return }
-        all[i].messages.append(ChatMessage(role: "user", text: t, file: file, attached: attached)); runs[c] = Run(think: think, web: web, voice: voice, far: far); save(c)
+        all[i].messages.append(ChatMessage(role: "user", text: t, file: file, attached: attached)); runs[c] = Run(think: think, web: web, voice: voice, far: far, from: from, mac: mac); save(c)
         if brain != nil { answer(c) } else { runs[c]?.queued = true; tell(c) }
     }
 
     /// Responde de novo a última pergunta.
     func redo() {
         guard !writing, let c = conversation, c.messages.last?.role == "assistant" else { return }
-        if !isMine(c), reachable { ask(.init(conv: c.id, kind: .redo, think: think, web: useWeb)) } else if brain != nil || rests { live[c.id] = nil; again(c.id, think: think, web: useWeb) }
+        if !isMine(c), reachable { ask(.init(conv: c.id, kind: .redo, think: think, web: useWeb, mac: useMac)) } else if let h = hands { hand(.init(conv: c.id, kind: .redo, think: think, web: useWeb, mac: true), to: h) } else if brain != nil || rests { live[c.id] = nil; again(c.id, think: think, web: useWeb) }
     }
-    private func again(_ c: UUID, think: Bool, web: Bool, far: Bool = false) { guard let i = all.firstIndex(where: { $0.id == c }) else { return }; all[i].messages.removeLast(); runs[c] = Run(think: think, web: web, far: far); if brain != nil { answer(c) } else { runs[c]?.queued = true; tell(c); wake() } }
+    private func again(_ c: UUID, think: Bool, web: Bool, far: Bool = false, from: String? = nil, mac: Bool? = nil) { guard let i = all.firstIndex(where: { $0.id == c }) else { return }; all[i].messages.removeLast(); runs[c] = Run(think: think, web: web, far: far, from: from, mac: mac); if brain != nil { answer(c) } else { runs[c]?.queued = true; tell(c); wake() } }
 
     /// O modelo ligou: responde quem estava esperando.
     private func resume() { for c in runs.filter(\.value.queued).keys { runs[c]?.queued = false; answer(c) } }
@@ -305,11 +349,11 @@ final class ChatStore: ObservableObject {
     /// Responde; se o modelo pedir para consultar o Mac, faz e devolve o resultado para ele continuar.
     private func talk(_ history: [ChatMessage], _ c: UUID, _ m: UUID, _ brain: ChatBrain) async throws {
         #if os(macOS)
-        let free = full && (runs[c]?.far != true || farShell()), rules = free ? MacTools.freely : MacTools.rules, rounds = free ? 40 : 12
+        let free = alone(c), rules = free ? MacTools.freely : MacTools.rules, rounds = free ? 40 : 12
         #else
         let rules = MacTools.rules, rounds = 12
         #endif
-        let mac = useMac, web = runs[c]?.web ?? useWeb, day = Date().formatted(.dateTime.weekday(.wide).day().month(.wide).year().locale(Locale(identifier: "pt_BR")))
+        let mac = runs[c]?.mac ?? useMac, web = runs[c]?.web ?? useWeb, day = Date().formatted(.dateTime.weekday(.wide).day().month(.wide).year().locale(Locale(identifier: "pt_BR")))
         var messages: [[String: Any]] = [["role": "system", "content": "Você é o MacClusterIA, um assistente que roda nos Macs da própria pessoa. Hoje é \(day). Responda em português do Brasil, a menos que peçam outra língua. Se não souber, diga." + (mac ? rules : "") + (web ? WebTools.rules : " Você está sem internet: para o que muda com o tempo, avise que pode estar desatualizado.") + (runs[c]?.voice == true ? Self.aloud : "")]] + history.flatMap(Self.wire)
         let tools = (mac ? MacTools.definitions : []) + (web ? WebTools.definitions : [])
         for round in 0...rounds {
@@ -332,7 +376,7 @@ final class ChatStore: ObservableObject {
             s.state = .running; show(); let seen = (all.first { $0.id == c }?.messages ?? []).flatMap { [$0.role == "user" ? $0.sent : ""] + ($0.steps ?? []).filter { [WebTools.search, WebTools.page].contains($0.name) }.compactMap(\.output) }
             do { s.output = MacTools.cut(try await WebTools.read(s.value("endereco"), known: seen), limit); s.state = .done } catch { s.output = error.localizedDescription; s.state = .failed }
         #if os(macOS)
-        case MacTools.terminal where useMac:
+        case MacTools.terminal where runs[c]?.mac ?? useMac:
             if let why = MacTools.refusal(s.command) { s.output = why; s.state = .failed; break }
             let free = free(s.command, c); if !free { s.state = .asking; show() }
             let ok = Task.isCancelled ? false : free ? true : await withCheckedContinuation { runs[c]?.decision = $0; runs[c]?.asking = s.id; tell(c) }

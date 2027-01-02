@@ -71,6 +71,7 @@
 		I000000000000000000000CC /* PhoneChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000CC /* PhoneChatView.swift */; };
 		I0000000000000000000E104 /* PhoneVoiceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000E104 /* PhoneVoiceView.swift */; };
 		I0000000000000000000E105 /* PhoneModelsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000E105 /* PhoneModelsView.swift */; };
+		I0000000000000000000E109 /* PhoneCommandsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000E109 /* PhoneCommandsView.swift */; };
 		I000000000000000000000C3 /* ChatStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000C3 /* ChatStore.swift */; };
 		I000000000000000000000C9 /* MacTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000C9 /* MacTools.swift */; };
 		I000000000000000000000CA /* RemoteAI.swift in Sources */ = {isa = PBXBuildFile; fileRef = F000000000000000000000CA /* RemoteAI.swift */; };
@@ -258,6 +259,7 @@
 		F000000000000000000000CC /* PhoneChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneChatView.swift; sourceTree = "<group>"; };
 		F0000000000000000000E104 /* PhoneVoiceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneVoiceView.swift; sourceTree = "<group>"; };
 		F0000000000000000000E105 /* PhoneModelsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneModelsView.swift; sourceTree = "<group>"; };
+		F0000000000000000000E109 /* PhoneCommandsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneCommandsView.swift; sourceTree = "<group>"; };
 		F00000000000000000000037 /* NetworkDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkDetailView.swift; sourceTree = "<group>"; };
 		F00000000000000000000038 /* ProcessesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessesView.swift; sourceTree = "<group>"; };
 		F00000000000000000000039 /* MenuBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarView.swift; sourceTree = "<group>"; };
@@ -565,6 +567,7 @@
 				F000000000000000000000CC /* PhoneChatView.swift */,
 				F0000000000000000000E104 /* PhoneVoiceView.swift */,
 				F0000000000000000000E105 /* PhoneModelsView.swift */,
+				F0000000000000000000E109 /* PhoneCommandsView.swift */,
 				F00000000000000000000084 /* MacDashboardView.swift */,
 				F00000000000000000000088 /* LocaliPhoneDashboardView.swift */,
 			);
@@ -857,6 +860,7 @@
 				I000000000000000000000CC /* PhoneChatView.swift in Sources */,
 				I0000000000000000000E104 /* PhoneVoiceView.swift in Sources */,
 				I0000000000000000000E105 /* PhoneModelsView.swift in Sources */,
+				I0000000000000000000E109 /* PhoneCommandsView.swift in Sources */,
 				I000000000000000000000C3 /* ChatStore.swift in Sources */,
 				I000000000000000000000C9 /* MacTools.swift in Sources */,
 				I000000000000000000000CA /* RemoteAI.swift in Sources */,
