@@ -14,6 +14,15 @@ struct TaskPeer: Codable, Identifiable, Hashable {
     var isPhone: Bool { role == "fone" }
 }
 
+/// Nome curto de um Mac: "MacBook Pro de Eduardo (2)" vira "MacBook Pro". Com dois iguais na lista, mostra o que separa um do outro.
+enum MacName {
+    private static func cut(_ n: String, _ r: String) -> String { let s = n.replacingOccurrences(of: r, with: "", options: .regularExpression); return s.isEmpty ? n : s }
+    static func short(_ n: String, among all: [String] = []) -> String {
+        let base = { cut($0, #" (de|do|da) .+$| \(\d+\)$"#) }, owner = { cut($0, #" \(\d+\)$"#) }, me = base(n), twins = all.filter { $0 != n && base($0) == me }
+        return twins.isEmpty ? me : twins.contains { owner($0) == owner(n) } ? n : owner(n)
+    }
+}
+
 @MainActor
 final class TaskPeers: ObservableObject {
     static let shared = TaskPeers(folder: defaultFolder)

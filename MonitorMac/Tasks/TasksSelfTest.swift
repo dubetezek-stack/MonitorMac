@@ -895,6 +895,11 @@ enum TasksSelfTest {
             while panel() != nil, y < f.maxY - 40 { click(p, NSPoint(x: f.midX, y: y)); try? await Task.sleep(for: .milliseconds(400)); y += 30 }
             let now = UserDefaults.standard.string(forKey: key); check(now.map(rest.contains) == true, "o clique em Outros modelos escolhe: \(names.first { $0.id == now }?.name ?? "nada")"); check(panel() == nil, "e o painel fecha"); check(!AICluster.shared.isBusy, "sem ligar nada sozinho"); shot(w, "menu_depois.png")
         } else { check(false, "lista com Outros modelos") }
+        let n = MacName.short, l = ["MacBook Pro de Ana", "MacBook Pro de Eduardo (2)", "MacBook Pro de Eduardo", "Mac mini de Eduardo (3)", "Estúdio"]
+        check(n(l[0], l) == l[0] && n(l[1], l) == l[1] && n(l[2], l) == l[2] && n(l[3], l) == "Mac mini" && n(l[4], l) == "Estúdio" && n(l[1], []) == "MacBook Pro", "nomes curtos, e inteiros só quando repetem")
+        let tp = TaskPeers(folder: out.appendingPathComponent("pares"), name: "MacBook Pro de Fulano"); for (i, x) in ["Mac mini de Fulano", "MacBook Air de Fulano", "MacBook Pro de Beltrano", "Mac Studio de Fulano", "iMac da sala", "Mac mini de Beltrano"].enumerated() { tp.add(id: "m\(i)", name: x, secret: Data(repeating: 1, count: 32), inbound: false) }
+        let mc = AICluster(peers: tp, gate: LaneGate(), api: out.appendingPathComponent("api-macs.json")); mc.useAll = true
+        for (file, k) in [("menu_7macs.png", mc), ("menu_3macs.png", AICluster.shared)] { let pv = NSHostingView(rootView: ModelPicker(cluster: k, model: names.first, far: nil, choose: { _ in }, power: {}, openCluster: {}, close: {}).preferredColorScheme(.dark)); pv.appearance = NSApp.appearance; pv.frame = NSRect(origin: .zero, size: pv.fittingSize); let pw = NSWindow(contentRect: pv.frame, styleMask: .borderless, backing: .buffered, defer: false); pw.isReleasedWhenClosed = false; pw.contentView = pv; try? await Task.sleep(for: .milliseconds(700)); shot(pw, file) }
         click(w, b); check(await wait(3) { panel() != nil }, "abre de novo"); panel()?.close(); w.close()
     }
     private static func scroll(_ v: NSView) -> NSScrollView? { (v as? NSScrollView) ?? v.subviews.lazy.compactMap { scroll($0) }.first }

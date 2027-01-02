@@ -2,9 +2,9 @@ import SwiftUI
 
 /// Painel de modelos do chat. Não é um menu do sistema: ele refazia o menu a cada leitura dos Macs, e a lista fechava na mão da pessoa.
 struct ModelPicker: View {
-    @ObservedObject var cluster = AICluster.shared
+    @ObservedObject var cluster: AICluster
     @ObservedObject var models = AIModels.shared
-    @ObservedObject var peers = TaskPeers.shared
+    @ObservedObject var peers: TaskPeers
     @ObservedObject var remote = RemoteAI.shared
     @ObservedObject var chat = ChatStore.shared
     @ObservedObject private var omlx = OMLX.shared
@@ -21,9 +21,9 @@ struct ModelPicker: View {
     @State private var size: Int?
     static let top = 5
 
-    init(model: AIModel?, far: String?, choose: @escaping (AIModel) -> Void, power: @escaping () -> Void, openCluster: @escaping () -> Void, close: @escaping () -> Void) {
-        self.model = model; self.far = far; self.choose = choose; self.power = power; self.openCluster = openCluster; self.close = close
-        let l = AIModels.shared.ranked(fits: AICluster.shared.alone).map(\.id), on = AICluster.shared.isBusy ? model?.id : nil
+    init(cluster: AICluster = .shared, model: AIModel?, far: String?, choose: @escaping (AIModel) -> Void, power: @escaping () -> Void, openCluster: @escaping () -> Void, close: @escaping () -> Void) {
+        self.cluster = cluster; peers = cluster.peers; self.model = model; self.far = far; self.choose = choose; self.power = power; self.openCluster = openCluster; self.close = close
+        let l = AIModels.shared.ranked(fits: cluster.alone).map(\.id), on = cluster.isBusy ? model?.id : nil
         _order = State(initialValue: l.filter { $0 == on } + l.filter { $0 != on })
     }
     private var list: [AIModel] { let l = models.list; return order.compactMap { id in l.first { $0.id == id } } + l.filter { !order.contains($0.id) } }
@@ -68,23 +68,24 @@ struct ModelPicker: View {
     /// Onde roda e quanto pesa.
     private func about(_ m: AIModel, _ ids: [String], _ place: AICluster.Place, _ busy: Bool) -> String {
         let b = Formatters.gb(m.bytes)
-        if busy { if case .starting(let s) = cluster.state { return s }; return cluster.parts.map { Self.mac($0.name) }.joined(separator: " + ") + ", \(b)" }
+        if busy { if case .starting(let s) = cluster.state { return s }; return together(cluster.parts.map { mac($0.name) }) + ", \(b)" }
         if !m.motor.ready { return m.motor == .meta && !MetaMotor.fits ? "O motor da Meta pede o macOS 26.2" : "Falta instalar o motor \(m.motor == .meta ? "da Meta" : m.engine). Toque para abrir IA Config" }
         if place == .no { return m.splits ? "Precisa de mais memória, \(b)" : "Não cabe neste Mac, e este formato não divide, \(b)" }
         if cluster.resting?.id == m.id { return "Em descanso: volta quando você escrever, \(b)" }
-        if let h = m.home { return "Em \(Self.mac(h.name)). Copia para este Mac ao ligar, \(b)" }
-        return (ids.isEmpty ? place == .here ? "Neste Mac" : "Usa o cluster" : ids.map(name).joined(separator: " + ")) + ", \(b)"
+        if let h = m.home { return "Em \(mac(h.name)). Copia para este Mac ao ligar, \(b)" }
+        return (ids.isEmpty ? place == .here ? "Neste Mac" : "Usa o cluster" : together(ids.map(name))) + ", \(b)"
     }
     private func distant(_ id: String) -> some View {
         let o = remote.offers[id]
         return PickRow(icon: "laptopcomputer", tint: AppTheme.gpuDevice, on: far == id, help: o?.model ?? "") { close(); if cluster.isBusy || cluster.resting != nil { cluster.stop() }; remote.picked = id } content: {
             HStack(spacing: 6) { Text(ChatStore.short(o?.model ?? "")).fontWeight(.medium).lineLimit(1).truncationMode(.middle); if let m = o?.engine.flatMap(AIMotor.init(rawValue:)) { AIView.tag(m) } }
-            Text("No \(Self.mac(remote.name(id))), pronto para responder").font(.system(size: 11)).foregroundStyle(AppTheme.textSecondary).lineLimit(1)
+            Text("No \(mac(remote.name(id))), pronto para responder").font(.system(size: 11)).foregroundStyle(AppTheme.textSecondary).lineLimit(1)
         }
     }
-    private func name(_ id: String) -> String { Self.mac(id == TaskQueue.localID ? peers.myName : peers.list.first { $0.id == id }?.name ?? "Mac") }
-    /// "MacBook Pro de Eduardo (2)" vira "MacBook Pro".
-    static func mac(_ n: String) -> String { n.replacingOccurrences(of: #" (de|do|da) .*$| \(\d+\)$"#, with: "", options: .regularExpression) }
+    private func name(_ id: String) -> String { mac(id == TaskQueue.localID ? peers.myName : peers.list.first { $0.id == id }?.name ?? "Mac") }
+    private func mac(_ n: String) -> String { MacName.short(n, among: peers.list.filter { !$0.isPhone }.map(\.name) + [peers.myName]) }
+    /// Até três Macs pelo nome. Com mais, a conta cabe na linha e os nomes ficam marcados embaixo.
+    private func together(_ l: [String]) -> String { l.count > 3 ? "\(l.count) Macs" : l.joined(separator: " + ") }
 
     // MARK: - Macs e conversa
 
@@ -95,9 +96,10 @@ struct ModelPicker: View {
             card {
                 HStack { Text("Macs"); Spacer(); Picker("Macs", selection: Binding(get: { cluster.useAll }, set: { cluster.gather(all: $0) })) { Text("Automático").tag(false); Text("Escolher").tag(true) }.pickerStyle(.segmented).labelsHidden().fixedSize() }
                 if cluster.useAll {
-                    HStack(spacing: 14) {
-                        Toggle(name(TaskQueue.localID), isOn: .constant(true)).disabled(true)
-                        ForEach(known) { p in Toggle(Self.mac(p.name), isOn: Binding(get: { use.contains(p.id) }, set: { on in cluster.gather(all: true, on ? use + [p.id] : use.filter { $0 != p.id }) })) }
+                    let all = [name(TaskQueue.localID)] + known.map { mac($0.name) } // nomes compridos pedem colunas mais largas
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: all.contains { $0.count > 14 } ? 195 : 125), spacing: 8, alignment: .leading)], alignment: .leading, spacing: 7) {
+                        Toggle(all[0], isOn: .constant(true)).disabled(true).help("Este Mac sempre participa")
+                        ForEach(known) { p in Toggle(mac(p.name), isOn: Binding(get: { use.contains(p.id) }, set: { on in cluster.gather(all: true, on ? use + [p.id] : use.filter { $0 != p.id }) })).help(p.name) }
                     }.toggleStyle(.checkbox).font(.system(size: 12)).lineLimit(1)
                 } else { Text("Usa o mínimo de Macs, que é o mais rápido").font(.system(size: 11)).foregroundStyle(AppTheme.textSecondary) }
             }.disabled(chat.working)

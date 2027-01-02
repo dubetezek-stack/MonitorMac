@@ -286,12 +286,12 @@ struct MemoryCard: View {
     }
 
     @ViewBuilder private func summary(_ m: AIModel) -> some View {
-        let s = shares, order = [TaskQueue.localID] + ids, total = s?.values.reduce(0, +) ?? 0, colors = [AppTheme.cpuPerf, AppTheme.gpuDevice, AppTheme.cpuSuper, AppTheme.netTeal]
+        let s = shares, order = [TaskQueue.localID] + ids, total = s?.values.reduce(0, +) ?? 0, colors = [AppTheme.cpuPerf, AppTheme.gpuDevice, AppTheme.cpuSuper, AppTheme.netTeal, AppTheme.memoryPurple, AppTheme.thermalOrange, AppTheme.thermalHot, AppTheme.textSecondary]
         VStack(alignment: .leading, spacing: 8) {
             HStack { Text(cluster.isOn ? "\(m.name) ocupa agora" : "\(m.name) vai ocupar").fontWeight(.semibold).lineLimit(1).truncationMode(.middle); Spacer(); if total > 0 { Text(Formatters.gb(total)).fontWeight(.semibold).monospacedDigit() } }
             if let s, total > 0 {
                 GeometryReader { g in HStack(spacing: 2) { ForEach(Array(order.enumerated()), id: \.element) { i, id in if let b = s[id] { RoundedRectangle(cornerRadius: 3).fill(colors[i % colors.count]).frame(width: max(4, (g.size.width - 6) * Double(b) / Double(total))) } } } }.frame(height: 10)
-                HStack(spacing: 16) { ForEach(Array(order.enumerated()), id: \.element) { i, id in if let b = s[id] { HStack(spacing: 6) { Circle().fill(colors[i % colors.count]).frame(width: 8, height: 8); Text(name(id)).lineLimit(1); Text(Formatters.gb(b)).fontWeight(.semibold).monospacedDigit() } } } }.font(.system(size: 12))
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 230), spacing: 14, alignment: .leading)], alignment: .leading, spacing: 6) { ForEach(Array(order.enumerated()), id: \.element) { i, id in if let b = s[id] { HStack(spacing: 6) { Circle().fill(colors[i % colors.count]).frame(width: 8, height: 8); Text(name(id)).lineLimit(1); Text(Formatters.gb(b)).fontWeight(.semibold).monospacedDigit() } } } }.font(.system(size: 12))
                 if !cluster.isOn { Text("Previsão com a conversa máxima escolhida. Quem não aparece não é necessário para este modelo.").font(.system(size: 11)).foregroundStyle(AppTheme.textMuted) }
             } else { Text(cluster.isBusy ? "Calculando a divisão" : "Não cabe na memória dos Macs que estão no ar.").font(.system(size: 12)).foregroundStyle(cluster.isBusy ? AppTheme.textSecondary : AppTheme.thermalOrange) }
         }
