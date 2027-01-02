@@ -82,7 +82,7 @@ class Chat {
   fresh() { this.now = { id: id(), title: '', born: Date.now(), date: Date.now(), items: [], wire: [], full: 0 }; this.agent.reset(); this.agent.files = new Map(); this.undo.clear(); }
   take(c) {
     this.agent.reset(c.wire || []); this.agent.full = c.full || 0; this.agent.files = new Map(Object.entries(c.files || {})); this.undo.clear(); this.now = c;
-    for (const x of c.items) if ((x.kind === 'tool' || x.kind === 'ligar') && (x.state === 'asking' || x.state === 'running')) x.state = 'denied';
+    for (const x of c.items) if ((x.kind === 'tool' || x.kind === 'ligar' || x.kind === 'resumo') && (x.state === 'asking' || x.state === 'running')) x.state = 'denied';
     const w = this.agent.wire, done = new Set(w.filter(m => m.role === 'tool').map(m => m.tool_call_id)); // o editor pode ter fechado no meio de um passo
     for (let i = 0; i < w.length; i++) for (const k of [...(w[i].tool_calls || [])].reverse()) if (!done.has(k.id)) w.splice(i + 1, 0, { role: 'tool', tool_call_id: k.id, content: 'Interrompido.' });
   }

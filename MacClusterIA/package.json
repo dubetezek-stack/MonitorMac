@@ -2,7 +2,7 @@
   "name": "macclusteria",
   "displayName": "MacClusterIA",
   "description": "Agente de programação no editor com a IA que roda nos seus próprios Macs, sem internet.",
-  "version": "2.11.1",
+  "version": "2.12.0",
   "publisher": "monitormac",
   "license": "MIT",
   "icon": "media/icone.png",
